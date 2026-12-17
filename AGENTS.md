@@ -31,11 +31,13 @@
   localStorage открыто; ограничение админки клиентское. `getAccounts()` = админ (id `admin`) +
   созданные пользователи; после любых изменений пользователей/профиля вызывать обновление
   `accounts` (в `App` — `refreshAccounts`/`onAccountsChanged`).
-- `src/lib/projectsStore.ts` — модели и миграции: `ProjectRecord` (`memberIds`, без reward/baseCost),
-  `TaskRecord` (`baseCost`, `startDate`, `endDate`, `completed`, `assigneeIds: string[]` + легаси
-  зеркало `assigneeId = assigneeIds[0] ?? null`), рекурсивные операции над деревом задач,
-  `getProjectCalculatedSum`, `getProjectShowcaseWeight`, фильтр периода.
-  Ключи: `project-showcase:projects:v1`, `project-showcase:directions:v1`.
+- `src/lib/projectsStore.ts` — модели и миграции: `ProjectRecord` (`memberIds`, `ownerId`,
+  `completed`, без reward/baseCost), `TaskRecord` (`baseCost`, `startDate`, `endDate`, `completed`,
+  `creatorId: string | null`, `assigneeIds: string[]` + легаси зеркало
+  `assigneeId = assigneeIds[0] ?? null`), рекурсивные операции над деревом задач,
+  `getProjectCalculatedSum`, `getProjectShowcaseWeight`, фильтр периода, `getProjectStatus` /
+  `getTaskStatus` + `STATUS_LABELS` (`active|completed|overdue` → «В работе» / «Завершено» /
+  «Просрочено»). Ключи: `project-showcase:projects:v1`, `project-showcase:directions:v1`.
 - Синхронизация с БД — `src/lib/persistence.ts`: `main.tsx` ждёт `initPersistence()` до рендера
   (GET `/api/state` → localStorage; при отсутствии маркера `project-showcase:db-synced:v1` и
   локальных данных — одноразовый PUT `/api/state`). Затем патчатся `Storage.prototype.setItem/
@@ -78,9 +80,23 @@
   «+N», полные имена в `title`/`aria-label`. На плитке витрины — `.showcase-tile__people` (участники
   проекта, `ProjectShowcase` получает `accounts`), на карточке задачи — `.task-tag--assignee` с
   `AvatarStack max=3` + `.sr-only` текст «Исполнитель/Исполнители: …».
-- Задача не выполнена и `endDate < сегодня` → тег «Просрочка: N дней» (`getTaskOverdueDays`);
-  выполненные (`completed`) не считаются просроченными. Подзадачи наследуют даты родителя.
-- Удалять направление с проектами нельзя; удаление пользователя чистит команды и назначения.
+- **Статусы и владельцы**: `completed` ставится только кнопкой «Завершить» (проект — владелец
+  `ownerId` или админ, при этом `endDate` становится сегодняшним; задача — админ, владелец проекта
+  или `creatorId` задачи, endDate не меняется). Иначе `endDate < сегодня` → «Просрочено», иначе
+  «В работе»; completed всегда «Завершено». При редактировании просроченного проекта/задачи со
+  сменой `endDate` `Workspace` автоматически добавляет в корень проекта задачу «Перенос даты
+  завершения» (`baseCost: 5`, срок = новый срок или сегодня, creatorId = редактор, assignee = владелец
+  проекта). `ProjectFormModal` select владельца — `#project-owner`, владелец автоматически в
+  `memberIds`; создатель задачи — `TaskFormModal` prop `owner` / `.task-owner-info`.
+- Задача не завершена и `endDate < сегодня` → тег `.task-tag--status.task-tag--overdue`
+  «Просрочено: N дней» (`getTaskOverdueDays`); завершённые не считаются просроченными. Подзадачи
+  наследуют даты родителя.
+- Удалять направление с проектами нельзя; удаление пользователя чистит команды и назначения
+  (если удалён владелец проекта — владение переходит первому участнику или `admin`).
+- UI статусов/владельцев: `.project-status--*` в шапке проекта, `.showcase-tile__status--*` на
+  плитке, `.project-owner .member-pill--owner`, `.task-tag--owner` («Владелец: …»),
+  `.task-tag--assignee` (видимая подпись «Исполнитель:/Исполнители:» + `AvatarStack`).
+  Модалка проекта должна по-прежнему помещаться в 1366×768 (`.project-form gap: 8px`).
 
 ## UI, DOM и CSS-грамоты
 
@@ -116,9 +132,14 @@
   runtime без `node_modules`; БД в volume `/data` (`SHOWCASE_DB_PATH=/data/showcase.sqlite`).
 - Внешние Playwright-сценарии (папка `visual-check` вне репозитория, `playwright-core` + локальный
   Chrome): `profiles-test`, `assignments-test`, `creator-link-test`, `board-filter-size-test`,
-  `tasks-users-test`, `directions-test`, `layout-fix-test`, `perf-test`, `people-db-test`. Они не
-  входят в репозиторий и запускаются против preview: `$env:TEST_URL='http://127.0.0.1:4173/'; node
-  <file>.mjs`. При изменении UI/текстов/селекторов обновлять и эти сценарии.
+  `tasks-users-test`, `directions-test`, `layout-fix-test`, `perf-test`, `people-db-test`,
+  `status-owners-test`. Они не входят в репозиторий и запускаются против preview:
+  `$env:TEST_URL='http://127.0.0.1:4173/'; node <file>.mjs`. При изменении UI/текстов/селекторов
+  обновлять и эти сценарии.
+- После введения статусов старые внешние тесты могут искать «Выполнить/Выполнено», «Просрочка: N
+  дней», «Задача выполнена» и участников-владельца в общем списке `.project-members`; актуальные
+  подписи — «Завершить/Завершено», «Просрочено: N дней», «Задача завершена», владелец отдельным
+  блоком `.project-owner` и не дублируется в списке участников.
 - Из-за общей БД новый контекст без сида видит серверные данные (это правильно). Между независимыми
   сценариями сбрасывать БД: `PUT /api/state` с телом `{"values":{}}` (или запускать preview с
   временным `SHOWCASE_DB_PATH`). `assignments-test` ещё проверяет старый одиночный select

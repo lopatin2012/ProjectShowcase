@@ -3931,7 +3931,7 @@ button.app-header__user:focus-visible {
 }
 
 .project-form {
-  gap: 10px;
+  gap: 8px;
 }
 
 .project-form .form-field {
@@ -4308,6 +4308,212 @@ button.app-header__user:focus-visible {
     right: 12px;
     bottom: 12px;
     left: 12px;
+    max-width: none;
+  }
+}
+
+/* ── Project & task statuses, owners ──────────────────────────── */
+
+.project-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 2px;
+  padding: 3px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-family: var(--font-text);
+  font-size: 10.5px;
+  font-style: normal;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.15;
+  text-transform: none;
+  white-space: nowrap;
+}
+
+.project-status::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.project-status--active {
+  border-color: rgba(139, 180, 255, 0.38);
+  background: rgba(96, 146, 255, 0.16);
+  color: #d6e4ff;
+}
+
+.project-status--completed {
+  border-color: rgba(186, 207, 51, 0.5);
+  background: rgba(186, 207, 51, 0.18);
+  color: #e9f6a5;
+}
+
+.project-status--overdue {
+  border-color: rgba(255, 150, 120, 0.5);
+  background: rgba(255, 110, 86, 0.18);
+  color: #ffc1b1;
+}
+
+.member-pill--owner {
+  border-color: rgba(205, 228, 98, 0.45);
+  background: rgba(186, 207, 51, 0.12);
+}
+
+.task-tag--owner {
+  gap: 5px;
+  padding: 2px 8px 2px 4px;
+  border-color: rgba(205, 228, 98, 0.28);
+  background: rgba(186, 207, 51, 0.1);
+  color: #e9f4a8;
+}
+
+.task-tag--owner .avatar {
+  box-shadow: none;
+}
+
+.task-tag--assignee {
+  gap: 5px;
+  padding: 2px 6px 2px 5px;
+}
+
+.task-tag__label {
+  color: rgba(214, 228, 255, 0.72);
+}
+
+.task-owner-info {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid rgba(190, 212, 255, 0.16);
+  border-radius: 10px;
+  background: rgba(6, 16, 48, 0.32);
+  color: rgba(214, 228, 255, 0.72);
+  font-family: var(--font-text);
+  font-size: 11.5px;
+  line-height: 1.2;
+}
+
+.task-owner-info__label {
+  color: rgba(190, 208, 246, 0.58);
+}
+
+.task-owner-info__person {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #f4f8ff;
+  font-weight: 650;
+}
+
+.task-owner-info__role {
+  color: rgba(190, 212, 255, 0.55);
+}
+
+.project-members-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.project-owner-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.project-owner-inline__label {
+  color: rgba(200, 218, 255, 0.62);
+  font-family: var(--font-text);
+  font-size: 11.5px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.project-form .project-owner-select {
+  width: auto;
+  max-width: 245px;
+  height: 32px;
+  padding: 0 30px 0 9px;
+  border-radius: 10px;
+  font-size: 11.5px;
+}
+
+.showcase-tile__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex: none;
+  gap: 5px;
+}
+
+.showcase-tile__status {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border: 1px solid var(--tile-chip-border);
+  border-radius: 999px;
+  background: var(--tile-chip-bg);
+  color: var(--tile-ink);
+  font-family: var(--font-text);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.showcase-tile__status--overdue {
+  border-color: rgba(249, 187, 32, 0.55);
+  background: rgba(249, 187, 32, 0.24);
+  color: #ffe3a6;
+}
+
+.showcase-tile[data-ink='dark'] .showcase-tile__status--overdue {
+  border-color: rgba(120, 45, 0, 0.32);
+  background: rgba(255, 255, 255, 0.26);
+  color: #6b2500;
+}
+
+.showcase-tile__status--completed {
+  border-color: rgba(186, 207, 51, 0.55);
+  background: rgba(186, 207, 51, 0.22);
+  color: #ecf7ad;
+}
+
+.showcase-tile[data-ink='dark'] .showcase-tile__status--completed {
+  border-color: rgba(20, 55, 10, 0.28);
+  background: rgba(255, 255, 255, 0.26);
+  color: #1c4410;
+}
+
+.showcase-tile--narrow .showcase-tile__side {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 600px) {
+  .project-members-head {
+    align-items: flex-start;
+  }
+
+  .project-owner-inline {
+    width: 100%;
+  }
+
+  .project-form .project-owner-select {
+    flex: 1;
+    width: 100%;
     max-width: none;
   }
 }

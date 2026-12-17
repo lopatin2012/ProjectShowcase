@@ -88,6 +88,13 @@ export function ProjectFormModal({
     }
     return initialIds;
   });
+  const [ownerId, setOwnerId] = useState(() => {
+    if (initial?.ownerId && accounts.some((account) => account.id === initial.ownerId)) {
+      return initial.ownerId;
+    }
+    if (accounts.some((account) => account.id === currentAccountId)) return currentAccountId;
+    return accounts[0]?.id ?? currentAccountId;
+  });
   const [errors, setErrors] = useState<FormErrors>({});
 
   const toggleMember = (accountId: string) => {
@@ -96,6 +103,13 @@ export function ProjectFormModal({
       current.includes(accountId)
         ? current.filter((id) => id !== accountId)
         : [...current, accountId],
+    );
+  };
+
+  const handleOwnerChange = (accountId: string) => {
+    setOwnerId(accountId);
+    setMemberIds((current) =>
+      current.includes(accountId) ? current : [...current, accountId],
     );
   };
 
@@ -227,9 +241,15 @@ export function ProjectFormModal({
       return;
     }
 
+    const nextOwnerId = accounts.some((account) => account.id === ownerId)
+      ? ownerId
+      : (accounts[0]?.id ?? currentAccountId);
     const nextMemberIds = accounts
       .filter((account) => memberIds.includes(account.id))
       .map((account) => account.id);
+    if (nextOwnerId && !nextMemberIds.includes(nextOwnerId)) {
+      nextMemberIds.unshift(nextOwnerId);
+    }
     if (mode === 'create' && !nextMemberIds.includes(currentAccountId)) {
       nextMemberIds.unshift(currentAccountId);
     }
@@ -241,6 +261,7 @@ export function ProjectFormModal({
       startDate,
       endDate: endDate || null,
       importance: Math.round(importance * 10) / 10,
+      ownerId: nextOwnerId,
       memberIds: nextMemberIds,
     });
   };
@@ -413,9 +434,33 @@ export function ProjectFormModal({
         </div>
 
         <div className="form-field">
-          <span className="form-label" id="project-members-label">
-            Пользователи проекта <span className="form-optional">необязательно</span>
-          </span>
+          <div className="project-members-head">
+            <span className="form-label" id="project-members-label">
+              Пользователи проекта <span className="form-optional">необязательно</span>
+            </span>
+            {accounts.length > 0 ? (
+              <label
+                className="project-owner-inline"
+                htmlFor="project-owner"
+                title="Владелец может завершить проект и переносить сроки"
+              >
+                <span className="project-owner-inline__label">Владелец:</span>
+                <select
+                  id="project-owner"
+                  name="project-owner"
+                  className="form-input form-select project-owner-select"
+                  value={ownerId}
+                  onChange={(event) => handleOwnerChange(event.target.value)}
+                >
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {getAccountDisplayName(account)} — {ROLE_LABELS[account.role]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </div>
           {accounts.length > 0 ? (
             <div
               className="member-picker"
@@ -455,8 +500,8 @@ export function ProjectFormModal({
           )}
           <p className="form-hint">
             {mode === 'create'
-              ? 'Вы автоматически привязаны к проекту. Его участников можно назначать на задачи.'
-              : 'Отмеченные пользователи смогут быть назначены на задачи.'}
+              ? 'Вы автоматически привязаны к проекту. Владелец может завершить его.'
+              : 'Владелец может завершить проект, отмеченные — исполнители задач.'}
           </p>
         </div>
 

@@ -12,6 +12,8 @@ export interface TaskRecord {
   endDate: string;
   /** A completed task is never shown as overdue. */
   completed: boolean;
+  /** Account id of the task owner (the account that created the task). */
+  creatorId: string | null;
   /** Account ids of everyone assigned to the task (project members only). */
   assigneeIds: string[];
   /**
@@ -36,6 +38,10 @@ export interface ProjectRecord {
   startDate: string;
   endDate: string | null;
   importance: number;
+  /** Account id of the project owner; only the owner (or admin) can complete it. */
+  ownerId: string;
+  /** True after the owner pressed «Завершить»; completion date is stored in endDate. */
+  completed: boolean;
   /** Account ids linked to the project; only they can be assigned to its tasks. */
   memberIds: string[];
   createdAt: string;
@@ -44,8 +50,36 @@ export interface ProjectRecord {
 
 export type ProjectInput = Pick<
   ProjectRecord,
-  'name' | 'categoryId' | 'description' | 'startDate' | 'endDate' | 'importance' | 'memberIds'
+  'name' | 'categoryId' | 'description' | 'startDate' | 'endDate' | 'importance' | 'ownerId' | 'memberIds'
 >;
+
+export type WorkStatus = 'active' | 'completed' | 'overdue';
+
+export const STATUS_LABELS: Record<WorkStatus, string> = {
+  active: 'В работе',
+  completed: 'Завершено',
+  overdue: 'Просрочено',
+};
+
+/** Project status: completed if confirmed by owner, overdue after its end date, otherwise active. */
+export function getProjectStatus(
+  project: Pick<ProjectRecord, 'completed' | 'endDate'>,
+  todayIso: string = toLocalIsoDate(),
+): WorkStatus {
+  if (project.completed) return 'completed';
+  if (project.endDate && project.endDate < todayIso) return 'overdue';
+  return 'active';
+}
+
+/** Task status: completed if confirmed, overdue after endDate, otherwise active. */
+export function getTaskStatus(
+  task: Pick<TaskRecord, 'completed' | 'endDate'>,
+  todayIso: string = toLocalIsoDate(),
+): WorkStatus {
+  if (task.completed) return 'completed';
+  if (task.endDate && task.endDate < todayIso) return 'overdue';
+  return 'active';
+}
 
 const PROJECTS_KEY = 'project-showcase:projects:v1';
 const MAX_TASK_DEPTH = 40;
@@ -143,6 +177,10 @@ function sanitizeTask(raw: unknown, depth = 0): TaskRecord | null {
     startDate,
     endDate,
     completed: typeof candidate.completed === 'boolean' ? candidate.completed : false,
+    creatorId:
+      typeof candidate.creatorId === 'string' && candidate.creatorId.trim().length > 0
+        ? candidate.creatorId
+        : null,
     assigneeIds,
     assigneeId: assigneeIds[0] ?? null,
     createdAt,
@@ -167,6 +205,20 @@ function sanitizeProject(raw: unknown): ProjectRecord | null {
     if (sanitized) tasks.push(sanitized);
   }
 
+  const memberIds = Array.isArray(candidate.memberIds)
+    ? [
+        ...new Set(
+          candidate.memberIds.filter(
+            (id): id is string => typeof id === 'string' && id.trim().length > 0,
+          ),
+        ),
+      ]
+    : [];
+  const ownerId =
+    typeof candidate.ownerId === 'string' && candidate.ownerId.trim().length > 0
+      ? candidate.ownerId
+      : (memberIds[0] ?? 'admin');
+
   return {
     id:
       typeof candidate.id === 'string' && candidate.id.length > 0
@@ -179,15 +231,9 @@ function sanitizeProject(raw: unknown): ProjectRecord | null {
     startDate,
     endDate,
     importance: Math.round(clampNumber(candidate.importance, 5, 1, 10) * 10) / 10,
-    memberIds: Array.isArray(candidate.memberIds)
-      ? [
-          ...new Set(
-            candidate.memberIds.filter(
-              (id): id is string => typeof id === 'string' && id.trim().length > 0,
-            ),
-          ),
-        ]
-      : [],
+    ownerId,
+    completed: typeof candidate.completed === 'boolean' ? candidate.completed : false,
+    memberIds,
     createdAt:
       typeof candidate.createdAt === 'string' ? candidate.createdAt : new Date().toISOString(),
     tasks,
@@ -481,15 +527,18 @@ export function removeUserFromProjects(
 ): ProjectRecord[] {
   return projects.map((project) => {
     const wasMember = project.memberIds.includes(userId);
+    const nextMemberIds = wasMember
+      ? project.memberIds.filter((memberId) => memberId !== userId)
+      : project.memberIds;
+    const ownerChanged = project.ownerId === userId;
     const tasks = clearTaskAssignees(project.tasks, [userId]);
-    if (!wasMember && tasks.every((task, index) => task === project.tasks[index])) {
+    if (!wasMember && !ownerChanged && tasks.every((task, index) => task === project.tasks[index])) {
       return project;
     }
     return {
       ...project,
-      memberIds: wasMember
-        ? project.memberIds.filter((memberId) => memberId !== userId)
-        : project.memberIds,
+      ownerId: ownerChanged ? (nextMemberIds[0] ?? 'admin') : project.ownerId,
+      memberIds: nextMemberIds,
       tasks,
     };
   });

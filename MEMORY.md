@@ -63,16 +63,26 @@
   Палитра `DIRECTION_COLORS` (8 фирменных оттенков: blue, sky, navy, teal, lime, olive, orange, amber).
   `directionToCategory()` даёт витрине hue/sat/light/ink; `getDirectionAccent()` — цвет чипов/точек.
 - `ProjectRecord` (ключ `project-showcase:projects:v1`): id, name, `categoryId` (id направления),
-  description, startDate, endDate|null, importance 1–10, **memberIds: string[]** (привязанные
-  аккаунты), createdAt, tasks[]; **reward у проекта нет**. `ProjectInput` включает `memberIds`.
-  В `sanitizeProject` старые проекты без поля получают `memberIds: []` (уникальные непустые id).
+  description, startDate, endDate|null, importance 1–10, **ownerId** (владелец проекта),
+  **completed: boolean** (подтверждено кнопкой «Завершить»), **memberIds: string[]** (привязанные
+  аккаунты), createdAt, tasks[]; **reward у проекта нет**. `ProjectInput` включает `ownerId` и
+  `memberIds`. В `sanitizeProject` старые проекты без ownerId получают `memberIds[0] ?? 'admin'`,
+  без completed — `false`; `memberIds` фильтруются как уникальные непустые id. При удалении
+  пользователя-владельца `removeUserFromProjects` передаёт владение первому оставшемуся участнику
+  или `admin`.
 - `TaskRecord`: id, title, description, **baseCost 1–10**, **startDate**, **endDate** (ISO, обе
-  обязательны, end ≥ start), **completed: boolean**, **assigneeIds: string[]** (несколько
-  исполнителей), `assigneeId: string | null` (легаси-зеркало `assigneeIds[0] ?? null`), createdAt,
-  children[] (рекурсия любой глубины). `TaskInput` — поля формы задачи, включая `assigneeIds`.
-  В `sanitizeTask` старые задачи с одним `assigneeId` мигрируют в `assigneeIds` (уникальные
-  непустые), `assigneeId` пересчитывается; `updateTask`/`clearTaskAssignees` поддерживают зеркало.
+  обязательны, end ≥ start), **completed: boolean**, **creatorId: string | null** (владелец задачи —
+  кто создал; для легаси null), **assigneeIds: string[]** (несколько исполнителей),
+  `assigneeId: string | null` (легаси-зеркало `assigneeIds[0] ?? null`), createdAt, children[]
+  (рекурсия любой глубины). `TaskInput` — поля формы задачи, включая `assigneeIds` (creatorId
+  проставляет `Workspace` при создании, при редактировании не меняется). В `sanitizeTask` старые
+  задачи с одним `assigneeId` мигрируют в `assigneeIds` (уникальные непустые), `assigneeId`
+  пересчитывается; `updateTask`/`clearTaskAssignees` поддерживают зеркало.
   Хелперы: `clearTaskAssignees(tasks, userIds)`, `removeUserFromProjects(projects, userId)`.
+- **Статусы** (`projectsStore.ts`): `WorkStatus = 'active' | 'completed' | 'overdue'`,
+  `STATUS_LABELS` = «В работе» / «Завершено» / «Просрочено», `getProjectStatus(project, todayIso)`
+  (completed → completed; endDate < today → overdue; иначе active), `getTaskStatus(task, todayIso)`.
+  `endDate` у проекта может быть null (срок не задан — всегда active до завершения).
   Миграция в `sanitizeTask`: старые задачи без baseCost получают 5;
   без дат — start = дата createdAt (локальная), end = сегодня (или start, если он в будущем),
   completed = false — чтобы старые задачи не стали сразу просроченными.
@@ -147,6 +157,38 @@
   `.task-action--complete` переключает выполнение (`onToggleTask`), выполненные карточки
   `.task-card--done` с зачёркнутым названием, просроченные — `.task-card--overdue`.
   `TaskTree` получает `todayIso` через `toLocalIsoDate()`.
+- **Владельцы, статусы и завершение**:
+  - В `ProjectFormModal` в шапке блока пользователей (`.project-members-head`) компактный select
+    `#project-owner` («Владелец:»), по умолчанию текущий пользователь; выбор владельца добавляет его
+    в `memberIds`, при сохранении владелец и создатель гарантированно в `memberIds`. Высота
+    `.modal--project` ~746 px (`.project-form gap: 8px`, короткие подсказки, узкий select
+    `.project-owner-select`), чтобы помещаться на 1366×768.
+  - `ProjectDetail`: статус-бейдж `.project-status.project-status--{active|completed|overdue}` в
+    `.project-hero__eyebrow`; блок «Владелец проекта» (`.project-owner .member-pill--owner`) отдельно
+    от «Участники проекта» (список excludes owner, иначе `.project-members__empty`); кнопка
+    `.project-complete-button` «Завершить» видна только владельцу (`ownerId === viewerId`) или
+    админу и только пока `!completed`. `Workspace.handleCompleteProject` ставит `completed: true` и
+    `endDate: todayIso` (guard по роли повторно).
+  - `TaskTree`: статус-тег `.task-tag--status.task-tag--{active|done|overdue}` (для overdue текст
+    `Просрочено: N дней`, для completed «Завершено», active «В работе»); тег владельца
+    `.task-tag--owner` («Владелец: ФИО», avatar) показывается, если creator найден; тег исполнителей
+    `.task-tag--assignee` содержит видимую подпись «Исполнитель:/Исполнители:» + `AvatarStack max=3`
+    + `.sr-only` полный список. Кнопка `.task-action--complete` «Завершить»/«Завершено» рендерится
+    только если `viewerIsAdmin || viewerId === projectOwnerId || viewerId === task.creatorId`;
+    `Workspace.handleToggleTask` повторяет guard. Завершение задачи не меняет её `endDate`.
+  - `TaskFormModal`: проп `owner: AccountOption | null` (create — текущий пользователь, edit — по
+    `task.creatorId`) показывается в `.task-owner-info` «Владелец задачи: …»; чекбокс переименован в
+    «Задача завершена». `Workspace.handleSaveTask` при создании ставит `creatorId: currentAccount.id`.
+  - **Перенос срока просроченного**: в `Workspace.handleSaveProject` (edit) если
+    `getProjectStatus(selectedProject, todayIso) === 'overdue'` и `endDate` изменился (и новый не
+    null) — создаётся корневая задача «Перенос даты завершения» (createRescheduleTask: baseCost 5,
+    startDate todayIso, endDate = max(новый срок, todayIso), completed false, creatorId = текущий
+    пользователь, assigneeIds = владелец, если он в memberIds, иначе текущий пользователь,
+    description «Проект «…»: дата завершения перенесена с … на …»). Аналогично в
+    `Workspace.handleSaveTask` (edit): если задача была overdue и её `endDate` изменился, в корень
+    проекта добавляется такая же задача с description «Задача «…» в проекте «…»: срок перенесён…».
+  - `ProjectShowcase`: в `.showcase-tile__top` справа `.showcase-tile__side` с суммой и
+    `.showcase-tile__status--{active|completed|overdue}` (статус-бейдж на плитке).
 - Привязка пользователей и исполнители: на странице проекта блок `.project-members` с пилюлями
   `.member-pill` (или `.project-members__empty`). `ProjectDetail` передаёт `accounts` в `TaskTree`.
   `AvatarStack` (`UserAvatar.tsx`, `.avatar-stack` / `.avatar-stack__item` / `.avatar-stack__more`)
@@ -216,6 +258,11 @@
   назначение/снятие, очистка при отвязке/удалении, проект без команды (select disabled), миграция
   `assigneeId`→`assigneeIds`, мобильный 390×844. Старые проверки `option:checked` и выбора
   «Не назначен» для очистки относятся к одиночному select; теперь очистка — кнопкой × на чипе.
+- `status-owners-test.mjs` (актуальный): выбор владельца в `#project-owner` (с авто-привязкой к
+  проекту), владелец отдельным блоком, статусы плитки/шапки/задач «В работе/Завершено/Просрочено»,
+  завершение проекта владельцем (completed + endDate = today), завершение задачи, владелец задачи
+  (creatorId) в теге и форме, запрет завершения не-владельцу, автоматическое создание задач
+  «Перенос даты завершения» при смене срока просроченного проекта и просроченной задачи.
 - `people-db-test.mjs` (актуальный): плитка проекта показывает 3 аватара участников + «+2»/«+1»;
   задача с 4 исполнителями (выбор через `#task-assignee` + чипы) показывает 3 аватара + «+1»;
   `assigneeIds`/легаси `assigneeId` сохраняются в БД; созданный через UI проект и задача видны в

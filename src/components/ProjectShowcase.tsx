@@ -12,7 +12,10 @@ import {
   countTasks,
   getProjectCalculatedSum,
   getProjectShowcaseWeight,
+  getProjectStatus,
+  STATUS_LABELS,
   sumTaskBaseCosts,
+  toLocalIsoDate,
   type ProjectDateSort,
   type ProjectRecord,
 } from '../lib/projectsStore';
@@ -244,6 +247,7 @@ function ShowcaseTile({
   const importance = project.importance.toLocaleString('ru-RU', { maximumFractionDigits: 1 });
   const tasksCount = countTasks(project.tasks);
   const baseCostPool = sumTaskBaseCosts(project.tasks);
+  const status = getProjectStatus(project, toLocalIsoDate());
 
   const style = {
     '--tile-h': tone.hue.toFixed(1),
@@ -269,11 +273,19 @@ function ShowcaseTile({
         <span className="showcase-tile__inner">
           <span className="showcase-tile__top">
             <span className="showcase-tile__name">{project.name}</span>
-            <span className="showcase-tile__sum">
-              <span className="showcase-tile__sum-sign" aria-hidden="true">
-                ∑
+            <span className="showcase-tile__side">
+              <span className="showcase-tile__sum">
+                <span className="showcase-tile__sum-sign" aria-hidden="true">
+                  ∑
+                </span>
+                {calculatedSum}
               </span>
-              {calculatedSum}
+              <span
+                className={`showcase-tile__status showcase-tile__status--${status}`}
+                data-status={status}
+              >
+                {STATUS_LABELS[status]}
+              </span>
             </span>
           </span>
 

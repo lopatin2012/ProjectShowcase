@@ -16,11 +16,15 @@ import {
 import {
   countTasks,
   getProjectCalculatedSum,
+  getProjectStatus,
+  STATUS_LABELS,
+  toLocalIsoDate,
   type ProjectRecord,
   type TaskRecord,
 } from '../lib/projectsStore';
 import {
   ArrowLeftIcon,
+  CheckIcon,
   PencilIcon,
   PlusIcon,
   TaskIcon,
@@ -34,8 +38,11 @@ interface ProjectDetailProps {
   directions: DirectionRecord[];
   accounts: AccountOption[];
   todayAnchor: number;
+  viewerId: string;
+  viewerIsAdmin: boolean;
   onBack: () => void;
   onEditProject: () => void;
+  onCompleteProject: () => void;
   onDeleteProject: () => void;
   onAddTask: (parentTaskId: string | null) => void;
   onEditTask: (task: TaskRecord) => void;
@@ -48,8 +55,11 @@ export function ProjectDetail({
   directions,
   accounts,
   todayAnchor,
+  viewerId,
+  viewerIsAdmin,
   onBack,
   onEditProject,
+  onCompleteProject,
   onDeleteProject,
   onAddTask,
   onEditTask,
@@ -64,7 +74,14 @@ export function ProjectDetail({
   const direction = directions.find((item) => item.id === project.categoryId) ?? null;
   const categoryName = direction?.name ?? 'Без направления';
   const dotColor = direction ? getDirectionAccent(direction.colorId) : undefined;
-  const members = accounts.filter((account) => project.memberIds.includes(account.id));
+  const todayIso = toLocalIsoDate();
+  const projectStatus = getProjectStatus(project, todayIso);
+  const owner = accounts.find((account) => account.id === project.ownerId) ?? null;
+  const members = accounts.filter(
+    (account) => project.memberIds.includes(account.id) && account.id !== project.ownerId,
+  );
+  const canCompleteProject =
+    !project.completed && (viewerIsAdmin || viewerId === project.ownerId);
 
   return (
     <div className="project-detail">
@@ -87,6 +104,12 @@ export function ProjectDetail({
                 }
               />
               Проект · {categoryName}
+              <span
+                className={`project-status project-status--${projectStatus}`}
+                data-status={projectStatus}
+              >
+                {STATUS_LABELS[projectStatus]}
+              </span>
             </span>
             <h1 id="project-title" className="project-hero__title">
               {project.name}
@@ -97,6 +120,16 @@ export function ProjectDetail({
           </div>
 
           <div className="project-hero__actions">
+            {canCompleteProject ? (
+              <button
+                type="button"
+                className="btn btn--primary btn--sm project-complete-button"
+                onClick={onCompleteProject}
+              >
+                <CheckIcon />
+                <span>Завершить</span>
+              </button>
+            ) : null}
             <button type="button" className="btn btn--ghost btn--sm" onClick={onEditProject}>
               <PencilIcon />
               <span>Изменить</span>
@@ -117,8 +150,27 @@ export function ProjectDetail({
           <strong>{duration}</strong>
         </div>
 
+        <div className="project-members project-owner">
+          <span className="project-members__label">Владелец проекта</span>
+          {owner ? (
+            <span
+              className="member-pill member-pill--owner"
+              data-role={owner.role}
+              title={`${owner.login} — ${ROLE_LABELS[owner.role]}`}
+            >
+              <UserAvatar account={owner} size="xs" />
+              <span className="member-pill__login">{getAccountDisplayName(owner)}</span>
+              <span className="member-pill__role">{ROLE_LABELS[owner.role]}</span>
+            </span>
+          ) : (
+            <span className="project-members__empty">
+              не назначен — выберите в окне «Изменить»
+            </span>
+          )}
+        </div>
+
         <div className="project-members">
-          <span className="project-members__label">Пользователи проекта</span>
+          <span className="project-members__label">Участники проекта</span>
           {members.length > 0 ? (
             <span className="project-members__list">
               {members.map((account) => (
@@ -136,7 +188,7 @@ export function ProjectDetail({
             </span>
           ) : (
             <span className="project-members__empty">
-              не привязаны — добавьте в окне «Изменить»
+              {owner ? 'других участников нет — добавьте в окне «Изменить»' : 'не привязаны — добавьте в окне «Изменить»'}
             </span>
           )}
         </div>
@@ -197,6 +249,9 @@ export function ProjectDetail({
           <TaskTree
             tasks={project.tasks}
             accounts={accounts}
+            viewerId={viewerId}
+            viewerIsAdmin={viewerIsAdmin}
+            projectOwnerId={project.ownerId}
             onAddSubtask={(parentTaskId) => onAddTask(parentTaskId)}
             onEditTask={onEditTask}
             onDeleteTask={onDeleteTask}

@@ -8,6 +8,8 @@ import {
 import {
   countTasks,
   getTaskOverdueDays,
+  getTaskStatus,
+  STATUS_LABELS,
   toLocalIsoDate,
   type TaskRecord,
 } from '../lib/projectsStore';
@@ -20,11 +22,14 @@ import {
   TaskIcon,
   TrashIcon,
 } from './icons';
-import { AvatarStack } from './UserAvatar';
+import { AvatarStack, UserAvatar } from './UserAvatar';
 
 interface TaskTreeProps {
   tasks: readonly TaskRecord[];
   accounts: AccountOption[];
+  viewerId: string;
+  viewerIsAdmin: boolean;
+  projectOwnerId: string;
   onAddSubtask: (parentTaskId: string) => void;
   onEditTask: (task: TaskRecord) => void;
   onDeleteTask: (task: TaskRecord) => void;
@@ -34,6 +39,9 @@ interface TaskTreeProps {
 export function TaskTree({
   tasks,
   accounts,
+  viewerId,
+  viewerIsAdmin,
+  projectOwnerId,
   onAddSubtask,
   onEditTask,
   onDeleteTask,
@@ -48,6 +56,9 @@ export function TaskTree({
           key={task.id}
           task={task}
           accounts={accounts}
+          viewerId={viewerId}
+          viewerIsAdmin={viewerIsAdmin}
+          projectOwnerId={projectOwnerId}
           todayIso={todayIso}
           onAddSubtask={onAddSubtask}
           onEditTask={onEditTask}
@@ -62,6 +73,9 @@ export function TaskTree({
 interface TaskNodeProps {
   task: TaskRecord;
   accounts: AccountOption[];
+  viewerId: string;
+  viewerIsAdmin: boolean;
+  projectOwnerId: string;
   todayIso: string;
   onAddSubtask: (parentTaskId: string) => void;
   onEditTask: (task: TaskRecord) => void;
@@ -72,6 +86,9 @@ interface TaskNodeProps {
 function TaskNode({
   task,
   accounts,
+  viewerId,
+  viewerIsAdmin,
+  projectOwnerId,
   todayIso,
   onAddSubtask,
   onEditTask,
@@ -82,6 +99,14 @@ function TaskNode({
   const hasChildren = task.children.length > 0;
   const nestedCount = hasChildren ? countTasks(task.children) : 0;
   const overdueDays = getTaskOverdueDays(task, todayIso);
+  const status = getTaskStatus(task, todayIso);
+  const canToggle =
+    viewerIsAdmin ||
+    viewerId === projectOwnerId ||
+    (task.creatorId !== null && viewerId === task.creatorId);
+  const creator = task.creatorId
+    ? (accounts.find((account) => account.id === task.creatorId) ?? null)
+    : null;
   const assigneeIds = task.assigneeIds ?? (task.assigneeId ? [task.assigneeId] : []);
   const assignees = assigneeIds
     .map((assigneeId) => accounts.find((account) => account.id === assigneeId))
@@ -134,20 +159,33 @@ function TaskNode({
             </p>
             <span className="task-card__tags">
               <span className="task-tag task-tag--cost">Базовая стоимость: {task.baseCost}</span>
-              {task.completed ? (
-                <span className="task-tag task-tag--done">Выполнено</span>
-              ) : overdueDays > 0 ? (
-                <span className="task-tag task-tag--overdue">
-                  Просрочка: {formatDurationLabel(overdueDays)}
+              <span
+                className={`task-tag task-tag--status task-tag--${
+                  status === 'completed' ? 'done' : status
+                }`}
+                data-status={status}
+              >
+                {status === 'overdue'
+                  ? `${STATUS_LABELS[status]}: ${formatDurationLabel(overdueDays)}`
+                  : STATUS_LABELS[status]}
+              </span>
+              {creator ? (
+                <span
+                  className="task-tag task-tag--owner"
+                  title={`Создатель задачи: ${getAccountDisplayName(creator)} — ${ROLE_LABELS[creator.role]}`}
+                >
+                  <UserAvatar account={creator} size="xs" />
+                  <span>Владелец: {getAccountDisplayName(creator)}</span>
                 </span>
-              ) : (
-                <span className="task-tag task-tag--active">В работе</span>
-              )}
+              ) : null}
               {assignees.length > 0 ? (
                 <span
                   className="task-tag task-tag--assignee"
                   title={`${assigneeLabel}`}
                 >
+                  <span className="task-tag__label" aria-hidden="true">
+                    {assignees.length === 1 ? 'Исполнитель:' : 'Исполнители:'}
+                  </span>
                   <AvatarStack accounts={assignees} max={3} size="xs" />
                   <span className="sr-only">{assigneeLabel}</span>
                 </span>
@@ -160,20 +198,22 @@ function TaskNode({
         </div>
 
         <div className="task-card__actions">
-          <button
-            type="button"
-            className={`task-action task-action--complete${task.completed ? ' is-done' : ''}`}
-            onClick={() => onToggleTask(task.id)}
-            aria-pressed={task.completed}
-            aria-label={
-              task.completed
-                ? `Отметить задачу «${task.title}» невыполненной`
-                : `Отметить задачу «${task.title}» выполненной`
-            }
-          >
-            <CheckIcon />
-            <span>{task.completed ? 'Выполнено' : 'Выполнить'}</span>
-          </button>
+          {canToggle ? (
+            <button
+              type="button"
+              className={`task-action task-action--complete${task.completed ? ' is-done' : ''}`}
+              onClick={() => onToggleTask(task.id)}
+              aria-pressed={task.completed}
+              aria-label={
+                task.completed
+                  ? `Возобновить задачу «${task.title}»`
+                  : `Завершить задачу «${task.title}»`
+              }
+            >
+              <CheckIcon />
+              <span>{task.completed ? 'Завершено' : 'Завершить'}</span>
+            </button>
+          ) : null}
           <button
             type="button"
             className="task-action task-action--add"
@@ -214,6 +254,9 @@ function TaskNode({
               key={child.id}
               task={child}
               accounts={accounts}
+              viewerId={viewerId}
+              viewerIsAdmin={viewerIsAdmin}
+              projectOwnerId={projectOwnerId}
               todayIso={todayIso}
               onAddSubtask={onAddSubtask}
               onEditTask={onEditTask}

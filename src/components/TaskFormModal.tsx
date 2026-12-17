@@ -16,6 +16,8 @@ interface TaskFormModalProps {
   subtitle?: string;
   submitLabel: string;
   initial?: TaskRecord;
+  /** Task owner (creator); null for legacy tasks saved before creator tracking. */
+  owner: AccountOption | null;
   /** Users linked to the project; only they can be assigned to the task. */
   assignees: AccountOption[];
   defaultStartDate?: string;
@@ -36,6 +38,7 @@ export function TaskFormModal({
   subtitle,
   submitLabel,
   initial,
+  owner,
   assignees,
   defaultStartDate,
   defaultEndDate,
@@ -227,6 +230,16 @@ export function TaskFormModal({
           <label className="form-label" htmlFor="task-assignee" id="task-assignees-label">
             Исполнители <span className="form-optional">необязательно, можно несколько</span>
           </label>
+          {owner ? (
+            <div className="task-owner-info" title="Создатель задачи может завершить её">
+              <span className="task-owner-info__label">Владелец задачи:</span>
+              <span className="task-owner-info__person">
+                <UserAvatar account={owner} size="xs" />
+                <span>{getAccountDisplayName(owner)}</span>
+              </span>
+              <span className="task-owner-info__role">{ROLE_LABELS[owner.role]}</span>
+            </div>
+          ) : null}
           {selectedAssignees.length > 0 ? (
             <div className="task-assignees" id="task-assignees">
               {selectedAssignees.map((account) => (
@@ -302,7 +315,7 @@ export function TaskFormModal({
           <span className="checkbox__box" aria-hidden="true">
             <CheckIcon />
           </span>
-          <span className="checkbox__label">Задача выполнена</span>
+          <span className="checkbox__label">Задача завершена</span>
         </label>
 
         <div className="range-field">

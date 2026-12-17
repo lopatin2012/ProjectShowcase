@@ -5,7 +5,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import { formatInteger, getTodayAnchor } from '../data/projects';
+import { formatDate, formatInteger, getTodayAnchor } from '../data/projects';
 import type { AccountOption, Session } from '../lib/auth';
 import type { DirectionRecord } from '../lib/directionsStore';
 import {
@@ -15,9 +15,12 @@ import {
   filterProjectsByPeriod,
   findTask,
   getProjectCalculatedSum,
+  getProjectStatus,
+  getTaskStatus,
   insertTask,
   removeTask,
   setTaskCompleted,
+  toLocalIsoDate,
   updateTask,
   type ProjectDateSort,
   type ProjectInput,
@@ -89,6 +92,7 @@ export function Workspace({
   const [sort, setSort] = useState<ProjectDateSort>('date-desc');
 
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
+  const todayIso = useMemo(() => toLocalIsoDate(), []);
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null;
   const projectAssignees = selectedProject
@@ -114,42 +118,107 @@ export function Workspace({
     [visibleProjects, todayAnchor],
   );
 
+  const createRescheduleTask = (
+    description: string,
+    newEndDate: string,
+    memberIds: string[],
+    ownerId: string,
+  ): TaskRecord => {
+    const assigneeId = memberIds.includes(ownerId)
+      ? ownerId
+      : memberIds.includes(currentAccount.id)
+        ? currentAccount.id
+        : null;
+    return {
+      id: createId('task'),
+      title: 'Перенос даты завершения',
+      description,
+      baseCost: 5,
+      startDate: todayIso,
+      endDate: newEndDate >= todayIso ? newEndDate : todayIso,
+      completed: false,
+      creatorId: currentAccount.id,
+      assigneeIds: assigneeId ? [assigneeId] : [],
+      assigneeId,
+      createdAt: new Date().toISOString(),
+      children: [],
+    };
+  };
+
   const handleSaveProject = (data: ProjectInput) => {
     if (projectModal?.mode === 'edit' && selectedProject) {
+      const nextOwnerId = data.ownerId || currentAccount.id;
+      const nextMemberIds = data.memberIds.includes(nextOwnerId)
+        ? data.memberIds
+        : [nextOwnerId, ...data.memberIds];
       const removedMemberIds = selectedProject.memberIds.filter(
-        (memberId) => !data.memberIds.includes(memberId),
+        (memberId) => !nextMemberIds.includes(memberId),
       );
+      const wasOverdue = getProjectStatus(selectedProject, todayIso) === 'overdue';
+      const endDateChanged = selectedProject.endDate !== data.endDate;
+
       setProjects((current) =>
-        current.map((project) =>
-          project.id === selectedProject.id
-            ? {
-                ...project,
-                ...data,
-                tasks:
-                  removedMemberIds.length > 0
-                    ? clearTaskAssignees(project.tasks, removedMemberIds)
-                    : project.tasks,
-              }
-            : project,
-        ),
+        current.map((project) => {
+          if (project.id !== selectedProject.id) return project;
+          let tasks =
+            removedMemberIds.length > 0
+              ? clearTaskAssignees(project.tasks, removedMemberIds)
+              : project.tasks;
+          if (wasOverdue && endDateChanged && data.endDate && selectedProject.endDate) {
+            const rescheduleTask = createRescheduleTask(
+              `Проект «${project.name}»: дата завершения перенесена с ${formatDate(selectedProject.endDate)} на ${formatDate(data.endDate)}.`,
+              data.endDate,
+              nextMemberIds,
+              nextOwnerId,
+            );
+            tasks = insertTask(tasks, null, rescheduleTask);
+          }
+          return {
+            ...project,
+            ...data,
+            ownerId: nextOwnerId,
+            memberIds: nextMemberIds,
+            tasks,
+          };
+        }),
       );
       setProjectModal(null);
       return;
     }
 
+    const nextOwnerId = data.ownerId || currentAccount.id;
+    const creatorLinked = data.memberIds.includes(currentAccount.id)
+      ? data.memberIds
+      : [currentAccount.id, ...data.memberIds];
+    // The creator and the owner are always linked to the project right away.
+    const nextMemberIds = creatorLinked.includes(nextOwnerId)
+      ? creatorLinked
+      : [nextOwnerId, ...creatorLinked];
     const newProject: ProjectRecord = {
       id: createId('project'),
       ...data,
-      // The creator is always linked to the project right away.
-      memberIds: data.memberIds.includes(currentAccount.id)
-        ? data.memberIds
-        : [currentAccount.id, ...data.memberIds],
+      ownerId: nextOwnerId,
+      completed: false,
+      memberIds: nextMemberIds,
       createdAt: new Date().toISOString(),
       tasks: [],
     };
     setProjects((current) => [newProject, ...current]);
     setProjectModal(null);
     setSelectedProjectId(newProject.id);
+  };
+
+  const handleCompleteProject = () => {
+    if (!selectedProject || selectedProject.completed) return;
+    if (!isAdmin && selectedProject.ownerId !== currentAccount.id) return;
+    const projectId = selectedProject.id;
+    setProjects((current) =>
+      current.map((project) =>
+        project.id === projectId
+          ? { ...project, completed: true, endDate: todayIso }
+          : project,
+      ),
+    );
   };
 
   const handleSaveTask = (data: TaskInput) => {
@@ -159,6 +228,7 @@ export function Workspace({
       const newTask: TaskRecord = {
         id: createId('task'),
         ...data,
+        creatorId: currentAccount.id,
         assigneeId: data.assigneeIds[0] ?? null,
         createdAt: new Date().toISOString(),
         children: [],
@@ -173,15 +243,26 @@ export function Workspace({
         ),
       );
     } else {
+      const existingTask = findTask(selectedProject.tasks, taskModal.task.id);
       setProjects((current) =>
-        current.map((project) =>
-          project.id === selectedProject.id
-            ? {
-                ...project,
-                tasks: updateTask(project.tasks, taskModal.task.id, data),
-              }
-            : project,
-        ),
+        current.map((project) => {
+          if (project.id !== selectedProject.id) return project;
+          let tasks = updateTask(project.tasks, taskModal.task.id, data);
+          if (
+            existingTask &&
+            getTaskStatus(existingTask, todayIso) === 'overdue' &&
+            data.endDate !== existingTask.endDate
+          ) {
+            const rescheduleTask = createRescheduleTask(
+              `Задача «${existingTask.title}» в проекте «${project.name}»: срок перенесён с ${formatDate(existingTask.endDate)} на ${formatDate(data.endDate)}.`,
+              data.endDate,
+              project.memberIds,
+              project.ownerId,
+            );
+            tasks = insertTask(tasks, null, rescheduleTask);
+          }
+          return { ...project, tasks };
+        }),
       );
     }
 
@@ -192,6 +273,11 @@ export function Workspace({
     if (!selectedProject) return;
     const task = findTask(selectedProject.tasks, taskId);
     if (!task) return;
+    const canToggle =
+      isAdmin ||
+      selectedProject.ownerId === currentAccount.id ||
+      (task.creatorId !== null && task.creatorId === currentAccount.id);
+    if (!canToggle) return;
     const nextCompleted = !task.completed;
     setProjects((current) =>
       current.map((project) =>
@@ -244,8 +330,11 @@ export function Workspace({
             directions={directions}
             accounts={accounts}
             todayAnchor={todayAnchor}
+            viewerId={currentAccount.id}
+            viewerIsAdmin={isAdmin}
             onBack={() => setSelectedProjectId(null)}
             onEditProject={() => setProjectModal({ mode: 'edit' })}
+            onCompleteProject={handleCompleteProject}
             onDeleteProject={() => setConfirm({ kind: 'project', project: selectedProject })}
             onAddTask={(parentTaskId) =>
               setTaskModal({
@@ -409,6 +498,13 @@ export function Workspace({
                 : 'Добавить задачу'
           }
           initial={taskModal.mode === 'edit' ? taskModal.task : undefined}
+          owner={
+            taskModal.mode === 'edit'
+              ? (taskModal.task.creatorId
+                  ? (accounts.find((account) => account.id === taskModal.task.creatorId) ?? null)
+                  : null)
+              : currentAccount
+          }
           assignees={projectAssignees}
           defaultStartDate={
             taskModal.mode === 'create' ? (taskModal.parentTask?.startDate ?? undefined) : undefined
