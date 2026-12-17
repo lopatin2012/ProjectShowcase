@@ -1,0 +1,530 @@
+.login-page {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow: hidden;
+  background: #050c22;
+}
+
+/* ── Ambient brand backdrop (no demo data, CSS-only motion) ────── */
+
+.login-page__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background:
+    radial-gradient(58% 52% at 50% 42%, rgba(42, 68, 152, 0.4) 0%, transparent 72%),
+    #050c22;
+}
+
+.login-ambient {
+  position: absolute;
+  inset: 0;
+}
+
+.login-ambient__orb {
+  position: absolute;
+  display: block;
+  border-radius: 50%;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.login-ambient__orb--blue {
+  top: -30vmax;
+  left: -18vmax;
+  width: 64vmax;
+  height: 64vmax;
+  background: radial-gradient(
+    circle,
+    rgba(58, 88, 184, 0.4) 0%,
+    rgba(46, 69, 145, 0.14) 46%,
+    transparent 70%
+  );
+  animation: ambientOrbBlue 14s ease-in-out infinite alternate;
+}
+
+.login-ambient__orb--lime {
+  right: -18vmax;
+  bottom: -22vmax;
+  width: 48vmax;
+  height: 48vmax;
+  background: radial-gradient(
+    circle,
+    rgba(186, 207, 51, 0.24) 0%,
+    rgba(186, 207, 51, 0.07) 46%,
+    transparent 70%
+  );
+  animation: ambientOrbLime 18s ease-in-out infinite alternate;
+}
+
+.login-ambient__orb--orange {
+  top: -14vmax;
+  right: 10vw;
+  width: 32vmax;
+  height: 32vmax;
+  background: radial-gradient(
+    circle,
+    rgba(249, 187, 32, 0.2) 0%,
+    rgba(249, 187, 32, 0.05) 50%,
+    transparent 72%
+  );
+  animation: ambientOrbOrange 15s ease-in-out infinite alternate;
+}
+
+.login-ambient__tile {
+  position: absolute;
+  display: block;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 20px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  opacity: 0.55;
+  pointer-events: none;
+  will-change: transform;
+  animation: ambientTileFloat var(--tile-duration, 24s) ease-in-out infinite alternate;
+  animation-delay: var(--tile-delay, 0s);
+}
+
+.login-ambient__tile--1 {
+  top: 20%;
+  left: 7%;
+  width: 180px;
+  height: 180px;
+  background: linear-gradient(150deg, rgba(66, 96, 196, 0.36), rgba(33, 55, 128, 0.14));
+  --tile-rot: -7deg;
+  --tile-delay: -2.5s;
+  --tile-duration: 8.5s;
+}
+
+.login-ambient__tile--2 {
+  bottom: 12%;
+  left: 16%;
+  width: 96px;
+  height: 126px;
+  background: linear-gradient(160deg, rgba(214, 232, 99, 0.3), rgba(160, 182, 42, 0.1));
+  --tile-rot: 6deg;
+  --tile-delay: -4.5s;
+  --tile-duration: 10s;
+}
+
+.login-ambient__tile--3 {
+  top: 16%;
+  right: 16%;
+  width: 78px;
+  height: 78px;
+  border-radius: 18px;
+  background: linear-gradient(160deg, rgba(249, 187, 32, 0.34), rgba(249, 187, 32, 0.1));
+  --tile-rot: 9deg;
+  --tile-delay: -3.2s;
+  --tile-duration: 9s;
+}
+
+.login-ambient__tile--4 {
+  right: 8%;
+  bottom: 18%;
+  width: 132px;
+  height: 100px;
+  background: linear-gradient(150deg, rgba(75, 106, 210, 0.32), rgba(35, 58, 132, 0.1));
+  --tile-rot: -5deg;
+  --tile-delay: -6s;
+  --tile-duration: 11s;
+}
+
+.login-ambient__tile--5 {
+  bottom: 8%;
+  left: 47%;
+  width: 60px;
+  height: 84px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(137, 166, 255, 0.28), rgba(70, 96, 180, 0.08));
+  --tile-rot: 12deg;
+  --tile-delay: -4s;
+  --tile-duration: 9.5s;
+}
+
+@keyframes ambientOrbBlue {
+  from {
+    transform: translate3d(-5%, -4%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(7%, 6%, 0) scale(1.1);
+  }
+}
+
+@keyframes ambientOrbLime {
+  from {
+    transform: translate3d(5%, 3%, 0) scale(1.08);
+  }
+  to {
+    transform: translate3d(-6%, -5%, 0) scale(1);
+  }
+}
+
+@keyframes ambientOrbOrange {
+  from {
+    transform: translate3d(-3%, -2%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(6%, 7%, 0) scale(1.14);
+  }
+}
+
+@keyframes ambientTileFloat {
+  from {
+    transform: translate3d(0, 0, 0) rotate(var(--tile-rot, 0deg));
+    opacity: 0.45;
+  }
+  to {
+    transform: translate3d(10px, -52px, 0) rotate(calc(var(--tile-rot, 0deg) + 13deg));
+    opacity: 0.68;
+  }
+}
+
+.login-page__scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(
+      ellipse 44% 52% at 50% 50%,
+      rgba(4, 10, 30, 0.5) 0%,
+      rgba(4, 10, 30, 0.16) 58%,
+      transparent 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(3, 8, 24, 0.5) 0%,
+      transparent 14%,
+      transparent 86%,
+      rgba(3, 8, 24, 0.46) 100%
+    );
+}
+
+/* ── Intro splash before the login form ────────────────────────── */
+
+.login-intro {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(44% 42% at 50% 44%, rgba(61, 91, 186, 0.44), transparent 70%),
+    radial-gradient(34% 34% at 63% 66%, rgba(186, 207, 51, 0.12), transparent 70%),
+    #050c22;
+  color: #f6f8ff;
+  animation: introOverlayIn 0.32s ease both;
+}
+
+.login-intro.is-leaving {
+  pointer-events: none;
+  animation: introOverlayOut 0.42s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.login-intro__stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  transform: translateY(-3vh);
+  animation: introStageIn 0.66s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-intro__mark {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 104px;
+  height: 104px;
+  margin-bottom: 10px;
+  animation: introMarkIn 0.84s cubic-bezier(0.22, 1.2, 0.36, 1) both;
+}
+
+.login-intro__mark::before {
+  content: '';
+  position: absolute;
+  inset: -36px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(186, 207, 51, 0.22),
+    rgba(46, 69, 145, 0.16) 46%,
+    transparent 70%
+  );
+  animation: introGlowPulse 2.1s ease-in-out infinite alternate;
+}
+
+.login-intro__mark .brand__mark {
+  position: relative;
+  width: 92px;
+  height: 92px;
+}
+
+.login-intro__title {
+  color: #f7faff;
+  font-family: var(--font-display);
+  font-size: clamp(26px, 3vw, 34px);
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
+}
+
+.login-intro__tagline {
+  color: rgba(200, 218, 255, 0.62);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.login-intro__bar {
+  width: 136px;
+  height: 3px;
+  margin-top: 16px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: rgba(190, 212, 255, 0.16);
+}
+
+.login-intro__bar span {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #9fb62a, #d4e85c);
+  transform-origin: left center;
+  animation: introBarFill 1.4s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes introOverlayIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes introOverlayOut {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-12px) scale(1.03);
+  }
+}
+
+@keyframes introStageIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-3vh);
+  }
+}
+
+@keyframes introMarkIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.72) rotate(-6deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.04) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+
+@keyframes introGlowPulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  to {
+    opacity: 0.95;
+    transform: scale(1.06);
+  }
+}
+
+@keyframes introBarFill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* ── Header ────────────────────────────────────────────────────── */
+
+.topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 26px clamp(22px, 3.2vw, 46px) 0;
+  pointer-events: none;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 14px;
+  color: inherit;
+  text-decoration: none;
+  pointer-events: auto;
+  transition: opacity 0.2s ease;
+}
+
+.brand:hover {
+  opacity: 0.92;
+}
+
+.brand__mark {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  filter: drop-shadow(0 10px 20px rgba(1, 4, 18, 0.5));
+}
+
+.brand__text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.1;
+}
+
+.brand__name {
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #f6f8ff;
+}
+
+.brand__tagline {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  color: rgba(198, 215, 255, 0.64);
+}
+
+/* ── Main content ──────────────────────────────────────────────── */
+
+.login-page__main {
+  position: relative;
+  z-index: 2;
+  flex: 1 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(76px, 9vh, 92px) 20px clamp(84px, 11vh, 112px);
+  pointer-events: none;
+}
+
+/* ── Footer ────────────────────────────────────────────────────── */
+
+.page-footer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 22px 24px;
+  pointer-events: none;
+  color: rgba(196, 214, 255, 0.5);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.015em;
+}
+
+.page-footer__copy {
+  white-space: nowrap;
+}
+
+/* ── Responsive ────────────────────────────────────────────────── */
+
+@media (max-width: 600px) {
+  .topbar {
+    padding: 18px 16px 0;
+  }
+
+  .brand {
+    gap: 10px;
+  }
+
+  .brand__mark {
+    width: 38px;
+    height: 38px;
+  }
+
+  .brand__name {
+    font-size: 15px;
+  }
+
+  .brand__tagline {
+    font-size: 9px;
+    letter-spacing: 0.11em;
+  }
+
+  .login-page__main {
+    padding: 82px 16px 72px;
+  }
+
+  .page-footer {
+    padding: 0 16px max(18px, env(safe-area-inset-bottom));
+    font-size: 11px;
+  }
+
+  .login-ambient__tile--1 {
+    width: 132px;
+    height: 132px;
+  }
+
+  .login-ambient__tile--4 {
+    width: 104px;
+    height: 82px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* Even with reduced motion the user still sees a calm fade splash. */
+  .login-intro {
+    animation: introOverlayIn 0.25s ease both;
+  }
+
+  .login-intro.is-leaving {
+    animation: introOverlayOut 0.32s ease both;
+  }
+
+  .login-intro__stage,
+  .login-intro__mark,
+  .login-intro__mark::before,
+  .login-intro__bar span {
+    animation: none !important;
+  }
+}

@@ -1,0 +1,330 @@
+# MEMORY.md — Витрина проектов
+
+Короткая память для следующих сессий: только устойчивые факты и решения. Обновлять в конце этапа, не раздувать.
+
+## Статус
+- Готовы: страница входа, рабочее пространство, витрина реальных проектов по своим направлениям,
+  задачи с неограниченной вложенностью, сроками и просрочкой, кастомный календарь, пользователи и
+  роли, админка, аватары участников на плитках и несколько исполнителей на задачах, общая БД SQLite.
+- Палитра из `logo_en.png`: синий `#2E4591`, лайм `#BACF33`, оранжевый `#F9BB20`, белый на тёмно-синем.
+- Стек: React 19 + TypeScript 7 + Vite 8, без UI-библиотек; бэкенд — встроенные Node-модули
+  (`http`, `node:sqlite`), без внешних зависимостей; шрифты Manrope + Golos Text локально.
+- Запуск: `npm install` → `npm run dev` (5173); `build`, `preview` (4173), `serve`, `lan` (4173),
+  `typecheck`. Требуется Node 24+ из-за `node:sqlite`.
+
+## Авторизация и данные
+- Админ: `admin` / `admin` (пароль меняется в админке, хранится в `project-showcase:credentials:v1`).
+  `src/lib/auth.ts`; сессия `Session { login, role, userId? }` в `localStorage` при «Запомнить меня»,
+  иначе `sessionStorage`; при чтении сессия перепроверяется по администратору/списку пользователей
+  (старая сессия `{login:'admin'}` без роли остаётся валидной). Подсказка с паролем и бейдж
+  «Витрина проектов» в карточке входа скрыты по просьбе пользователя.
+- Пользователи (`project-showcase:users:v1`): `UserRecord` = id, login, password, role,
+  **lastName, firstName, middleName, avatar** (data URL), createdAt. Роли создаваемых — `developer`
+  (Разработчик), `engineer` (Инженер), `shift` (Сменный); `ROLE_LABELS`, `ASSIGNABLE_ROLES` в
+  `auth.ts`. Создаёт/удаляет/редактирует только админ: `createUser()` (валидация: фамилия и имя
+  обязательны, отчество необязательно, логин 3–32 без пробелов, уникальность с админом и
+  пользователями без учёта регистра, пароль ≥ 4 символов), `updateUserByAdmin(id, {names, avatar,
+  role})`, `deleteUser()`. Пароли в прототипе хранятся в localStorage как есть.
+- Профиль администратора (`project-showcase:admin-profile:v1`): `ProfileInput { lastName, firstName,
+  middleName, avatar }`; `getAdminProfile()`/`saveAdminProfile()`. `updateAccountProfile(accountId,
+  profile)` обновляет профиль админа или созданного пользователя (используется в личном профиле).
+- `AccountOption` (`id, login, role, lastName, firstName, middleName, avatar`) — `getAccounts()`:
+  админ (id `admin`) + созданные пользователи. Хелперы `getAccountDisplayName()` (ФИО или логин),
+  `getAccountFullName()`, `getAccountInitials()` (для аватара-заглушки). `sanitizeAvatar` принимает
+  только `data:image/(png|jpeg|webp|gif);base64,` до ~2.5 МБ. Старые пользователи без имён/аватара
+  получают пустые строки/null и отображаются по логину/инициалам.
+- Ролевой доступ: `App.tsx` рендерит `AdminPanel` только при `session.role === 'admin'`; в
+  `Workspace` кнопка «Админка» показывается только админу; `AppHeader` показывает бейдж роли и
+  логина (`.app-header__user`, на ≤600 px скрыт). Обычные пользователи работают с проектами/задачами.
+  `createUser`/`deleteUser` вызываются только из админки (UI-ограничение, бэкенда нет).
+- Аккаунты в UI: `App.tsx` хранит состояние `accounts` (стартует из `getAccounts()`), `refreshAccounts()`
+  вызывает `getAccounts()` после создания/редактирования/удаления пользователей и сохранения профиля.
+  `accounts` и `currentAccount` передаются в `Workspace`/`AdminPanel`, `AppHeader` получает
+  `currentAccount` и `onOpenProfile`. `App` рендерит `ProfileModal` поверх любого экрана.
+- Профиль: кнопка `.app-header__user` (аватар + роль + ФИО/логин; на ≤760 скрыты текст, на ≤600
+  остаётся только аватар 38px) открывает `ProfileModal` — `AvatarEditor` (`#profile-avatar`) +
+  `PersonNameFields` (`#profile-last-name/first-name/middle-name`) + «Сохранить профиль» →
+  `App.handleSaveProfile` → `updateAccountProfile` → `refreshAccounts()`. Пользователь сам меняет
+  свои ФИО и аватар; роль/логин не меняются.
+- Аватары: `src/lib/avatar.ts` `fileToAvatarDataUrl(file)` — PNG/JPG/WebP/GIF до 8 МБ, квадратный
+  центр-кроп 256×256 на canvas (фон `#12265f`), экспорт WebP q0.86 (fallback JPEG). `AvatarEditor`:
+  скрытый `input[type=file]`, превью `UserAvatar size="lg"`, кнопки «Загрузить/Изменить фото»,
+  «Удалить», ошибки типа файла. `UserAvatar` (`.avatar--xs/sm/md/lg`, `data-role` цвета, фото или
+  инициалы) используется в шапке, списке пользователей, чипах/пилюлях участников, теге исполнителя.
+- Удаление пользователя: `AdminPanel` вызывает проп `onDeleteUser(id)` → `App.handleDeleteUser`:
+  `deleteUser(id)` + `removeUserFromProjects(projects, id)` + `refreshAccounts()` (убирает из
+  `memberIds` и снимает с задач). При редактировании проекта `Workspace.handleSaveProject` сам
+  вызывает `clearTaskAssignees` для отвязанных участников.
+- Админ-редактирование пользователя: в списке `.user-row` кнопка «Изменить пользователя «login»»
+  открывает `UserEditModal` (ФИО, `#user-edit-role`, `AvatarEditor #user-edit-avatar`) →
+  `updateUserByAdmin` → `AdminPanel` обновляет локальный `users` и вызывает `onAccountsChanged()`.
+- `DirectionRecord` (ключ `project-showcase:directions:v1`, `src/lib/directionsStore.ts`): id, name,
+  colorId, createdAt. **Предустановленных направлений нет** — список пуст до создания пользователем.
+  Палитра `DIRECTION_COLORS` (8 фирменных оттенков: blue, sky, navy, teal, lime, olive, orange, amber).
+  `directionToCategory()` даёт витрине hue/sat/light/ink; `getDirectionAccent()` — цвет чипов/точек.
+- `ProjectRecord` (ключ `project-showcase:projects:v1`): id, name, `categoryId` (id направления),
+  description, startDate, endDate|null, importance 1–10, **memberIds: string[]** (привязанные
+  аккаунты), createdAt, tasks[]; **reward у проекта нет**. `ProjectInput` включает `memberIds`.
+  В `sanitizeProject` старые проекты без поля получают `memberIds: []` (уникальные непустые id).
+- `TaskRecord`: id, title, description, **baseCost 1–10**, **startDate**, **endDate** (ISO, обе
+  обязательны, end ≥ start), **completed: boolean**, **assigneeIds: string[]** (несколько
+  исполнителей), `assigneeId: string | null` (легаси-зеркало `assigneeIds[0] ?? null`), createdAt,
+  children[] (рекурсия любой глубины). `TaskInput` — поля формы задачи, включая `assigneeIds`.
+  В `sanitizeTask` старые задачи с одним `assigneeId` мигрируют в `assigneeIds` (уникальные
+  непустые), `assigneeId` пересчитывается; `updateTask`/`clearTaskAssignees` поддерживают зеркало.
+  Хелперы: `clearTaskAssignees(tasks, userIds)`, `removeUserFromProjects(projects, userId)`.
+  Миграция в `sanitizeTask`: старые задачи без baseCost получают 5;
+  без дат — start = дата createdAt (локальная), end = сегодня (или start, если он в будущем),
+  completed = false — чтобы старые задачи не стали сразу просроченными.
+  `getTaskOverdueDays(task, todayIso)` = дней от endDate до сегодня, 0 если completed или срок не вышел;
+  `setTaskCompleted(tasks, id, completed)`; `updateTask()` принимает полный `TaskInput`.
+- Миграция: `reconcileDirections()` при старте создаёт направления только для categoryId, реально
+  используемых проектами (старые id `digital/people/innovation/efficiency/clients/infrastructure`
+  получают прежние названия и ближайший цвет палитры). Проект без направления попадает в блок
+  «Без направления» (fallback в `ProjectShowcase.tsx`). `sanitizeProject` не подставляет направление.
+- `src/data/projects.ts` — демо-данные (легаси-`CATEGORIES`/`PROJECTS` с reward для старого
+  `ProjectMosaic`) + helpers длительности/форматирования. На странице входа демо-данные больше не
+  используются. Реальные проекты/задачи/суммы — в `src/lib/projectsStore.ts`.
+
+## Формулы
+- Дни: завершённые — end−start; идущие — сегодня−start.
+- `база задач = Σ baseCost всех задач и подзадач`.
+- `расчётная сумма проекта = importance × дни × база задач` (0, если задач нет).
+- `вес плитки витрины = importance` (только коэффициент важности; сумма/длительность/задачи не влияют).
+- Формула демо-данных с reward осталась только в легаси-файлах (`ProjectMosaic` не подключён к входу).
+
+## Свои направления и форма проекта
+- В форме проекта (создание/редактирование) вместо 6 предустановленных чипов — чипы только из
+  `directions`: выбранное направление + пунктирный чип «+ Своё направление». Если направлений нет,
+  блок создания открыт сразу с подсказкой. В инлайн-создании: название (до 40 символов, уникальное
+  без учёта регистра, Enter добавляет, Escape закрывает только создатель), палитра цветов
+  (`DirectionColorPicker`), кнопки «Добавить»/«Отмена». Созданное направление сразу выбирается.
+- В админке карточка «Направления» на всю ширину (`panel-card--wide`): список с числом проектов,
+  переименование/перекраска inline, удаление только неиспользуемых (с ConfirmDialog), форма добавления.
+  Валидация пустого/дублирующего названия. `App.tsx` хранит `directions`, `handleAddDirection` возвращает
+  созданную запись; `handleDeleteDirection` дополнительно защищает используемые направления.
+- `ProjectFormModal`: получает `accounts` и `currentAccountId`; выбор направления,
+  **«Пользователи проекта»** (`.member-picker` / `.member-chip[aria-pressed]` с логином и ролью;
+  admin + созданные пользователи, выбранные id уходят в `memberIds`), описание, даты (`DatePicker`),
+  важность; базовой стоимости нет. **Создатель автоматически привязан**: в `mode='create'` его id
+  сразу в `memberIds`, чип `.is-selected.is-locked` с бейджем `.member-chip__you` «вы», клик по нему
+  игнорируется; при `mode='edit'` чип обычный (можно отвязать). Подсказка в create: «Вы автоматически
+  привязаны к проекту. Его участников можно назначать на задачи.». `Workspace.handleSaveProject` при
+  создании дополнительно гарантирует `memberIds` с `currentAccount.id` первым/включённым.
+- **Коэффициент важности меняется только в окне редактирования проекта** (слайдер в модалке).
+  На странице проекта inline-редактора нет: статистика read-only — сумма, «Коэффициент важности N из 10»,
+  число задач (`.project-stats--detail`). Подсказка в форме говорит про окно «Изменить».
+
+## Витрина реальных проектов
+- После входа без проектов в `<main>` ровно одна кнопка по центру «Добавить проект»; справа вверху
+  «Админка» и «Выйти».
+- С проектами — `ProjectShowcase.tsx`: блоки в порядке списка `directions`, затем (при необходимости)
+  «Без направления». Шапка с цветной точкой, названием и числом проектов; внутри CSS-grid 12 колонок
+  с плитками (цвет/ink направления, сумма `∑`, описание, метрики, период и дни).
+  Раскладка (`layoutGroupTiles`) идёт по дате-сортированному списку парами/одиночными плитками с
+  явными `gridColumn/gridRow`: в паре ширина делится по важности `round(12*impA/(impA+impB))`,
+  clamp 5..7 колонок; ряды с max(importance) ≥ 6 — 2 строки (360px), иначе 1 (180px); одиночная
+  плитка — 12 колонок, 2 строки при важности ≥ 6, иначе 1. Узкие (≤5 колонок) — `.showcase-tile--narrow`
+  (на десктопе сумма под названием), высокие — `.showcase-tile--tall` (3 строки названия).
+  Сетка блоков `auto-fill minmax(520px,1fr)`, на ≤720 px плитки в одну колонку (`!important`).
+  В шапке проекта точка и название направления берутся из `directions`.
+- Фильтр и сортировка витрины (`Workspace`): состояние `period: ProjectPeriod = 'year'` и
+  `sort: ProjectDateSort = 'date-desc'`; селекторы `#board-period` (month/quarter/year/all — «За месяц»,
+  «За квартал», «За год», «За всё время») и `#board-sort` (date-desc/date-asc — «Сначала новые»,
+  «Сначала старые»). `filterProjectsByPeriod(projects, period, todayAnchor)` в `projectsStore.ts`:
+  ongoing (`endDate === null`) показываются всегда, завершённые — если `endDate >= getPeriodStartIso`
+  (month=30 дней, quarter=91, year=365, all=null). Сортировка по `startDate`, затем `createdAt`, затем
+  имени. Шапка борда и `.board-controls__summary` считают видимые проекты и их сумму; при пустом
+  результате — `.showcase-empty` с кнопкой «Показать за всё время» (`setPeriod('all')`).
+- Задачи: «Добавить задачу» в корень, «Подзадача» у любой задачи, редактирование/удаление поддерева,
+  сворачивание. В форме задачи (`TaskFormModal`, поля `#task-title`, `#task-description`, `#task-start`,
+  `#task-end`, `#task-completed`, `#task-base-cost`): `DatePicker` для обеих дат (не clearable,
+  у окончания `minDate = startDate`; при переносе начала позже окончания окончание подтягивается к
+  началу), чекбокс «Задача выполнена», слайдер «Базовая стоимость» 1–10. Новые корневые задачи по
+  умолчанию на сегодня; подзадачи наследуют даты родителя (`defaultStartDate`/`defaultEndDate` в
+  `Workspace`). На карточке (`TaskTree.tsx`): период `.task-card__period`, теги «Базовая стоимость: N»,
+  статус (`Выполнено` / `Просрочка: N дней` / `В работе`), счётчик подзадач; кнопка
+  `.task-action--complete` переключает выполнение (`onToggleTask`), выполненные карточки
+  `.task-card--done` с зачёркнутым названием, просроченные — `.task-card--overdue`.
+  `TaskTree` получает `todayIso` через `toLocalIsoDate()`.
+- Привязка пользователей и исполнители: на странице проекта блок `.project-members` с пилюлями
+  `.member-pill` (или `.project-members__empty`). `ProjectDetail` передаёт `accounts` в `TaskTree`.
+  `AvatarStack` (`UserAvatar.tsx`, `.avatar-stack` / `.avatar-stack__item` / `.avatar-stack__more`)
+  показывает первых `max=3` человек и «+N»; `title`/`aria-label` содержат полный список имён.
+  На плитке витрины в `.showcase-tile__meta-info` рядом с периодом — `.showcase-tile__people`
+  (участники проекта; `ProjectShowcase` получает `accounts` из `Workspace`).
+  В `TaskFormModal` проп `assignees` = только участники проекта; `#task-assignee` — select
+  добавления исполнителя («Не назначен» / «Добавить ещё исполнителя…» + `ФИО — Роль`, уже
+  выбранные option disabled), выбранные показываются чипами `.task-assignee-chip` с кнопкой
+  удаления; состояние `assigneeIds`. На карточке задачи тег `.task-tag--assignee` содержит
+  `AvatarStack max=3` + скрытый `.sr-only` текст «Исполнитель/Исполнители: ФИО · Роль…»
+  (для скринридера и старых regex-тестов). При пустом списке участников select disabled + подсказка.
+  `Workspace` передаёт `projectAssignees = accounts.filter(account => selectedProject.memberIds.includes(account.id))`.
+  При отвязке участника от проекта его id убирается из `assigneeIds` задач (`clearTaskAssignees`).
+
+## Календарь и анимации
+- `DatePicker.tsx` заменяет нативные `input[type=date]`: кнопка-триггер `#project-start`/`#project-end`
+  с `ДД.ММ.ГГГГ`, поповер с месяцами (Пн–Вс), «Сегодня», «Очистить» (для необязательной даты),
+  блокировкой дат < minDate, авто-открытием вверх при нехватке места, Escape закрывает только календарь.
+- Плавность: у кнопок/карточек единые transition на transform/box-shadow/цвета с
+  `cubic-bezier(.22,1,.36,1)`, без анимации filter; фон task-card плоский; плитки витрины плавно
+  приподнимаются на 3 px. У новых элементов (чипы, свотчи, строки направлений) такие же плавные transition.
+  (Легаси-мозаика входа с её hover-правками больше не подключена.)
+
+## Админка
+- Доступна только админу. Карточка «Пользователи» (`panel-card--wide`, `.users-admin`: список
+  `.users-list` с строкой админа (`currentAccount`) и созданными пользователями — аватар, ФИО,
+  `@login · создан дата`, бейдж роли, кнопки «Изменить» и «Удалить»). Форма создания:
+  `AvatarEditor #admin-user-avatar`, `PersonNameFields` (`#admin-user-last-name`, `-first-name`,
+  `-middle-name`), `#admin-user-login`, `#admin-user-password`, `#admin-user-role`, кнопка «Создать
+  пользователя». Валидация в `createUser`: «Введите фамилию», «Введите имя», затем логин/пароль/роль.
+  После успеха поля и превью аватара очищаются; `onAccountsChanged()` обновляет `App.accounts`.
+  Удаление не-админов через ConfirmDialog (текст предупреждает про исключение из команд и снятие с
+  задач). Редактирование — `UserEditModal`.
+- Смена пароля админа, сводка (проекты, задачи, макс. вложенность, сумма), экспорт JSON (включает
+  `directions` и `projects`, без пароля и пользователей), очистка всех проектов с подтверждением
+  (направления остаются).
+
+## Проверка
+- `npm run build` / `typecheck` проходят; production-сборка проверяется в Chrome (Playwright).
+- `directions-test.mjs` (актуальный): нет предустановленных направлений; создание своих направлений в
+  форме (цвет, дубликаты, Enter/Escape), выбор и блоки на витрине, порядок блоков, read-only важность
+  на странице проекта и изменение только через «Изменить», CRUD направлений в админке, запрет удаления
+  используемых, экспорт, миграция старых проектов, мобильный 390×844.
+- `perf-test.mjs` (актуальный): заставка перед входом (показ один раз за сессию вкладки, скрытие,
+  отсутствие демо-мозаики/счётчиков), CSS-фон `.login-ambient`, отсутствие backdrop-filter,
+  пропуск заставки и статичный фон при `prefers-reduced-motion`, вход end-to-end.
+- `layout-fix-test.mjs` (актуальный): полное ФИО в шапке без обрезки на 1440/1024/820, шапка в одну
+  строку, выравнивание полей Фамилия/Имя/Отчество в админке, проектная модалка целиком в viewport
+  без прокрутки на 1440×900 / 1366×768 / 1536×864.
+- `profiles-test.mjs` (актуальный): личный профиль админа (ФИО + загрузка аватара, шапка, reload),
+  создание пользователей с Фамилия/Имя/Отчество (отчество необязательно), валидация, аватар при
+  создании, редактирование пользователя админом (ФИО/роль/аватар, удаление аватара, ошибка типа
+  файла), отображение имён/аватаров в команде проекта и исполнителе задачи, обычный пользователь сам
+  меняет аватар/ФИО в профиле (шапка/проект/задача обновляются, reload), легаси-пользователи без
+  имён/аватара, мобильный 390×844 (кнопка профиля-аватар в шапке, профиль, детали) — всё зелёное.
+- `board-filter-size-test.mjs` (актуальный): по умолчанию период «За год», переключение
+  month/quarter/year/all, сортировка date-desc/date-asc по датам начала, размер плиток только от
+  важности (низкая важность с суммой 320 уже высокой с суммой 0; смена важности в модалке меняет
+  ширину), пустой период и кнопка «Показать за всё время», мобильный 390×844.
+- `creator-link-test.mjs` (актуальный): админ создаёт проект — admin сразу выбран/«вы»/locked, его
+  нельзя снять кликом, проект сохраняет `memberIds:['admin']`, админ доступен как исполнитель;
+  обычный пользователь Иван создаёт проект — автоматически привязан только он, админ не привязан;
+  в edit-режиме чип разблокирован; персист после reload.
+- `assignments-test.mjs` (требует обновления под мультивыбор исполнителей): привязка
+  admin/ivan/petr/anna к проекту, команда, только привязанные пользователи в `#task-assignee`,
+  назначение/снятие, очистка при отвязке/удалении, проект без команды (select disabled), миграция
+  `assigneeId`→`assigneeIds`, мобильный 390×844. Старые проверки `option:checked` и выбора
+  «Не назначен» для очистки относятся к одиночному select; теперь очистка — кнопкой × на чипе.
+- `people-db-test.mjs` (актуальный): плитка проекта показывает 3 аватара участников + «+2»/«+1»;
+  задача с 4 исполнителями (выбор через `#task-assignee` + чипы) показывает 3 аватара + «+1»;
+  `assigneeIds`/легаси `assigneeId` сохраняются в БД; созданный через UI проект и задача видны в
+  новом браузере без localStorage и после reload; админка видит пользователей из БД; мобильный
+  390×844 без переполнения.
+- `directions-test.mjs`, `tasks-users-test.mjs` и др. проходят на чистой БД до сценариев с
+  несколькими контекстами; при общей БД новый пустой контекст подхватывает серверные данные
+  (это ожидаемо) — между независимыми сценариями сбрасывать БД через
+  `PUT /api/state {"values":{}}` (или запускать тесты с временным `SHOWCASE_DB_PATH`).
+- `tasks-users-test.mjs` (актуальный): даты задачи (обязательные, дефолты, наследование подзадачей,
+  авто-подтягивание окончания, minDate), просрочка «Просрочка: N дней» у невыполненной задачи,
+  переключение «Выполнено» на карточке и в форме, статус «В работе», персист после reload, миграция
+  старой задачи без дат и старой сессии админа; админ создаёт пользователей всех трёх ролей,
+  валидация, вход под каждой ролью, отсутствие «Админки» у не-админа, удаление пользователя и запрет
+  входа, мобильный 390×844 — всё зелёное.
+- `feature-test.mjs` / `final-test.mjs` устарели (рассчитаны на пресеты и inline-важность) — при
+  необходимости переписать под свои направления.
+- `meta-check.mjs` и стресс-прогоны старой `ProjectMosaic` неактуальны — компонент не подключён к входу.
+
+## Страница входа, производительность и доступ по сети
+- **Заставка перед входом** (`LoginScreen` в `App.tsx`, стили в `login-page.css`): `.login-intro`
+  (z-index 60, role=status): логотип `BrandMark` с пружинным появлением, заголовок «Витрина проектов»,
+  подзаголовок и полоса загрузки `introBarFill` 1.25 c; затем `.is-leaving` (0.42 c) и удаление из DOM.
+  Показывается при каждой загрузке/обновлении страницы (модульный флаг `introShownOnPage`, без
+  `sessionStorage`: раньше флаг в sessionStorage скрывал заставку при повторных заходах — пользователь
+  её не видел). Таймеры: 1400 c (playing) + 420 c (leaving). Повторно после выхода из системы в той
+  же вкладке не проигрывается; после F5 — проигрывается снова. При `prefers-reduced-motion` заставка
+  не пропускается: CSS оставляет только fade (`introOverlayIn`/`introOverlayOut`), без движения
+  логотипа/полосы; фоновые пятна/плитки при этом ПРОДОЛЖАЮТ плавно двигаться (пользователь жаловался,
+  что фон не двигается — не отключать ambient-анимации в reduced-motion).
+- **Фон входа**: демо-мозаика и демо-счётчики (`topbar__meta`, футер-мотто) убраны с `LoginScreen`.
+  Вместо них `.login-ambient`: 3 градиентных `.login-ambient__orb` + 5 `.login-ambient__tile`
+  (позиции/поворот/задержки в CSS-переменных), CSS-анимации только `transform`/`opacity`
+  (`ambientOrbBlue` 14s, `ambientOrbLime` 18s, `ambientOrbOrange` 15s; плитки 8.5–11s, подъём на 52px,
+  поворот +13°, opacity 0.45→0.68 — движение реально заметно: за 1.5 c сдвиг > 8 px).
+  `ProjectMosaic.tsx`, `mosaicLayout.ts`, `mosaic.css`, `geometry.ts`, демо-данные в
+  `data/projects.ts` остались в репозитории как легаси и не импортируются (в сборку не попадают).
+  В `App.tsx` больше нет импортов `ProjectMosaic`, `CATEGORIES`, `PROJECTS` и демо-расчётов.
+- Для коллег по LAN использовать `npm run lan` (build + `node server/index.mjs` на `0.0.0.0:4173`),
+  не dev-сервер 5173: dev отдаёт много модулей и HMR, по сети тормозит. Адрес `http://<IP>:4173/`.
+  Node-сервер раздаёт `dist/` и API с общей SQLite-базой.
+- Тяжёлые эффекты убраны: `backdrop-filter` удалён из `.login-card`, `.app-header`,
+  `.modal-backdrop` (фон сделан плотнее); `.login-page__grain` удалён; `livePulse` — только
+  opacity/transform; все анимации без `filter`.
+- `ProjectShowcase.tsx`: `useMemo` для группировки/раскладки по `[projects, directions, sort]`;
+  веса больше не считаются в сортировке — сортировка по датам, размер только из `importance`.
+- Тест `perf-test.mjs`: проверяет заставку (включая повтор после reload), отсутствие
+  `.mosaic`/`.topbar__meta`, CSS-фон и реальное движение orbs/tiles, отсутствие backdrop-filter,
+  reduced-motion (calm fade + статичный фон) и вход end-to-end.
+
+## UI-нюансы (правки после отзывов)
+- `Modal` принимает `className`; форма проекта — `.modal--project` + `.project-form` (компактные
+  отступы, поля 42px, textarea 54px, убран нижний hint, короткий подзаголовок). Модалка проекта
+  помещается целиком без прокрутки на 1440×900, 1366×768 (~722px) и 1536×864; у backdrop с
+  проектной модалкой padding 10px (`:has(.modal--project)`). Не добавлять `overflow-y:auto` на
+  `.modal__body` — обрежет поповер `DatePicker`.
+- `PersonNameFields`: в `.person-name-row` у `.form-label` `min-height: 34px` и flex-wrap — поля
+  Фамилия/Имя/Отчество выровнены по верху даже когда «Отчество необязательно» переносится на 2 строки;
+  на ≤600px `min-height: 0` (одна колонка).
+- Шапка: `.app-header__login` без `max-width`/ellipsis — ФИО видно полностью; `.app-header__role`
+  скрывается на ≤1100px, роль и имя — на ≤900px, на ≤600px остаётся только кнопка-аватар 38px.
+
+## База данных и синхронизация
+- `server/api.mjs`: `createApiMiddleware()` открывает SQLite через `node:sqlite` (`DatabaseSync`,
+  WAL) и создаёт таблицу `app_state(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)`.
+  Путь по умолчанию `<root>/data/showcase.sqlite`, переопределяется `SHOWCASE_DB_PATH` (в тестах
+  использовать временный файл, чтобы не затронуть рабочую базу). `data/` в `.gitignore`.
+- API: `GET /api/health`, `GET /api/state` → `{values}`, `PUT /api/state` (полная замена коллекций),
+  `PUT /api/storage/:key` `{value}`, `DELETE /api/storage/:key`. Валидируются только 5 ключей:
+  credentials, admin-profile, users, projects, directions (лимит тела 32 МБ). Сессия и
+  `remembered-login` в БД не попадают. Middleware встроен в `vite.config.ts` (`showcaseApiPlugin`)
+  для `dev` и `preview`; `server/index.mjs` — standalone-сервер для `npm run serve`/`lan`
+  (раздаёт `dist/` с SPA-fallback и API).
+- `src/lib/persistence.ts`: `main.tsx` ждёт `initPersistence()` до `createRoot`. На старте
+  `GET /api/state`; если нет маркера `project-showcase:db-synced:v1 = sqlite-v1` и в localStorage
+  есть данные — одноразовый `PUT /api/state` (миграция/тест-сид), иначе серверные значения
+  записываются в localStorage. Затем патчатся `Storage.prototype.setItem/removeItem/clear`:
+  записи 5 коллекций в `localStorage` ставят операцию в последовательную очередь `flushPendingOps`
+  (fetch PUT/DELETE, объединение одинаковых ключей, ответ обязательно дочитывать `response.text()`,
+  иначе `networkidle` в Playwright зависает). При ошибке — статус `error`, повтор через 1.5 с,
+  баннер `.db-banner` в `App.tsx`; если API недоступен на старте — `offline`, приложение работает
+  на localStorage. После любых мутаций stores по-прежнему пишут в localStorage — синхронизация
+  автоматическая, отдельные вызовы API в компонентах не нужны.
+- Внешние тесты, создающие новый контекст без сида (мобильные сценарии), видят данные из общей БД;
+  перед независимым сценарием сбрасывать состояние: `PUT /api/state` с `{"values":{}}`.
+
+## Грабли
+- `backdrop-filter` убран из основных поверхностей ради производительности; если где-то понадобится
+  снова — сначала `-webkit-backdrop-filter`, потом `backdrop-filter` (иначе Vite 8 минифицирует
+  unprefixed-вариант и размытие в Chrome пропадает), и не вешать его над анимированным фоном.
+- Фокус после асинхронной ошибки входа — через `requestAnimationFrame` (input ещё disabled).
+- `getByRole('dialog')` при открытом календаре вернёт 2 элемента (модалка + поповер) — в тестах
+  использовать `.modal` или `.date-picker__popover`; кнопки создания направления искать внутри
+  `.direction-creator` / `.direction-create`.
+- Vite 8 держит lock dev-сервера: если порт 5173 занят старым процессом, он может отдавать устаревшие
+  модули (watcher не подхватил правки) — убить listener на 5173 (`Get-NetTCPConnection`) и перезапустить.
+- В fullPage-скриншотах Playwright sticky-шапка может попадать в середину страницы — это артефакт съёмки.
+
+## Подготовка к GitHub
+- `README.md` переписан под GitHub: возможности, стек, быстрый старт, скрипты, БД/API, структура,
+  формулы, ограничения безопасности; скриншоты `docs/preview-board.png`, `docs/preview-project.png`,
+  референс мозаики перенесён в `docs/design-reference.jpeg`.
+- Добавлены `.nvmrc` (24), `engines.node >= 24` и скрипт `start` в `package.json`,
+  `.github/workflows/ci.yml` (`npm ci` + `npm run build` на Node 24).
+- `.gitignore` расширен: `data/`, `*.sqlite*`, `dist/`, `node_modules/`, `.env*`, логи, IDE/OS-файлы.
+  Рабочую БД `data/showcase.sqlite` не коммитить; локальные `.env` не нужны (только `SHOWCASE_DB_PATH`).
+
+## Дальше
+1. Серверная авторизация: хеширование паролей, серверная проверка ролей на API (сейчас ограничение
+   админки и API-ключи — клиентские/без авторизации, что допустимо для внутренней LAN-сети).
+2. При необходимости — сброс пароля пользователя админом, самостоятельная смена пароля
+   пользователями, права ролей на проекты и задачи, автообновление данных у открытых вкладок.

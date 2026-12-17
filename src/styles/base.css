@@ -1,0 +1,120 @@
+:root {
+  color-scheme: dark;
+
+  --font-display: 'Manrope Variable', 'Manrope', 'Segoe UI', system-ui, sans-serif;
+  --font-text: 'Golos Text Variable', 'Golos Text', 'Segoe UI', system-ui, sans-serif;
+
+  /* Brand palette sampled from logo_en.png: blue oval, lime ring, orange drop, white lettering. */
+  --brand-blue: #2e4591;
+  --brand-blue-bright: #4561bd;
+  --brand-blue-deep: #1a2c6b;
+  --brand-navy: #081331;
+  --brand-navy-deep: #040a1c;
+  --brand-lime: #bacf33;
+  --brand-lime-bright: #d4e85c;
+  --brand-lime-deep: #93a922;
+  --brand-orange: #f9bb20;
+  --brand-white: #fefefe;
+
+  --bg-deep: #040a1c;
+  --bg-surface: #0c1b47;
+  --text-primary: #f6f8ff;
+  --text-secondary: rgba(218, 231, 255, 0.76);
+  --text-muted: rgba(190, 208, 246, 0.52);
+
+  --accent: var(--brand-lime);
+  --accent-bright: var(--brand-lime-bright);
+  --accent-ink: #091435;
+  --highlight: var(--brand-orange);
+  --danger: #ff9a8c;
+  --warning: var(--brand-orange);
+
+  --ease-out: cubic-bezier(0.2, 0.75, 0.2, 1);
+  --ease-spring: cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--bg-deep);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--bg-deep);
+  color: var(--text-primary);
+  font-family: var(--font-text);
+  font-size: 16px;
+  line-height: 1.5;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+#root {
+  min-height: 100%;
+}
+
+button,
+input {
+  font: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+button,
+input,
+a {
+  -webkit-tap-highlight-color: transparent;
+}
+
+a {
+  color: inherit;
+}
+
+svg {
+  display: block;
+}
+
+::selection {
+  background: rgba(186, 207, 51, 0.38);
+  color: #ffffff;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}

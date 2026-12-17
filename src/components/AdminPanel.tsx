@@ -1,0 +1,1038 @@
+import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { formatDate, formatInteger, getTodayAnchor } from '../data/projects';
+import {
+  getAccountDisplayName,
+  ROLE_LABELS,
+  createUser,
+  getCredentials,
+  getUsers,
+  isDefaultAdminCredentials,
+  updateAdminPassword,
+  type AccountOption,
+  type AssignableRole,
+  type UserRecord,
+} from '../lib/auth';
+import {
+  getDirectionAccent,
+  isDirectionNameTaken,
+  MAX_DIRECTION_NAME_LENGTH,
+  normalizeDirectionName,
+  pickNextDirectionColorId,
+  type DirectionRecord,
+} from '../lib/directionsStore';
+import {
+  countTasks,
+  getMaxTaskDepth,
+  getProjectCalculatedSum,
+  toLocalIsoDate,
+  type ProjectRecord,
+} from '../lib/projectsStore';
+import { AppHeader } from './AppHeader';
+import { AvatarEditor } from './AvatarEditor';
+import { DirectionColorPicker } from './DirectionColorPicker';
+import { UserEditModal } from './UserEditModal';
+import {
+  PersonNameFields,
+  type PersonNameErrors,
+} from './PersonNameFields';
+import { UserAvatar } from './UserAvatar';
+import {
+  AlertIcon,
+  DownloadIcon,
+  FolderIcon,
+  KeyIcon,
+  PencilIcon,
+  PlusIcon,
+  ShieldIcon,
+  TagIcon,
+  TrashIcon,
+  UserIcon,
+} from './icons';
+import { ConfirmDialog } from './Modal';
+
+interface AdminPanelProps {
+  currentAccount: AccountOption;
+  onOpenProfile: () => void;
+  onAccountsChanged: () => void;
+  projects: ProjectRecord[];
+  directions: DirectionRecord[];
+  onAddDirection: (name: string, colorId: string) => DirectionRecord;
+  onUpdateDirection: (id: string, patch: { name: string; colorId: string }) => void;
+  onDeleteDirection: (id: string) => void;
+  onDeleteUser: (userId: string) => void;
+  onBack: () => void;
+  onLogout: () => void;
+  onClearProjects: () => void;
+}
+
+function pluralizeProjects(count: number): string {
+  const lastTwo = count % 100;
+  const lastOne = count % 10;
+  if (lastTwo >= 11 && lastTwo <= 14) return 'проектов';
+  if (lastOne === 1) return 'проект';
+  if (lastOne >= 2 && lastOne <= 4) return 'проекта';
+  return 'проектов';
+}
+
+export function AdminPanel({
+  currentAccount,
+  onOpenProfile,
+  onAccountsChanged,
+  projects,
+  directions,
+  onAddDirection,
+  onUpdateDirection,
+  onDeleteDirection,
+  onDeleteUser,
+  onBack,
+  onLogout,
+  onClearProjects,
+}: AdminPanelProps) {
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [passwordError, setPasswordError] = useState('');
+  const [passwordSuccess, setPasswordSuccess] = useState('');
+  const [dataMessage, setDataMessage] = useState('');
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  const [newDirectionName, setNewDirectionName] = useState('');
+  const [newDirectionColorId, setNewDirectionColorId] = useState(() =>
+    pickNextDirectionColorId(directions),
+  );
+  const [directionError, setDirectionError] = useState('');
+  const [directionSuccess, setDirectionSuccess] = useState('');
+  const [editingDirectionId, setEditingDirectionId] = useState<string | null>(null);
+  const [editDirectionName, setEditDirectionName] = useState('');
+  const [editDirectionColorId, setEditDirectionColorId] = useState('');
+  const [editDirectionError, setEditDirectionError] = useState('');
+  const [confirmDeleteDirection, setConfirmDeleteDirection] = useState<DirectionRecord | null>(
+    null,
+  );
+
+  const [users, setUsers] = useState<UserRecord[]>(() => getUsers());
+  const [newUserLogin, setNewUserLogin] = useState('');
+  const [newUserPassword, setNewUserPassword] = useState('');
+  const [newUserRole, setNewUserRole] = useState<AssignableRole>('developer');
+  const [newUserLastName, setNewUserLastName] = useState('');
+  const [newUserFirstName, setNewUserFirstName] = useState('');
+  const [newUserMiddleName, setNewUserMiddleName] = useState('');
+  const [newUserAvatar, setNewUserAvatar] = useState<string | null>(null);
+  const [userNameErrors, setUserNameErrors] = useState<PersonNameErrors>({});
+  const [userError, setUserError] = useState('');
+  const [userSuccess, setUserSuccess] = useState('');
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserRecord | null>(null);
+  const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
+
+  const todayAnchor = useMemo(() => getTodayAnchor(), []);
+  const credentials = getCredentials();
+  const defaultPassword = isDefaultAdminCredentials();
+
+  const tasksCount = projects.reduce((total, project) => total + countTasks(project.tasks), 0);
+  const maxDepth = projects.reduce(
+    (max, project) => Math.max(max, getMaxTaskDepth(project.tasks)),
+    0,
+  );
+  const totalCalculatedSum = projects.reduce(
+    (total, project) => total + getProjectCalculatedSum(project, todayAnchor),
+    0,
+  );
+
+  const directionUsage = useMemo(() => {
+    const usage = new Map<string, number>();
+    for (const project of projects) {
+      usage.set(project.categoryId, (usage.get(project.categoryId) ?? 0) + 1);
+    }
+    return usage;
+  }, [projects]);
+
+  const handlePasswordSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setPasswordError('');
+    setPasswordSuccess('');
+
+    if (!currentPassword) {
+      setPasswordError('Введите текущий пароль');
+      document.getElementById('admin-current-password')?.focus();
+      return;
+    }
+
+    if (!newPassword) {
+      setPasswordError('Введите новый пароль');
+      document.getElementById('admin-new-password')?.focus();
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
+      setPasswordError('Пароли не совпадают');
+      document.getElementById('admin-confirm-password')?.focus();
+      return;
+    }
+
+    const result = updateAdminPassword(currentPassword, newPassword);
+    if (!result.ok) {
+      setPasswordError(result.error ?? 'Не удалось изменить пароль');
+      return;
+    }
+
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setPasswordSuccess('Пароль изменён. При следующем входе используйте новый пароль.');
+  };
+
+  const handleExport = () => {
+    const payload = {
+      app: 'project-showcase',
+      exportedAt: new Date().toISOString(),
+      directions,
+      projects,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `project-showcase-backup-${toLocalIsoDate()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setDataMessage('Резервная копия сохранена в загрузки.');
+  };
+
+  const handleClearProjects = () => {
+    onClearProjects();
+    setConfirmClear(false);
+    setDataMessage('Все проекты и задачи удалены.');
+  };
+
+  const handleDirectionCreate = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setDirectionSuccess('');
+
+    const trimmed = normalizeDirectionName(newDirectionName);
+    if (!trimmed) {
+      setDirectionError('Введите название направления');
+      document.getElementById('admin-direction-name')?.focus();
+      return;
+    }
+    if (isDirectionNameTaken(directions, trimmed)) {
+      setDirectionError('Такое направление уже есть');
+      document.getElementById('admin-direction-name')?.focus();
+      return;
+    }
+
+    const created = onAddDirection(trimmed, newDirectionColorId);
+    setNewDirectionName('');
+    setDirectionError('');
+    setNewDirectionColorId(pickNextDirectionColorId([...directions, created]));
+    setDirectionSuccess(`Направление «${trimmed}» добавлено.`);
+  };
+
+  const startEditDirection = (direction: DirectionRecord) => {
+    setEditingDirectionId(direction.id);
+    setEditDirectionName(direction.name);
+    setEditDirectionColorId(direction.colorId);
+    setEditDirectionError('');
+    setDirectionError('');
+    setDirectionSuccess('');
+    requestAnimationFrame(() => {
+      document.getElementById(`direction-edit-${direction.id}`)?.focus();
+    });
+  };
+
+  const cancelEditDirection = () => {
+    setEditingDirectionId(null);
+    setEditDirectionError('');
+  };
+
+  const handleDirectionEditSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!editingDirectionId) return;
+
+    const trimmed = normalizeDirectionName(editDirectionName);
+    if (!trimmed) {
+      setEditDirectionError('Введите название направления');
+      return;
+    }
+    if (isDirectionNameTaken(directions, trimmed, editingDirectionId)) {
+      setEditDirectionError('Такое направление уже есть');
+      return;
+    }
+
+    onUpdateDirection(editingDirectionId, { name: trimmed, colorId: editDirectionColorId });
+    setEditingDirectionId(null);
+    setEditDirectionError('');
+    setDirectionSuccess(`Направление «${trimmed}» сохранено.`);
+  };
+
+  const handleConfirmDeleteDirection = () => {
+    if (!confirmDeleteDirection) return;
+    onDeleteDirection(confirmDeleteDirection.id);
+    setDirectionSuccess(`Направление «${confirmDeleteDirection.name}» удалено.`);
+    if (editingDirectionId === confirmDeleteDirection.id) setEditingDirectionId(null);
+    setConfirmDeleteDirection(null);
+  };
+
+  const handleUserNameChange = (
+    field: 'lastName' | 'firstName' | 'middleName',
+    value: string,
+  ) => {
+    if (field === 'lastName') setNewUserLastName(value);
+    else if (field === 'firstName') setNewUserFirstName(value);
+    else setNewUserMiddleName(value);
+    if (userNameErrors[field]) {
+      setUserNameErrors((current) => ({ ...current, [field]: undefined }));
+    }
+    if (userError) setUserError('');
+    if (userSuccess) setUserSuccess('');
+  };
+
+  const handleUserCreate = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setUserSuccess('');
+
+    const result = createUser({
+      login: newUserLogin,
+      password: newUserPassword,
+      role: newUserRole,
+      lastName: newUserLastName,
+      firstName: newUserFirstName,
+      middleName: newUserMiddleName,
+      avatar: newUserAvatar,
+    });
+
+    if (!result.ok || !result.user) {
+      const message = result.error ?? 'Не удалось создать пользователя';
+      setUserError(message);
+      setUserNameErrors({
+        lastName: /фамил/i.test(message) ? message : undefined,
+        firstName: /введите имя/i.test(message) ? message : undefined,
+      });
+      const fieldId = /фамил/i.test(message)
+        ? 'admin-user-last-name'
+        : /введите имя/i.test(message)
+          ? 'admin-user-first-name'
+          : /парол/i.test(message)
+            ? 'admin-user-password'
+            : /роль/i.test(message)
+              ? 'admin-user-role'
+              : 'admin-user-login';
+      document.getElementById(fieldId)?.focus();
+      return;
+    }
+
+    setUsers(getUsers());
+    onAccountsChanged();
+    setNewUserLogin('');
+    setNewUserPassword('');
+    setNewUserLastName('');
+    setNewUserFirstName('');
+    setNewUserMiddleName('');
+    setNewUserAvatar(null);
+    setUserNameErrors({});
+    setUserError('');
+    setUserSuccess(
+      `Пользователь «${result.user.login}» создан. Роль: ${ROLE_LABELS[result.user.role]}.`,
+    );
+  };
+
+  const handleConfirmDeleteUser = () => {
+    if (!confirmDeleteUser) return;
+    const removed = confirmDeleteUser;
+    onDeleteUser(removed.id);
+    setUsers(getUsers());
+    setConfirmDeleteUser(null);
+    setUserError('');
+    setUserSuccess(`Пользователь «${removed.login}» удалён.`);
+  };
+
+  const handleUserSaved = (user: UserRecord) => {
+    setUsers(getUsers());
+    onAccountsChanged();
+    setEditingUser(null);
+    setUserError('');
+    setUserSuccess(`Пользователь «${user.login}» обновлён.`);
+  };
+
+  return (
+    <div className="app-shell admin-shell">
+      <AppHeader
+        currentAccount={currentAccount}
+        onOpenProfile={onOpenProfile}
+        adminMode
+        onBrandClick={onBack}
+        onLogout={onLogout}
+        onBackToProjects={onBack}
+      />
+
+      <main className="workspace-main admin-main">
+        <div className="admin-head">
+          <span className="board-head__eyebrow">Управление системой</span>
+          <h1 className="page-title">Админка</h1>
+          <p className="page-subtitle">
+            Учётная запись администратора, направления, сводка портфеля и управление данными.
+          </p>
+        </div>
+
+        <div className="admin-grid">
+          <section className="panel-card" aria-labelledby="admin-account-title">
+            <div className="panel-card__head">
+              <span className="panel-card__icon" aria-hidden="true">
+                <ShieldIcon />
+              </span>
+              <div>
+                <h2 id="admin-account-title">Учётная запись</h2>
+                <p>Доступ администратора к витрине проектов.</p>
+              </div>
+            </div>
+
+            <dl className="account-facts">
+              <div>
+                <dt>Логин</dt>
+                <dd>{credentials.login}</dd>
+              </div>
+              <div>
+                <dt>Пароль</dt>
+                <dd>{defaultPassword ? 'admin (по умолчанию)' : 'изменён'}</dd>
+              </div>
+              <div>
+                <dt>Роль</dt>
+                <dd>Администратор</dd>
+              </div>
+            </dl>
+
+            <p className="panel-note">
+              Данные хранятся локально в браузере. Для промышленного использования подключите
+              серверную авторизацию.
+            </p>
+          </section>
+
+          <section className="panel-card" aria-labelledby="admin-security-title">
+            <div className="panel-card__head">
+              <span className="panel-card__icon panel-card__icon--orange" aria-hidden="true">
+                <KeyIcon />
+              </span>
+              <div>
+                <h2 id="admin-security-title">Смена пароля</h2>
+                <p>Новый пароль понадобится при следующем входе в систему.</p>
+              </div>
+            </div>
+
+            <form className="entity-form entity-form--compact" onSubmit={handlePasswordSubmit} noValidate>
+              <div className="form-field">
+                <label className="form-label" htmlFor="admin-current-password">
+                  Текущий пароль
+                </label>
+                <input
+                  id="admin-current-password"
+                  name="admin-current-password"
+                  type="password"
+                  className="form-input"
+                  placeholder="Введите текущий пароль"
+                  value={currentPassword}
+                  autoComplete="current-password"
+                  onChange={(event) => {
+                    setCurrentPassword(event.target.value);
+                    setPasswordError('');
+                    setPasswordSuccess('');
+                  }}
+                />
+              </div>
+
+              <div className="form-row">
+                <div className="form-field">
+                  <label className="form-label" htmlFor="admin-new-password">
+                    Новый пароль
+                  </label>
+                  <input
+                    id="admin-new-password"
+                    name="admin-new-password"
+                    type="password"
+                    className="form-input"
+                    placeholder="Минимум 4 символа"
+                    value={newPassword}
+                    autoComplete="new-password"
+                    onChange={(event) => {
+                      setNewPassword(event.target.value);
+                      setPasswordError('');
+                      setPasswordSuccess('');
+                    }}
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="form-label" htmlFor="admin-confirm-password">
+                    Повторите новый пароль
+                  </label>
+                  <input
+                    id="admin-confirm-password"
+                    name="admin-confirm-password"
+                    type="password"
+                    className="form-input"
+                    placeholder="Ещё раз"
+                    value={confirmPassword}
+                    autoComplete="new-password"
+                    onChange={(event) => {
+                      setConfirmPassword(event.target.value);
+                      setPasswordError('');
+                      setPasswordSuccess('');
+                    }}
+                  />
+                </div>
+              </div>
+
+              {passwordError ? (
+                <p className="form-error-banner" role="alert">
+                  <AlertIcon />
+                  <span>{passwordError}</span>
+                </p>
+              ) : null}
+
+              {passwordSuccess ? (
+                <p className="form-success-banner" role="status">
+                  <ShieldIcon />
+                  <span>{passwordSuccess}</span>
+                </p>
+              ) : null}
+
+              <div className="panel-card__actions">
+                <button type="submit" className="btn btn--primary">
+                  Изменить пароль
+                </button>
+              </div>
+            </form>
+          </section>
+
+          <section className="panel-card" aria-labelledby="admin-portfolio-title">
+            <div className="panel-card__head">
+              <span className="panel-card__icon" aria-hidden="true">
+                <FolderIcon />
+              </span>
+              <div>
+                <h2 id="admin-portfolio-title">Портфель проектов</h2>
+                <p>Сводка по проектам, задачам и вложениям.</p>
+              </div>
+            </div>
+
+            <div className="admin-stats__grid">
+              <div className="admin-stat">
+                <span>Проектов</span>
+                <strong>{projects.length}</strong>
+              </div>
+              <div className="admin-stat">
+                <span>Задач и подзадач</span>
+                <strong>{tasksCount}</strong>
+              </div>
+              <div className="admin-stat">
+                <span>Макс. вложенность</span>
+                <strong>{maxDepth}</strong>
+              </div>
+              <div className="admin-stat admin-stat--sum">
+                <span>Расчётная сумма</span>
+                <strong>
+                  <span aria-hidden="true">∑</span> {formatInteger(totalCalculatedSum)}
+                </strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="panel-card" aria-labelledby="admin-data-title">
+            <div className="panel-card__head">
+              <span className="panel-card__icon panel-card__icon--orange" aria-hidden="true">
+                <DownloadIcon />
+              </span>
+              <div>
+                <h2 id="admin-data-title">Данные</h2>
+                <p>Резервная копия и очистка портфеля проектов.</p>
+              </div>
+            </div>
+
+            <div className="admin-data__actions">
+              <button type="button" className="btn btn--ghost" onClick={handleExport}>
+                <DownloadIcon />
+                <span>Скачать резервную копию</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn--danger-ghost"
+                onClick={() => setConfirmClear(true)}
+                disabled={projects.length === 0}
+              >
+                <TrashIcon />
+                <span>Очистить все проекты</span>
+              </button>
+            </div>
+
+            {dataMessage ? (
+              <p className="form-success-banner form-success-banner--compact" role="status">
+                <ShieldIcon />
+                <span>{dataMessage}</span>
+              </p>
+            ) : null}
+
+            <p className="panel-note">
+              Резервная копия сохраняется в формате JSON и не содержит пароль администратора.
+            </p>
+          </section>
+
+          <section className="panel-card panel-card--wide" aria-labelledby="admin-users-title">
+            <div className="panel-card__head">
+              <span className="panel-card__icon" aria-hidden="true">
+                <UserIcon />
+              </span>
+              <div>
+                <h2 id="admin-users-title">Пользователи</h2>
+                <p>
+                  Создание учётных записей сотрудников. Доступные роли: разработчик, инженер,
+                  сменный.
+                </p>
+              </div>
+            </div>
+
+            <div className="users-admin">
+              <div className="users-admin__list-wrap">
+                <ul className="users-list">
+                  <li className="user-row">
+                    <UserAvatar account={currentAccount} size="md" />
+                    <span className="user-row__info">
+                      <span className="user-row__login">
+                        {getAccountDisplayName(currentAccount)}
+                      </span>
+                      <span className="user-row__meta">
+                        @{currentAccount.login} · Учётная запись администратора · полный доступ
+                      </span>
+                    </span>
+                    <span className="role-badge role-badge--admin">Администратор</span>
+                  </li>
+
+                  {users.map((user) => {
+                    const displayName = getAccountDisplayName(user);
+                    return (
+                      <li key={user.id} className="user-row">
+                        <UserAvatar account={user} size="md" />
+                        <span className="user-row__info">
+                          <span className="user-row__login">{displayName}</span>
+                          <span className="user-row__meta">
+                            {displayName !== user.login ? `@${user.login} · ` : ''}
+                            создан {formatDate(user.createdAt.slice(0, 10))}
+                          </span>
+                        </span>
+                        <span className={`role-badge role-badge--${user.role}`}>
+                          {ROLE_LABELS[user.role]}
+                        </span>
+                        <button
+                          type="button"
+                          className="icon-action"
+                          aria-label={`Изменить пользователя «${user.login}»`}
+                          title="Изменить пользователя"
+                          onClick={() => {
+                            setUserError('');
+                            setUserSuccess('');
+                            setEditingUser(user);
+                          }}
+                        >
+                          <PencilIcon />
+                        </button>
+                        <button
+                          type="button"
+                          className="icon-action icon-action--danger"
+                          aria-label={`Удалить пользователя «${user.login}»`}
+                          title="Удалить пользователя"
+                          onClick={() => setConfirmDeleteUser(user)}
+                        >
+                          <TrashIcon />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+
+                {users.length === 0 ? (
+                  <p className="directions-empty users-empty">
+                    Других пользователей пока нет. Создайте первую учётную запись в форме справа.
+                  </p>
+                ) : null}
+              </div>
+
+              <form className="user-create" onSubmit={handleUserCreate} noValidate>
+                <AvatarEditor
+                  value={newUserAvatar}
+                  onChange={(nextAvatar) => {
+                    setNewUserAvatar(nextAvatar);
+                    if (userError) setUserError('');
+                    if (userSuccess) setUserSuccess('');
+                  }}
+                  login={newUserLogin}
+                  role={newUserRole}
+                  lastName={newUserLastName}
+                  firstName={newUserFirstName}
+                  inputId="admin-user-avatar"
+                />
+
+                <PersonNameFields
+                  idPrefix="admin-user"
+                  values={{
+                    lastName: newUserLastName,
+                    firstName: newUserFirstName,
+                    middleName: newUserMiddleName,
+                  }}
+                  errors={userNameErrors}
+                  onChange={handleUserNameChange}
+                />
+
+                <div className="form-row">
+                  <div className="form-field">
+                    <label className="form-label" htmlFor="admin-user-login">
+                      Логин
+                    </label>
+                    <input
+                      id="admin-user-login"
+                      name="admin-user-login"
+                      type="text"
+                      className={`form-input${userError && /логин/i.test(userError) ? ' is-invalid' : ''}`}
+                      placeholder="Например, ivan"
+                      value={newUserLogin}
+                      maxLength={32}
+                      autoComplete="off"
+                      onChange={(event) => {
+                        setNewUserLogin(event.target.value);
+                        if (userError) setUserError('');
+                        if (userSuccess) setUserSuccess('');
+                      }}
+                      aria-invalid={Boolean(userError && /логин/i.test(userError))}
+                    />
+                  </div>
+
+                  <div className="form-field">
+                    <label className="form-label" htmlFor="admin-user-password">
+                      Пароль
+                    </label>
+                    <input
+                      id="admin-user-password"
+                      name="admin-user-password"
+                      type="password"
+                      className={`form-input${userError && /парол/i.test(userError) ? ' is-invalid' : ''}`}
+                      placeholder="Минимум 4 символа"
+                      value={newUserPassword}
+                      maxLength={100}
+                      autoComplete="new-password"
+                      onChange={(event) => {
+                        setNewUserPassword(event.target.value);
+                        if (userError) setUserError('');
+                        if (userSuccess) setUserSuccess('');
+                      }}
+                      aria-invalid={Boolean(userError && /парол/i.test(userError))}
+                    />
+                  </div>
+                </div>
+
+                <div className="form-field">
+                  <label className="form-label" htmlFor="admin-user-role">
+                    Роль
+                  </label>
+                  <select
+                    id="admin-user-role"
+                    name="admin-user-role"
+                    className="form-input form-select"
+                    value={newUserRole}
+                    onChange={(event) => {
+                      setNewUserRole(event.target.value as AssignableRole);
+                      if (userError) setUserError('');
+                      if (userSuccess) setUserSuccess('');
+                    }}
+                  >
+                    <option value="developer">Разработчик</option>
+                    <option value="engineer">Инженер</option>
+                    <option value="shift">Сменный</option>
+                  </select>
+                </div>
+
+                {userError ? (
+                  <p className="form-error-banner" role="alert">
+                    <AlertIcon />
+                    <span>{userError}</span>
+                  </p>
+                ) : null}
+
+                {userSuccess ? (
+                  <p className="form-success-banner" role="status">
+                    <ShieldIcon />
+                    <span>{userSuccess}</span>
+                  </p>
+                ) : null}
+
+                <button type="submit" className="btn btn--primary">
+                  <PlusIcon />
+                  <span>Создать пользователя</span>
+                </button>
+
+                <p className="panel-note panel-note--tight">
+                  Созданные пользователи входят в систему под своим логином и паролем, могут сами
+                  сменить ФИО и аватар в профиле. Раздел «Админка» доступен только администратору.
+                </p>
+              </form>
+
+              {editingUser ? (
+                <UserEditModal
+                  user={editingUser}
+                  onSaved={() => handleUserSaved(editingUser)}
+                  onClose={() => setEditingUser(null)}
+                />
+              ) : null}
+            </div>
+          </section>
+
+          <section
+            className="panel-card panel-card--wide"
+            aria-labelledby="admin-directions-title"
+          >
+            <div className="panel-card__head">
+              <span className="panel-card__icon" aria-hidden="true">
+                <TagIcon />
+              </span>
+              <div>
+                <h2 id="admin-directions-title">Направления</h2>
+                <p>
+                  Собственные направления проектов: название и цвет будущего блока на витрине.
+                </p>
+              </div>
+            </div>
+
+            <div className="directions-admin">
+              <div className="directions-admin__list-wrap">
+                {directions.length === 0 ? (
+                  <p className="directions-empty">
+                    Направлений пока нет. Добавьте первое — оно сразу появится в форме проекта.
+                  </p>
+                ) : (
+                  <ul className="directions-admin__list">
+                    {directions.map((direction) => {
+                      const usage = directionUsage.get(direction.id) ?? 0;
+                      const editing = editingDirectionId === direction.id;
+
+                      return (
+                        <li
+                          key={direction.id}
+                          className={`direction-row${editing ? ' direction-row--editing' : ''}`}
+                        >
+                          {editing ? (
+                            <form
+                              className="direction-edit"
+                              onSubmit={handleDirectionEditSubmit}
+                              noValidate
+                            >
+                              <div className="direction-edit__top">
+                                <span
+                                  className="direction-dot"
+                                  aria-hidden="true"
+                                  style={
+                                    {
+                                      '--direction-color': getDirectionAccent(
+                                        editDirectionColorId,
+                                      ),
+                                    } as CSSProperties
+                                  }
+                                />
+                                <input
+                                  id={`direction-edit-${direction.id}`}
+                                  name={`direction-edit-${direction.id}`}
+                                  type="text"
+                                  className={`form-input${editDirectionError ? ' is-invalid' : ''}`}
+                                  value={editDirectionName}
+                                  maxLength={MAX_DIRECTION_NAME_LENGTH}
+                                  onChange={(event) => {
+                                    setEditDirectionName(event.target.value);
+                                    if (editDirectionError) setEditDirectionError('');
+                                  }}
+                                  aria-label={`Название направления «${direction.name}»`}
+                                  aria-invalid={Boolean(editDirectionError)}
+                                />
+                              </div>
+                              <DirectionColorPicker
+                                value={editDirectionColorId}
+                                onChange={setEditDirectionColorId}
+                                label={`Цвет направления «${direction.name}»`}
+                              />
+                              {editDirectionError ? (
+                                <p className="form-error" role="alert">
+                                  <AlertIcon />
+                                  <span>{editDirectionError}</span>
+                                </p>
+                              ) : null}
+                              <div className="direction-edit__actions">
+                                <button type="submit" className="btn btn--primary btn--sm">
+                                  Сохранить
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn btn--ghost btn--sm"
+                                  onClick={cancelEditDirection}
+                                >
+                                  Отмена
+                                </button>
+                              </div>
+                            </form>
+                          ) : (
+                            <>
+                              <span
+                                className="direction-dot"
+                                aria-hidden="true"
+                                style={
+                                  {
+                                    '--direction-color': getDirectionAccent(direction.colorId),
+                                  } as CSSProperties
+                                }
+                              />
+                              <span className="direction-row__info">
+                                <span className="direction-row__name">{direction.name}</span>
+                                <span className="direction-row__usage">
+                                  {usage === 0
+                                    ? 'не используется'
+                                    : `${usage} ${pluralizeProjects(usage)}`}
+                                </span>
+                              </span>
+                              <span className="direction-row__actions">
+                                <button
+                                  type="button"
+                                  className="icon-action"
+                                  aria-label={`Изменить направление «${direction.name}»`}
+                                  title="Изменить"
+                                  onClick={() => startEditDirection(direction)}
+                                >
+                                  <PencilIcon />
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-action icon-action--danger"
+                                  aria-label={`Удалить направление «${direction.name}»`}
+                                  title={
+                                    usage > 0
+                                      ? 'Сначала перенесите проекты в другое направление'
+                                      : 'Удалить'
+                                  }
+                                  disabled={usage > 0}
+                                  onClick={() => setConfirmDeleteDirection(direction)}
+                                >
+                                  <TrashIcon />
+                                </button>
+                              </span>
+                            </>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
+
+              <form className="direction-create" onSubmit={handleDirectionCreate} noValidate>
+                <label className="form-label" htmlFor="admin-direction-name">
+                  Новое направление
+                </label>
+                <div className="direction-create__row">
+                  <input
+                    id="admin-direction-name"
+                    name="admin-direction-name"
+                    type="text"
+                    className={`form-input${directionError ? ' is-invalid' : ''}`}
+                    placeholder="Например, Маркетинг"
+                    value={newDirectionName}
+                    maxLength={MAX_DIRECTION_NAME_LENGTH}
+                    onChange={(event) => {
+                      setNewDirectionName(event.target.value);
+                      if (directionError) setDirectionError('');
+                      if (directionSuccess) setDirectionSuccess('');
+                    }}
+                    aria-invalid={Boolean(directionError)}
+                    aria-describedby={directionError ? 'admin-direction-error' : undefined}
+                  />
+                  <button type="submit" className="btn btn--primary">
+                    <PlusIcon />
+                    <span>Добавить</span>
+                  </button>
+                </div>
+
+                <div className="direction-create__palette">
+                  <span className="form-hint">Цвет блока на витрине</span>
+                  <DirectionColorPicker
+                    value={newDirectionColorId}
+                    onChange={setNewDirectionColorId}
+                    label="Цвет нового направления"
+                  />
+                </div>
+
+                {directionError ? (
+                  <p className="form-error" id="admin-direction-error" role="alert">
+                    <AlertIcon />
+                    <span>{directionError}</span>
+                  </p>
+                ) : null}
+
+                {directionSuccess ? (
+                  <p className="form-success-banner form-success-banner--compact" role="status">
+                    <ShieldIcon />
+                    <span>{directionSuccess}</span>
+                  </p>
+                ) : null}
+
+                <p className="panel-note panel-note--tight">
+                  Направление с проектами удалить нельзя — сначала перенесите проекты в другое
+                  направление. Список направлений также доступен в форме проекта.
+                </p>
+              </form>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      {confirmClear ? (
+        <ConfirmDialog
+          title="Очистить все проекты?"
+          message={
+            <>
+              Будут удалены все проекты ({projects.length}) и все их задачи и подзадачи. Это
+              действие нельзя отменить.
+            </>
+          }
+          confirmLabel="Очистить проекты"
+          onConfirm={handleClearProjects}
+          onCancel={() => setConfirmClear(false)}
+        />
+      ) : null}
+
+      {confirmDeleteUser ? (
+        <ConfirmDialog
+          title="Удалить пользователя?"
+          message={
+            <>
+              Пользователь «<strong>{confirmDeleteUser.login}</strong>» (
+              {ROLE_LABELS[confirmDeleteUser.role]}) больше не сможет войти в систему. Он также
+              будет исключён из команд проектов и снят с назначенных задач. Это действие нельзя
+              отменить.
+            </>
+          }
+          confirmLabel="Удалить пользователя"
+          onConfirm={handleConfirmDeleteUser}
+          onCancel={() => setConfirmDeleteUser(null)}
+        />
+      ) : null}
+
+      {confirmDeleteDirection ? (
+        <ConfirmDialog
+          title="Удалить направление?"
+          message={
+            <>
+              Направление «<strong>{confirmDeleteDirection.name}</strong>» будет удалено. Проектов
+              в нём нет, поэтому витрина не изменится.
+            </>
+          }
+          confirmLabel="Удалить направление"
+          onConfirm={handleConfirmDeleteDirection}
+          onCancel={() => setConfirmDeleteDirection(null)}
+        />
+      ) : null}
+    </div>
+  );
+}
