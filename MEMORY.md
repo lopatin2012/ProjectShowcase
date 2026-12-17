@@ -583,6 +583,8 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
 
 ## Роли, аудит, уведомления и алертинг
 
+- **Документация матрицы:** `docs/roles-and-permissions.md` (отдельный файл с таблицей, уточнениями
+  и местами изменения; ссылка из README и упоминание в админке).
 - **Матрица ролей** (`ROLE_CAPABILITIES` в `server/api.mjs`, `src/lib/permissions.ts`): `admin` —
   всё; `developer` — создаёт направления и проекты, удаляет свои проекты и задачи; `engineer` —
   создаёт проекты, не удаляет проекты и не создаёт направления; `shift` — не создаёт проекты и

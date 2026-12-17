@@ -77,6 +77,8 @@
   владелец проекта или создатель, и роль не shift. Не-админ создаёт проект только с собой владельцем
   и в `memberIds`, удаляет/изменяет только свой проект, не меняет `ownerId`; reopen и
   изменения/удаление направлений — только админ. В UI кнопки скрыты по тем же `capabilities`.
+  Матрица для пользователей/коллег — `docs/roles-and-permissions.md`; при изменении прав обновлять
+  её и `tests/server/roles-audit-notifications.test.mjs`.
 - **Аудит/уведомления/почта**: `audit_log` (до 10000 записей, `writeAudit`, `GET /api/audit` только
   админ, UI «Журнал аудита» в `AdminPanel`), `notifications` + `email_outbox` (`createNotifications`,
   `notifications_revision` в `/api/revision` и `/api/bootstrap`, API `/api/notifications*`, колокольчик
