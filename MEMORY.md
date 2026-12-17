@@ -548,8 +548,9 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
   запускает `deploy-host.sh` **автоматически**; для приватного GHCR под root нужен
   `sudo docker login ghcr.io` или `GHCR_USER`/`GHCR_TOKEN` в `.env` (deploy-host логинится сам,
   если они заданы; при неудачном pull поднимается локальный образ);
-  `deploy/install-host.sh` (запуск от root) копирует compose/Caddy/скрипты в `/opt/project-showcase`,
-  создаёт `.env` из примера, подставляет путь в unit, `systemctl enable/restart`.
+  `deploy/install-host.sh` (запуск от root, проверяет `docker`/`docker compose`/`systemctl`) копирует
+  compose/Caddy/скрипты в `/opt/project-showcase`, создаёт `.env` из примера (можно передать
+  `APP_DOMAIN`/`ACME_EMAIL` env-переменными), подставляет путь в unit, `systemctl enable/restart`.
   Скрипты проверены `bash -n` через Git Bash. На сервере один раз выполнить
   `sudo bash deploy/install-host.sh` и заполнить `.env`. Для Windows-хоста есть
   `deploy/windows/install-autostart.ps1` (PowerShell от админа): собирает `dist`, регистрирует

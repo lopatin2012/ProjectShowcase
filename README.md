@@ -328,10 +328,14 @@ docker compose up -d --build
 
 ```bash
 sudo bash deploy/install-host.sh
+# или сразу с параметрами домена/почты:
+sudo APP_DOMAIN=showcase.example.com ACME_EMAIL=admin@example.com bash deploy/install-host.sh
 ```
 
-Скрипт копирует конфиги в `/opt/project-showcase`, создаёт `.env` из `.env.example`, устанавливает
-и включает systemd-юнит `project-showcase.service`. Юнит при каждой загрузке сервера запускает
+Скрипт проверяет наличие Docker Compose/systemd, копирует конфиги в `/opt/project-showcase`,
+создаёт `.env` из `.env.example`, устанавливает и включает systemd-юнит `project-showcase.service`.
+Если `.env` создан с заглушками, отредактируйте его и выполните `sudo systemctl restart project-showcase`.
+Для работы HTTPS откройте входящие порты 80 и 443 на сервере/фаерволе. Юнит при каждой загрузке сервера запускает
 `scripts/deploy-host.sh`: подтягивает образы, поднимает стек (`docker compose up -d`) и проверяет
 health-check. Таким образом стек **автоматически разворачивается и запускается при старте
 сервера**; контейнеры также имеют `restart: unless-stopped`.
