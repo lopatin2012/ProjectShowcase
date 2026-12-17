@@ -267,3 +267,67 @@ export async function deleteDirection(
   });
   clearSyncNotice();
 }
+
+export async function downloadDatabaseBackup(): Promise<Blob> {
+  let response: Response;
+  try {
+    response = await fetch('/api/admin/backup', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+  } catch {
+    throw new ApiError('Нет связи с сервером. Проверьте подключение к сети.', 0);
+  }
+  if (!response.ok) {
+    let message = `Не удалось скачать резервную копию (${response.status})`;
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload?.error) message = payload.error;
+    } catch {
+      // ignore parse errors
+    }
+    throw new ApiError(message, response.status);
+  }
+  return response.blob();
+}
+
+export async function restoreDatabaseBackup(
+  file: File,
+): Promise<{ ok: boolean; error?: string }> {
+  let buffer: ArrayBuffer;
+  try {
+    buffer = await file.arrayBuffer();
+  } catch {
+    return { ok: false, error: 'Не удалось прочитать выбранный файл' };
+  }
+  let response: Response;
+  try {
+    response = await fetch('/api/admin/restore', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: buffer,
+    });
+  } catch {
+    return { ok: false, error: 'Нет связи с сервером. Проверьте подключение к сети.' };
+  }
+  let payload: { error?: string; revision?: unknown } | null = null;
+  const text = await response.text();
+  if (text) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+    }
+  }
+  if (!response.ok) {
+    return {
+      ok: false,
+      error: payload?.error ?? `Не удалось восстановить базу (${response.status})`,
+    };
+  }
+  rememberRevision(payload);
+  clearSyncNotice();
+  return { ok: true };
+}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from
 import { formatDate, formatInteger, getTodayAnchor } from '../data/projects';
 import {
   ADMIN_LOGIN,
-  changeAdminPassword,
+  changePassword,
   createUser,
   fetchUsers,
   getAccountDisplayName,
@@ -12,6 +12,7 @@ import {
   type AssignableRole,
   type UserRecord,
 } from '../lib/auth';
+import { downloadDatabaseBackup } from '../lib/dataApi';
 import {
   getDirectionAccent,
   isDirectionNameTaken,
@@ -63,6 +64,8 @@ interface AdminPanelProps {
   onBack: () => void;
   onLogout: () => void;
   onClearProjects: () => Promise<void>;
+  onAdminPasswordChanged: () => void;
+  onRestoreBackup: (file: File) => Promise<{ ok: boolean; error?: string }>;
 }
 
 function pluralizeProjects(count: number): string {
@@ -87,6 +90,8 @@ export function AdminPanel({
   onBack,
   onLogout,
   onClearProjects,
+  onAdminPasswordChanged,
+  onRestoreBackup,
 }: AdminPanelProps) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -94,6 +99,10 @@ export function AdminPanel({
   const [passwordError, setPasswordError] = useState('');
   const [passwordSuccess, setPasswordSuccess] = useState('');
   const [dataMessage, setDataMessage] = useState('');
+  const [dataError, setDataError] = useState('');
+  const [dataBusy, setDataBusy] = useState(false);
+  const [restoreFile, setRestoreFile] = useState<File | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
   const [newDirectionName, setNewDirectionName] = useState('');
@@ -186,7 +195,7 @@ export function AdminPanel({
       return;
     }
 
-    const result = await changeAdminPassword(currentPassword, newPassword);
+    const result = await changePassword(currentPassword, newPassword);
     if (!result.ok) {
       setPasswordError(result.error ?? 'Не удалось изменить пароль');
       return;
@@ -196,6 +205,7 @@ export function AdminPanel({
     setNewPassword('');
     setConfirmPassword('');
     setPasswordSuccess('Пароль изменён. При следующем входе используйте новый пароль.');
+    onAdminPasswordChanged();
   };
 
   const handleExport = () => {
@@ -216,17 +226,65 @@ export function AdminPanel({
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
-    setDataMessage('Резервная копия сохранена в загрузки.');
+    setDataError('');
+    setDataMessage('Проекты и направления сохранены в JSON.');
+  };
+
+  const handleDownloadBackup = async () => {
+    if (dataBusy) return;
+    setDataError('');
+    setDataMessage('');
+    setDataBusy(true);
+    try {
+      const blob = await downloadDatabaseBackup();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `project-showcase-backup-${toLocalIsoDate()}.sqlite`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setDataMessage('Резервная копия базы данных сохранена в загрузки.');
+    } catch (error) {
+      setDataError(
+        error instanceof Error ? error.message : 'Не удалось скачать резервную копию базы',
+      );
+    } finally {
+      setDataBusy(false);
+    }
+  };
+
+  const handleRestoreConfirm = async () => {
+    if (!restoreFile || dataBusy) return;
+    setConfirmRestore(false);
+    setDataError('');
+    setDataMessage('');
+    setDataBusy(true);
+    try {
+      const result = await onRestoreBackup(restoreFile);
+      if (!result.ok) {
+        setDataError(result.error ?? 'Не удалось восстановить базу');
+        return;
+      }
+      setRestoreFile(null);
+      setDataMessage('База данных восстановлена из резервной копии.');
+      await loadUsers();
+      await onAccountsChanged();
+    } finally {
+      setDataBusy(false);
+    }
   };
 
   const handleClearProjects = async () => {
     try {
       await onClearProjects();
       setConfirmClear(false);
+      setDataError('');
       setDataMessage('Все проекты и задачи удалены.');
     } catch (error) {
       setConfirmClear(false);
-      setDataMessage(error instanceof Error ? error.message : 'Не удалось очистить проекты.');
+      setDataError(error instanceof Error ? error.message : 'Не удалось очистить проекты.');
     }
   };
 
@@ -395,12 +453,14 @@ export function AdminPanel({
     setUserSuccess(`Пользователь «${removed.login}» удалён.`);
   };
 
-  const handleUserSaved = async () => {
+  const handleUserSaved = async (info?: { passwordChanged?: boolean }) => {
     await loadUsers();
     await onAccountsChanged();
     setEditingUser(null);
     setUserError('');
-    setUserSuccess('Пользователь обновлён.');
+    setUserSuccess(
+      info?.passwordChanged ? 'Пользователь обновлён, пароль сброшен.' : 'Пользователь обновлён.',
+    );
   };
 
   return (
@@ -450,6 +510,13 @@ export function AdminPanel({
               </div>
             </dl>
 
+            {defaultPassword ? (
+              <p className="form-error-banner form-error-banner--compact" role="alert">
+                <AlertIcon />
+                <span>Используется пароль по умолчанию. Смените его в блоке «Смена пароля».</span>
+              </p>
+            ) : null}
+
             <p className="panel-note">
               Авторизация и пароли проверяются на сервере; пароли хранятся в виде scrypt-хешей.
             </p>
@@ -497,7 +564,7 @@ export function AdminPanel({
                     name="admin-new-password"
                     type="password"
                     className="form-input"
-                    placeholder="Минимум 4 символа"
+                    placeholder="Минимум 8 символов"
                     value={newPassword}
                     autoComplete="new-password"
                     onChange={(event) => {
@@ -589,15 +656,24 @@ export function AdminPanel({
                 <DownloadIcon />
               </span>
               <div>
-                <h2 id="admin-data-title">Данные</h2>
-                <p>Резервная копия и очистка портфеля проектов.</p>
+                <h2 id="admin-data-title">Данные и резервные копии</h2>
+                <p>Полная резервная копия базы SQLite, экспорт проектов и восстановление.</p>
               </div>
             </div>
 
             <div className="admin-data__actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                onClick={() => void handleDownloadBackup()}
+                disabled={dataBusy}
+              >
+                <DownloadIcon />
+                <span>{dataBusy ? 'Подготовка копии…' : 'Скачать резервную копию базы'}</span>
+              </button>
               <button type="button" className="btn btn--ghost" onClick={handleExport}>
                 <DownloadIcon />
-                <span>Скачать резервную копию</span>
+                <span>Скачать проекты (JSON)</span>
               </button>
               <button
                 type="button"
@@ -610,6 +686,42 @@ export function AdminPanel({
               </button>
             </div>
 
+            <div className="admin-restore">
+              <label className="btn btn--ghost admin-restore__pick">
+                <input
+                  id="admin-restore-file"
+                  className="admin-restore__input"
+                  type="file"
+                  accept=".sqlite,.db,application/vnd.sqlite3,application/octet-stream"
+                  disabled={dataBusy}
+                  onChange={(event) => {
+                    setRestoreFile(event.target.files?.[0] ?? null);
+                    setDataError('');
+                    setDataMessage('');
+                  }}
+                />
+                <span>
+                  {restoreFile ? `Файл: ${restoreFile.name}` : 'Выбрать файл копии (.sqlite)'}
+                </span>
+              </label>
+              <button
+                type="button"
+                className="btn btn--danger-ghost"
+                onClick={() => setConfirmRestore(true)}
+                disabled={!restoreFile || dataBusy}
+              >
+                <ShieldIcon />
+                <span>Восстановить из копии</span>
+              </button>
+            </div>
+
+            {dataError ? (
+              <p className="form-error-banner form-error-banner--compact" role="alert">
+                <AlertIcon />
+                <span>{dataError}</span>
+              </p>
+            ) : null}
+
             {dataMessage ? (
               <p className="form-success-banner form-success-banner--compact" role="status">
                 <ShieldIcon />
@@ -618,7 +730,9 @@ export function AdminPanel({
             ) : null}
 
             <p className="panel-note">
-              Резервная копия сохраняется в формате JSON и не содержит пароль администратора.
+              Полная копия базы SQLite включает пользователей, хеши паролей, проекты, задачи и
+              направления. Восстановление заменяет всю базу; сессии остальных пользователей
+              завершаются. JSON-экспорт содержит только проекты и направления.
             </p>
           </section>
 
@@ -759,7 +873,7 @@ export function AdminPanel({
                       name="admin-user-password"
                       type="password"
                       className={`form-input${userError && /парол/i.test(userError) ? ' is-invalid' : ''}`}
-                      placeholder="Минимум 4 символа"
+                      placeholder="Минимум 8 символов"
                       value={newUserPassword}
                       maxLength={100}
                       autoComplete="new-password"
@@ -1031,6 +1145,22 @@ export function AdminPanel({
           </section>
         </div>
       </main>
+
+      {confirmRestore && restoreFile ? (
+        <ConfirmDialog
+          title="Восстановить базу из копии?"
+          message={
+            <>
+              Вся текущая база (проекты, задачи, направления, пользователи и пароли) будет заменена
+              содержимым файла «<strong>{restoreFile.name}</strong>». Сессии остальных
+              пользователей будут завершены. Это действие нельзя отменить.
+            </>
+          }
+          confirmLabel="Восстановить базу"
+          onConfirm={handleRestoreConfirm}
+          onCancel={() => setConfirmRestore(false)}
+        />
+      ) : null}
 
       {confirmClear ? (
         <ConfirmDialog

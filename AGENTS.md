@@ -29,7 +29,7 @@
   cookie `showcase_session` SameSite=Lax, валидация), таблицы SQLite `users`, `sessions`,
   `login_attempts`. `src/lib/auth.ts` — async API-клиент (`authenticate`, `fetchCurrentAuth`,
   `fetchAccounts`, `fetchUsers`, `createUser`, `updateUserByAdmin`, `deleteUser`,
-  `updateAccountProfile`, `logoutRequest`, `changeAdminPassword`); `src/lib/bootstrap.ts`
+  `updateAccountProfile`, `logoutRequest`, `changePassword`); `src/lib/bootstrap.ts`
   (`bootstrapApp`, вызывается из `main.tsx` до рендера) восстанавливает сессию и данные. В
   localStorage НЕ хранить пароли/пользователей/сессию. Роли: `admin`, `developer`, `engineer`,
   `shift`; админ `admin/admin` по умолчанию (сменить в админке). После CRUD пользователей/профиля
@@ -51,7 +51,13 @@
 - REST API (`server/api.mjs`): `/api/bootstrap`, `/api/revision`, `/api/projects` GET/POST,
   `/api/projects/:id` PATCH/DELETE (`expectedVersion`), `/api/projects/:id/complete|reopen`,
   `/api/projects/:id/tasks` POST, `/api/projects/:id/tasks/:taskId` PATCH/DELETE, `/api/directions`
-  GET/POST, `/api/directions/:id` PATCH/DELETE, `/api/accounts`, `/api/users*`, `/api/auth/*`.
+  GET/POST, `/api/directions/:id` PATCH/DELETE, `/api/accounts`, `/api/users*`, `/api/auth/*`,
+  `/api/admin/backup` (админ, `VACUUM INTO` + отдача `.sqlite`), `/api/admin/restore` (админ, raw
+  SQLite: integrity/схема/наличие admin, ATTACH + транзакция, сохраняет текущую сессию админа,
+  остальные сессии удаляет). Минимальная длина новых паролей — 8 (`MIN_PASSWORD_LENGTH` в
+  `security.mjs`: создание/смена/сброс; вход старых коротких паролей работает); сброс пароля
+  пользователя — `PATCH /api/users/:id` с `password` (сессии пользователя удаляются); `login`/`me`
+  возвращают `isDefaultAdminPassword` для предупреждения `.db-banner--warning`.
   Старых `/api/state`/`/api/storage/:key` нет. Все мутации проверяют `expectedVersion`; при
   несовпадении `409 {code:'VERSION_CONFLICT', currentProject|currentDirection}`. Любая мутация
   проекта/задачи поднимает `version` проекта и `projects_revision`; направления —
@@ -152,10 +158,10 @@
 
 - В репозитории нет unit/e2e-раннера: `npm run build`/`typecheck` — обязательная проверка,
   `npm test` — `scripts/smoke-test.mjs` (auth, RBAC, granular API, 409 conflict, автозадача,
-  security-заголовки, персист после рестарта) и `scripts/migration-test.mjs` (plaintext-пароли +
-  JSON из app_state → scrypt + нормализованные таблицы, app_state пуст, rate limit 429). В temp
-  `visual-check`: `auth-security-test.mjs`, `sync-conflict-test.mjs` (focus-синк, 409, polling).
-  `dist/` — артефакт сборки.
+  пароли min 8/сброс/смена, backup/restore, security-заголовки, персист после рестарта) и
+  `scripts/migration-test.mjs` (plaintext-пароли + JSON из app_state → scrypt + нормализованные
+  таблицы, app_state пуст, rate limit 429). В temp `visual-check`: `auth-security-test.mjs`,
+  `sync-conflict-test.mjs`, `password-backup-test.mjs`. `dist/` — артефакт сборки.
 - CI/CD — `.github/workflows/ci-cd.yml`: `build-test` (npm ci → build → test), `docker` (публикация
   `ghcr.io/<owner>/projectshowcase` на push main/тегах, не на PR), `deploy` (SSH + `docker compose`
   только при variable `DEPLOY_ENABLED=true` и секретах `DEPLOY_*`). `Dockerfile` multi-stage,

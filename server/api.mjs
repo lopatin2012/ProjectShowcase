@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -11,6 +12,7 @@ import {
   hashPassword,
   hashSessionToken,
   isAssignableRole,
+  MIN_PASSWORD_LENGTH,
   normalizeLogin,
   normalizeProfileInput,
   parseCookies,
@@ -35,6 +37,7 @@ const LEGACY_KEYS = {
 };
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
+const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const SESSION_TTL_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
@@ -821,6 +824,14 @@ function sessionPayload(user) {
   return { login: user.login, role: user.role, userId: user.id };
 }
 
+function isDefaultAdminPassword(user) {
+  return (
+    user.is_admin === 1 &&
+    user.login === DEFAULT_ADMIN_LOGIN &&
+    verifyPassword(DEFAULT_ADMIN_PASSWORD, user.password_hash)
+  );
+}
+
 function sendJson(res, status, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.statusCode = status;
@@ -831,22 +842,27 @@ function sendJson(res, status, payload, extraHeaders = {}) {
   res.end(body);
 }
 
-function readBody(req) {
+function readBodyBuffer(req, limit = MAX_BODY_BYTES) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
     req.on('data', (chunk) => {
       total += chunk.length;
-      if (total > MAX_BODY_BYTES) {
+      if (total > limit) {
         reject(httpError(413, 'Payload too large'));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('end', () => resolve(Buffer.concat(chunks)));
     req.on('error', reject);
   });
+}
+
+async function readBody(req) {
+  const buffer = await readBodyBuffer(req, MAX_BODY_BYTES);
+  return buffer.toString('utf8');
 }
 
 async function readJsonBody(req) {
@@ -1407,7 +1423,11 @@ export function createApiMiddleware(options = {}) {
       sendJson(
         res,
         200,
-        { session: sessionPayload(user), account: publicAccount(user) },
+        {
+          session: sessionPayload(user),
+          account: publicAccount(user),
+          isDefaultAdminPassword: isDefaultAdminPassword(user),
+        },
         { 'Set-Cookie': cookie },
       );
       return;
@@ -1435,6 +1455,7 @@ export function createApiMiddleware(options = {}) {
       sendJson(res, 200, {
         session: sessionPayload(auth.user),
         account: publicAccount(auth.user),
+        isDefaultAdminPassword: isDefaultAdminPassword(auth.user),
       });
       return;
     }
@@ -1447,8 +1468,11 @@ export function createApiMiddleware(options = {}) {
       if (!verifyPassword(currentPassword, auth.user.password_hash)) {
         throw httpError(400, 'Неверный текущий пароль');
       }
-      if (newPassword.length < 4) {
-        throw httpError(400, 'Новый пароль должен содержать минимум 4 символа');
+      if (newPassword.length < MIN_PASSWORD_LENGTH) {
+        throw httpError(
+          400,
+          `Новый пароль должен содержать минимум ${MIN_PASSWORD_LENGTH} символов`,
+        );
       }
       if (newPassword === currentPassword) {
         throw httpError(400, 'Новый пароль должен отличаться от текущего');
@@ -1493,9 +1517,7 @@ export function createApiMiddleware(options = {}) {
         users,
         admin: {
           login: admin?.login ?? DEFAULT_ADMIN_LOGIN,
-          isDefaultPassword: Boolean(admin) &&
-            admin.login === DEFAULT_ADMIN_LOGIN &&
-            verifyPassword(DEFAULT_ADMIN_PASSWORD, admin.password_hash),
+          isDefaultPassword: Boolean(admin) && isDefaultAdminPassword(admin),
         },
       });
       return;
@@ -1512,7 +1534,9 @@ export function createApiMiddleware(options = {}) {
       if (loginError) throw httpError(400, loginError);
       const password = typeof body.password === 'string' ? body.password : '';
       if (!password) throw httpError(400, 'Введите пароль');
-      if (password.length < 4) throw httpError(400, 'Пароль должен содержать минимум 4 символа');
+      if (password.length < MIN_PASSWORD_LENGTH) {
+        throw httpError(400, `Пароль должен содержать минимум ${MIN_PASSWORD_LENGTH} символов`);
+      }
       if (!isAssignableRole(body.role)) throw httpError(400, 'Выберите роль пользователя');
       if (statements.getUserByLoginLower.get(login.toLowerCase())) {
         throw httpError(400, 'Пользователь с таким логином уже существует');
@@ -1549,16 +1573,26 @@ export function createApiMiddleware(options = {}) {
       const profileError = validateProfile(profile);
       if (profileError) throw httpError(400, profileError);
       if (!isAssignableRole(body.role)) throw httpError(400, 'Выберите роль пользователя');
-      statements.updateUserAdmin.run(
-        body.role,
-        profile.lastName,
-        profile.firstName,
-        profile.middleName,
-        profile.avatar,
-        userId,
-      );
+      const newPassword = typeof body.password === 'string' ? body.password : '';
+      if (newPassword && newPassword.length < MIN_PASSWORD_LENGTH) {
+        throw httpError(400, `Пароль должен содержать минимум ${MIN_PASSWORD_LENGTH} символов`);
+      }
+      withTransaction(() => {
+        statements.updateUserAdmin.run(
+          body.role,
+          profile.lastName,
+          profile.firstName,
+          profile.middleName,
+          profile.avatar,
+          userId,
+        );
+        if (newPassword) {
+          statements.updateUserPassword.run(hashPassword(newPassword), userId);
+          statements.deleteUserSessions.run(userId);
+        }
+      });
       const updated = statements.getUserById.get(userId);
-      sendJson(res, 200, { user: publicUser(updated) });
+      sendJson(res, 200, { user: publicUser(updated), passwordChanged: Boolean(newPassword) });
       return;
     }
 
@@ -1573,6 +1607,156 @@ export function createApiMiddleware(options = {}) {
       const projects = cleanupProjectsForDeletedUser(userId);
       sendJson(res, 200, { ok: true, projects });
       return;
+    }
+
+    /* ── Full database backup / restore (admin only) ──────────── */
+    if (pathname === '/api/admin/backup' && method === 'GET') {
+      requireAdmin(req);
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-backup-'));
+      const tmpFile = path.join(tmpDir, 'backup.sqlite');
+      const cleanup = () => {
+        try {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        } catch {
+          // ignore cleanup errors
+        }
+      };
+      try {
+        db.exec(`VACUUM INTO '${tmpFile.replace(/'/g, "''")}'`);
+        const stat = fs.statSync(tmpFile);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'application/vnd.sqlite3');
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="project-showcase-backup-${todayIso()}.sqlite"`,
+        );
+        res.setHeader('Content-Length', String(stat.size));
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.on('close', cleanup);
+        const stream = fs.createReadStream(tmpFile);
+        stream.on('error', () => {
+          cleanup();
+          res.destroy();
+        });
+        stream.on('close', cleanup);
+        stream.pipe(res);
+        return;
+      } catch (error) {
+        cleanup();
+        throw error;
+      }
+    }
+
+    if (pathname === '/api/admin/restore' && method === 'POST') {
+      const auth = requireAdmin(req);
+      const buffer = await readBodyBuffer(req, MAX_BACKUP_BYTES);
+      if (buffer.length < 16) {
+        throw httpError(400, 'Файл резервной копии пуст или повреждён');
+      }
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-restore-'));
+      const tmpFile = path.join(tmpDir, 'restore.sqlite');
+      const requiredColumns = {
+        users: ['id', 'login', 'login_lower', 'password_hash', 'role', 'last_name', 'first_name', 'middle_name', 'avatar', 'is_admin', 'created_at'],
+        projects: ['id', 'name', 'category_id', 'description', 'start_date', 'end_date', 'importance', 'owner_id', 'completed', 'customer', 'created_at', 'version', 'updated_at'],
+        project_members: ['project_id', 'user_id', 'position'],
+        tasks: ['id', 'project_id', 'parent_id', 'position', 'title', 'description', 'base_cost', 'start_date', 'end_date', 'completed', 'creator_id', 'created_at', 'version', 'updated_at'],
+        task_assignees: ['task_id', 'user_id', 'position'],
+        directions: ['id', 'name', 'color_id', 'created_at', 'version', 'updated_at'],
+        app_meta: ['key', 'value'],
+      };
+      try {
+        fs.writeFileSync(tmpFile, buffer);
+        let probe = null;
+        try {
+          try {
+            probe = new DatabaseSync(tmpFile);
+          } catch {
+            throw httpError(400, 'Файл не является базой данных SQLite');
+          }
+          const integrity = probe
+            .prepare('PRAGMA integrity_check')
+            .all()
+            .map((row) => String(Object.values(row)[0]).toLowerCase());
+          if (integrity.length === 0 || integrity.some((value) => value !== 'ok')) {
+            throw httpError(400, 'Файл резервной копии повреждён');
+          }
+          for (const [table, columns] of Object.entries(requiredColumns)) {
+            const present = new Set(
+              probe.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name),
+            );
+            if (present.size === 0 || columns.some((column) => !present.has(column))) {
+              throw httpError(400, 'Файл не является резервной копией этой версии приложения');
+            }
+          }
+          const adminRow = probe
+            .prepare("SELECT id FROM users WHERE id = 'admin' AND is_admin = 1")
+            .get();
+          if (!adminRow) throw httpError(400, 'В резервной копии нет учётной записи администратора');
+        } catch (error) {
+          if (error?.status) throw error;
+          throw httpError(400, 'Файл не является базой данных SQLite или повреждён');
+        } finally {
+          try {
+            probe?.close();
+          } catch {
+            // ignore close errors
+          }
+        }
+
+        db.exec(`ATTACH DATABASE '${tmpFile.replace(/'/g, "''")}' AS restore_db`);
+        try {
+          try {
+            withTransaction(() => {
+              db.exec('PRAGMA defer_foreign_keys = ON');
+              db.exec(`
+                DELETE FROM task_assignees;
+                DELETE FROM tasks;
+                DELETE FROM project_members;
+                DELETE FROM projects;
+                DELETE FROM directions;
+                DELETE FROM app_meta;
+                DELETE FROM login_attempts;
+                DELETE FROM users;
+              `);
+              db.prepare('DELETE FROM sessions WHERE token_hash <> ?').run(auth.tokenHash);
+              const columnList = (columns) => columns.join(', ');
+              for (const [table, columns] of Object.entries(requiredColumns)) {
+                db.exec(
+                  `INSERT INTO ${table} (${columnList(columns)}) SELECT ${columnList(columns)} FROM restore_db.${table}`,
+                );
+              }
+              const projectsRevision =
+                (Number(statements.getMeta.get('projects_revision')?.value) || 0) + 1;
+              const directionsRevision =
+                (Number(statements.getMeta.get('directions_revision')?.value) || 0) + 1;
+              statements.setMeta.run('projects_revision', String(projectsRevision));
+              statements.setMeta.run('directions_revision', String(directionsRevision));
+              statements.setMeta.run('normalized_v1', '1');
+            });
+          } catch (error) {
+            if (error?.status) throw error;
+            throw httpError(
+              400,
+              'Не удалось восстановить базу: файл резервной копии несовместим или повреждён',
+            );
+          }
+        } finally {
+          try {
+            db.exec('DETACH DATABASE restore_db');
+          } catch {
+            // ignore detach errors
+          }
+        }
+        sendJson(res, 200, { ok: true, revision: getRevisions() });
+        return;
+      } finally {
+        try {
+          fs.rmSync(tmpDir, { recursive: true, force: true });
+        } catch {
+          // ignore cleanup errors
+        }
+      }
     }
 
     /* ── Projects, tasks & directions (normalized storage) ────── */

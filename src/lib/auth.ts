@@ -75,7 +75,12 @@ export interface UserDeleteResult {
 }
 
 export type LoginResult =
-  | { ok: true; session: Session; account: AccountOption }
+  | {
+      ok: true;
+      session: Session;
+      account: AccountOption;
+      isDefaultAdminPassword: boolean;
+    }
   | { ok: false; error: string };
 
 class ApiError extends Error {
@@ -155,11 +160,20 @@ export async function authenticate(
   remember: boolean,
 ): Promise<LoginResult> {
   try {
-    const data = await apiRequest<{ session: Session; account: AccountOption }>('/api/auth/login', {
+    const data = await apiRequest<{
+      session: Session;
+      account: AccountOption;
+      isDefaultAdminPassword: boolean;
+    }>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({ login, password, remember }),
     });
-    return { ok: true, session: data.session, account: data.account };
+    return {
+      ok: true,
+      session: data.session,
+      account: data.account,
+      isDefaultAdminPassword: Boolean(data.isDefaultAdminPassword),
+    };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : '?? ??????? ?????' };
   }
@@ -168,14 +182,20 @@ export async function authenticate(
 export async function fetchCurrentAuth(): Promise<{
   session: Session;
   account: AccountOption;
+  isDefaultAdminPassword: boolean;
 } | null> {
   try {
-    const data = await apiRequest<{ session: Session | null; account: AccountOption | null }>(
-      '/api/auth/me',
-      { cache: 'no-store' },
-    );
+    const data = await apiRequest<{
+      session: Session | null;
+      account: AccountOption | null;
+      isDefaultAdminPassword?: boolean;
+    }>('/api/auth/me', { cache: 'no-store' });
     if (!data.session || !data.account) return null;
-    return { session: data.session, account: data.account };
+    return {
+      session: data.session,
+      account: data.account,
+      isDefaultAdminPassword: Boolean(data.isDefaultAdminPassword),
+    };
   } catch {
     return null;
   }
@@ -189,7 +209,7 @@ export async function logoutRequest(): Promise<void> {
   }
 }
 
-export async function changeAdminPassword(
+export async function changePassword(
   currentPassword: string,
   newPassword: string,
 ): Promise<PasswordUpdateResult> {
@@ -240,6 +260,8 @@ export interface CreateUserInput extends ProfileInput {
 
 export interface UpdateUserInput extends ProfileInput {
   role: UserRole;
+  /** Optional new password set by administrator (minimum 8 characters). */
+  password?: string;
 }
 
 export async function createUser(input: CreateUserInput): Promise<UserMutationResult> {

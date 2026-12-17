@@ -302,6 +302,22 @@ try {
   assert.equal(createUser.response.status, 201);
   assert.equal('password' in createUser.data.user, false);
   assert.equal('password_hash' in createUser.data.user, false);
+  const createdUserId = createUser.data.user.id;
+
+  const shortPasswordUser = await request('/api/users', {
+    method: 'POST',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({
+      login: 'shortpass',
+      password: 'short',
+      role: 'developer',
+      lastName: 'Короткий',
+      firstName: 'Пароль',
+      middleName: '',
+      avatar: null,
+    }),
+  });
+  assert.equal(shortPasswordUser.response.status, 400);
 
   const usersList = await request('/api/users', { headers: { Cookie: adminCookie } });
   assert.equal(usersList.response.status, 200);
@@ -327,6 +343,107 @@ try {
     },
   );
   assert.equal(forbiddenWrite.response.status, 403);
+
+  // Full backup is admin-only; ordinary users get 403.
+  const forbiddenBackup = await fetch(`${baseUrl}/api/admin/backup`, {
+    headers: { Cookie: userCookie },
+  });
+  assert.equal(forbiddenBackup.status, 403);
+  await forbiddenBackup.arrayBuffer();
+
+  const backupResponse = await fetch(`${baseUrl}/api/admin/backup`, {
+    headers: { Cookie: adminCookie },
+  });
+  assert.equal(backupResponse.status, 200);
+  assert.match(backupResponse.headers.get('content-disposition') || '', /\.sqlite/);
+  const backupBuffer = Buffer.from(await backupResponse.arrayBuffer());
+  assert.equal(backupBuffer.subarray(0, 16).toString('latin1'), 'SQLite format 3\u0000');
+
+  // Admin reset user password (min 8 chars), old sessions revoked.
+  const resetPassword = await request(
+    `/api/users/${encodeURIComponent(createdUserId)}`,
+    {
+      method: 'PATCH',
+      headers: jsonHeaders(adminCookie),
+      body: JSON.stringify({
+        lastName: 'Тестов',
+        firstName: 'Пользователь',
+        middleName: '',
+        avatar: null,
+        role: 'developer',
+        password: 'resetpass1',
+      }),
+    },
+  );
+  assert.equal(resetPassword.response.status, 200);
+  assert.equal(resetPassword.data.passwordChanged, true);
+  assert.equal((await request('/api/accounts', { headers: { Cookie: userCookie } })).response.status, 401);
+  assert.equal((await login('smokeuser', 'smokepass')).status, 401);
+
+  const afterReset = await login('smokeuser', 'resetpass1');
+  assert.equal(afterReset.status, 200);
+  const resetUserCookie = cookieFrom(afterReset);
+  const shortNewPassword = await request('/api/auth/change-password', {
+    method: 'POST',
+    headers: jsonHeaders(resetUserCookie),
+    body: JSON.stringify({ currentPassword: 'resetpass1', newPassword: 'short' }),
+  });
+  assert.equal(shortNewPassword.response.status, 400);
+
+  const selfChange = await request('/api/auth/change-password', {
+    method: 'POST',
+    headers: jsonHeaders(resetUserCookie),
+    body: JSON.stringify({ currentPassword: 'resetpass1', newPassword: 'changedpass1' }),
+  });
+  assert.equal(selfChange.response.status, 200);
+  assert.equal((await login('smokeuser', 'resetpass1')).status, 401);
+  assert.equal((await login('smokeuser', 'changedpass1')).status, 200);
+
+  // Restore replaces everything from backup and keeps the current admin session.
+  const extraProject = await request('/api/projects', {
+    method: 'POST',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({
+      name: 'After backup',
+      categoryId: direction.id,
+      description: '',
+      startDate: '2026-01-01',
+      endDate: null,
+      importance: 5,
+      ownerId: 'admin',
+      customer: '',
+      memberIds: ['admin'],
+    }),
+  });
+  assert.equal(extraProject.response.status, 201);
+
+  const invalidRestore = await fetch(`${baseUrl}/api/admin/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', Cookie: adminCookie },
+    body: Buffer.from('not a sqlite database'),
+  });
+  assert.equal(invalidRestore.status, 400);
+  await invalidRestore.arrayBuffer();
+
+  const restoreResponse = await fetch(`${baseUrl}/api/admin/restore`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/octet-stream', Cookie: adminCookie },
+    body: backupBuffer,
+  });
+  assert.equal(restoreResponse.status, 200);
+  const restoreJson = await restoreResponse.json();
+  assert.equal(restoreJson.ok, true);
+
+  const afterRestore = await request('/api/bootstrap', { headers: { Cookie: adminCookie } });
+  assert.equal(afterRestore.response.status, 200);
+  assert.equal(
+    afterRestore.data.projects.some((item) => item.name === 'After backup'),
+    false,
+  );
+  const restoredProject = afterRestore.data.projects.find((item) => item.id === project.id);
+  assert.ok(restoredProject);
+  assert.equal(restoredProject.version, 4);
+  assert.ok(restoredProject.tasks.some((task) => task.title === 'Перенос даты завершения'));
 
   // Restart server: sessions, versions and normalized SQLite data survive.
   await stopServer(server.child);

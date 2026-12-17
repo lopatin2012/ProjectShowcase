@@ -7,8 +7,10 @@ import { Workspace } from './components/Workspace';
 import {
   ADMIN_ACCOUNT_ID,
   authenticate,
+  changePassword,
   deleteUser,
   fetchAccounts,
+  fetchCurrentAuth,
   logoutRequest,
   updateAccountProfile,
   type AccountOption,
@@ -17,6 +19,7 @@ import {
 } from './lib/auth';
 import {
   getBootstrapAccounts,
+  getBootstrapDefaultAdminPassword,
   getBootstrapDirections,
   getBootstrapProjects,
   getBootstrapSession,
@@ -31,6 +34,7 @@ import {
   fetchBootstrap,
   fetchRevision,
   getKnownRevision,
+  restoreDatabaseBackup,
   updateDirection,
 } from './lib/dataApi';
 import {
@@ -138,6 +142,9 @@ export default function App() {
   const [accounts, setAccounts] = useState<AccountOption[]>(() => getBootstrapAccounts());
   const [profileOpen, setProfileOpen] = useState(false);
   const [notice, setNotice] = useState<SyncNotice | null>(() => getSyncNotice());
+  const [adminDefaultPassword, setAdminDefaultPassword] = useState(() =>
+    getBootstrapDefaultAdminPassword(),
+  );
   const pollBusyRef = useRef(false);
 
   useEffect(() => subscribeSyncNotice(setNotice), []);
@@ -159,6 +166,7 @@ export default function App() {
     setProjects([]);
     setDirections([]);
     setProfileOpen(false);
+    setAdminDefaultPassword(false);
     setView('workspace');
     showSyncNotice('Сессия истекла. Войдите снова.', 'error');
   };
@@ -291,6 +299,43 @@ export default function App() {
     return null;
   };
 
+  const handleChangePassword = async (
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<string | null> => {
+    const result = await changePassword(currentPassword, newPassword);
+    if (!result.ok) return result.error ?? 'Не удалось изменить пароль';
+    if (session?.role === 'admin') setAdminDefaultPassword(false);
+    return null;
+  };
+
+  const handleRestoreBackup = async (
+    file: File,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const result = await restoreDatabaseBackup(file);
+    if (!result.ok) return result;
+    try {
+      const data = await fetchBootstrap();
+      setProjects(data.projects);
+      setDirections(data.directions);
+      await refreshAccounts();
+      const current = await fetchCurrentAuth();
+      if (current) {
+        setAdminDefaultPassword(current.isDefaultAdminPassword);
+      } else {
+        expireSession();
+        return { ok: false, error: 'Сессия истекла после восстановления. Войдите снова.' };
+      }
+      showSyncNotice('База данных восстановлена из резервной копии.', 'info');
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'Не удалось обновить данные после восстановления',
+      };
+    }
+  };
+
   const handleLogin = async (
     login: string,
     password: string,
@@ -314,6 +359,7 @@ export default function App() {
         : [result.account, ...nextAccounts],
     );
     clearSyncNotice();
+    setAdminDefaultPassword(result.isDefaultAdminPassword);
     setSession(result.session);
     setView('workspace');
     return null;
@@ -327,6 +373,7 @@ export default function App() {
     setProjects([]);
     setDirections([]);
     setProfileOpen(false);
+    setAdminDefaultPassword(false);
     setView('workspace');
   };
 
@@ -336,6 +383,10 @@ export default function App() {
       role="status"
     >
       {notice.message}
+    </div>
+  ) : session?.role === 'admin' && adminDefaultPassword && view !== 'admin' ? (
+    <div className="db-banner db-banner--warning" role="alert">
+      Используется пароль администратора по умолчанию. Смените его в разделе «Админка».
     </div>
   ) : null;
 
@@ -375,6 +426,8 @@ export default function App() {
         onBack={() => setView('workspace')}
         onLogout={handleLogout}
         onClearProjects={handleClearProjects}
+        onAdminPasswordChanged={() => setAdminDefaultPassword(false)}
+        onRestoreBackup={handleRestoreBackup}
       />
     ) : (
       <Workspace
@@ -401,6 +454,7 @@ export default function App() {
         <ProfileModal
           account={currentAccount}
           onSave={handleSaveProfile}
+          onChangePassword={handleChangePassword}
           onClose={() => setProfileOpen(false)}
         />
       ) : null}

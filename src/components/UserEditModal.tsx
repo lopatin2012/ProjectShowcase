@@ -18,7 +18,7 @@ import {
 
 interface UserEditModalProps {
   user: UserRecord;
-  onSaved: () => void | Promise<void>;
+  onSaved: (info?: { passwordChanged: boolean }) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -30,6 +30,7 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
     firstName: user.firstName,
     middleName: user.middleName,
   });
+  const [newPassword, setNewPassword] = useState('');
   const [errors, setErrors] = useState<PersonNameErrors>({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -61,20 +62,33 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
       return;
     }
 
+    if (newPassword && newPassword.length < 8) {
+      setFormError('Пароль должен содержать минимум 8 символов');
+      document.getElementById('user-edit-password')?.focus();
+      return;
+    }
+
     setSaving(true);
-    const result = await updateUserByAdmin(user.id, { lastName, firstName, middleName, avatar, role });
+    const result = await updateUserByAdmin(user.id, {
+      lastName,
+      firstName,
+      middleName,
+      avatar,
+      role,
+      ...(newPassword ? { password: newPassword } : {}),
+    });
     setSaving(false);
     if (!result.ok) {
       setFormError(result.error ?? 'Не удалось сохранить пользователя');
       return;
     }
-    await onSaved();
+    await onSaved({ passwordChanged: Boolean(newPassword) });
   };
 
   return (
     <Modal
       title="Редактирование пользователя"
-      subtitle={`Логин: ${user.login}. Здесь можно изменить ФИО, роль и аватар.`}
+      subtitle={`Логин: ${user.login}. Здесь можно изменить ФИО, роль, аватар и сбросить пароль.`}
       onClose={onClose}
     >
       <form className="entity-form" onSubmit={handleSubmit} noValidate>
@@ -115,6 +129,29 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
               </option>
             ))}
           </select>
+        </div>
+
+        <div className="form-field">
+          <label className="form-label" htmlFor="user-edit-password">
+            Сброс пароля <span className="form-optional">необязательно</span>
+          </label>
+          <input
+            id="user-edit-password"
+            name="user-edit-password"
+            type="password"
+            className={`form-input${formError && /парол/i.test(formError) ? ' is-invalid' : ''}`}
+            placeholder="Новый пароль, минимум 8 символов"
+            value={newPassword}
+            autoComplete="new-password"
+            onChange={(event) => {
+              setNewPassword(event.target.value);
+              if (formError) setFormError('');
+            }}
+          />
+          <p className="form-hint">
+            Оставьте поле пустым, чтобы не менять пароль. После сброса пользователь выйдет из всех
+            сессий и сможет войти с новым паролем.
+          </p>
         </div>
 
         {formError ? (

@@ -23,6 +23,7 @@ let bootstrapSession: Session | null = null;
 let bootstrapAccounts: AccountOption[] = [];
 let bootstrapProjects: ProjectRecord[] = [];
 let bootstrapDirections: DirectionRecord[] = [];
+let bootstrapDefaultAdminPassword = false;
 
 export function getBootstrapSession(): Session | null {
   return bootstrapSession;
@@ -38,6 +39,10 @@ export function getBootstrapProjects(): ProjectRecord[] {
 
 export function getBootstrapDirections(): DirectionRecord[] {
   return bootstrapDirections;
+}
+
+export function getBootstrapDefaultAdminPassword(): boolean {
+  return bootstrapDefaultAdminPassword;
 }
 
 function clearLegacyLocalData(): void {
@@ -67,6 +72,7 @@ export async function bootstrapApp(): Promise<void> {
   }
 
   bootstrapSession = auth.session;
+  bootstrapDefaultAdminPassword = auth.isDefaultAdminPassword;
   const accounts = await fetchAccounts();
   bootstrapAccounts = accounts.some((account) => account.id === auth.account.id)
     ? accounts

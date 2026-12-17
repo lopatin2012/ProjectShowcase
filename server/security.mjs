@@ -10,6 +10,7 @@ export const DEFAULT_ADMIN_LOGIN = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
 export const MAX_NAME_LENGTH = 60;
 export const MAX_AVATAR_DATA_LENGTH = 2_500_000;
+export const MIN_PASSWORD_LENGTH = 8;
 
 export const ASSIGNABLE_ROLES = ['developer', 'engineer', 'shift'];
 

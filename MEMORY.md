@@ -50,8 +50,23 @@
 - Профиль: кнопка `.app-header__user` открывает `ProfileModal` — `AvatarEditor` (`#profile-avatar`)
   + `PersonNameFields` + «Сохранить профиль» → `App.handleSaveProfile` (async) →
   `updateAccountProfile` (PATCH `/api/auth/profile`) → `refreshAccounts()`. Пользователь сам меняет
-  ФИО/аватар; роль/логин не меняются. Смена пароля администратора в админке — async
-  `changeAdminPassword` (POST `/api/auth/change-password`, завершает остальные сессии пользователя).
+  ФИО/аватар; роль/логин не меняются. Вторая форма `ProfileModal` — «Смена пароля»:
+  `#profile-current-password`, `#profile-new-password`, `#profile-confirm-password` → prop
+  `onChangePassword` → `App.handleChangePassword` → `changePassword()` (POST
+  `/api/auth/change-password`), минимум **8 символов**, завершает остальные сессии пользователя;
+  после смены пароля админом `App` снимает предупреждение о пароле по умолчанию.
+- **Пароли и восстановление доступа:** `MIN_PASSWORD_LENGTH = 8` в `server/security.mjs` для новых
+  паролей (смена, создание, сброс); старые короткие пароли продолжают работать на входе.
+  Админ сбрасывает пароль пользователю через `PATCH /api/users/:id` с необязательным полем
+  `password` (валидация ≥ 8, `updateUserPassword` + `deleteUserSessions`); UI —
+  `UserEditModal` поле `#user-edit-password` (пусто = не менять), после успеха сообщение «пароль
+  сброшен». Роль/ФИО/аватар сохраняются. `LoginCard` экран «Забыли пароль?» направляет к
+  администратору (сброс пароля в «Админке» → «Пользователи» → «Изменить пользователя»).
+  `/api/auth/login` и `/api/auth/me` возвращают `isDefaultAdminPassword`; `App` держит
+  `adminDefaultPassword` и показывает `.db-banner.db-banner--warning` на рабочем пространстве,
+  пока у админа пароль `admin`; `AdminPanel` также показывает предупреждение в карточке
+  «Учётная запись» (`AdminPanel` prop `onAdminPasswordChanged` снимает флаг). Смена пароля админа
+  в админке использует `changePassword()` (бывш. `changeAdminPassword`).
 - Аватары: `src/lib/avatar.ts` `fileToAvatarDataUrl(file)` — PNG/JPG/WebP/GIF до 8 МБ, квадратный
   центр-кроп 256×256 на canvas (фон `#12265f`), экспорт WebP q0.86 (fallback JPEG). `AvatarEditor`:
   скрытый `input[type=file]`, превью `UserAvatar size="lg"`, кнопки «Загрузить/Изменить фото»,
@@ -282,6 +297,15 @@
   автозадача переноса, `/api/users` без паролей, 403 обычному пользователю, персист после
   перезапуска) + `scripts/migration-test.mjs` (старая SQLite с plaintext credentials/users и JSON
   projects/directions → scrypt-хеши + нормализованные таблицы, `app_state` пуст, rate limit 429).
+- `password-backup-test.mjs` (temp visual-check, актуальный): предупреждение о пароле `admin`,
+  смена пароля админа через `ProfileModal` (валидация ≥8, снятие предупреждения), создание
+  пользователя, сброс пароля админом через `UserEditModal` (старый пароль не работает), вход с
+  новым паролем, смена пароля пользователем в профиле, скачивание `.sqlite`-бэкапа (проверка
+  заголовка SQLite), восстановление после изменения данных (лишний проект исчезает, данные
+  возвращаются), ошибка на некорректный файл.
+- `smoke-test.mjs` также проверяет min 8 символов, сброс пароля админом + инвалидацию сессий,
+  смену своего пароля, `/api/admin/backup` (403 для пользователя, заголовок SQLite), restore
+  (удаление проекта после бэкапа, сохранение сессии админа, 400 на мусорный файл).
 - `sync-conflict-test.mjs` (temp visual-check, актуальный): два браузера admin; A создаёт
   проект/меняет/добавляет задачу — B видит изменения по focus-синку и 7-секундному polling без
   перезагрузки; устаревшее сохранение B получает 409, показывает уведомление и обновлённые данные,
@@ -384,7 +408,18 @@
   `/api/projects` GET/POST, `/api/projects/:id` PATCH/DELETE, `/api/projects/:id/complete|reopen`,
   `/api/projects/:id/tasks` POST, `/api/projects/:id/tasks/:taskId` PATCH/DELETE,
   `/api/directions` GET/POST, `/api/directions/:id` PATCH/DELETE, `/api/revision` GET (лёгкий
-  polling). Старых `/api/state` и `/api/storage/:key` больше нет.
+  polling), `/api/admin/backup` GET и `/api/admin/restore` POST (только админ). Старых `/api/state`
+  и `/api/storage/:key` больше нет.
+- **Бэкап/восстановление:** backup делает `VACUUM INTO` во временный файл и стримит `.sqlite`
+  (`Content-Disposition: project-showcase-backup-YYYY-MM-DD.sqlite`); restore принимает сырое тело
+  (`application/octet-stream`, лимит 128 МБ), проверяет `PRAGMA integrity_check = ok`, колонки
+  таблиц `users/projects/project_members/tasks/task_assignees/directions/app_meta` и наличие
+  `users.id='admin'`, затем `ATTACH DATABASE` и в транзакции (`PRAGMA defer_foreign_keys=ON`)
+  заменяет данные, удаляет сессии кроме текущего `auth.tokenHash`, поднимает обе ревизии;
+  невалидный файл → 400 без изменения базы. UI в `AdminPanel` («Данные и резервные копии»):
+  `downloadDatabaseBackup()`/`restoreDatabaseBackup(file)` из `dataApi`, кнопка «Скачать резервную
+  копию базы», `#admin-restore-file` + «Восстановить из копии» + ConfirmDialog; `App.handleRestoreBackup`
+  заново грузит bootstrap/accounts/auth-me. JSON-экспорт проектов сохранён отдельной кнопкой.
 - Оптимистичная блокировка: у проекта/направления есть `version`; все PATCH/POST/DELETE задач и
   проектов требуют `expectedVersion`, при несовпадении — `409` с `code: 'VERSION_CONFLICT'` и
   `currentProject`/`currentDirection`. Любая мутация проекта/задачи увеличивает версию проекта и
