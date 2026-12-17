@@ -40,6 +40,9 @@ jobs:
       - name: Smoke test API and SQLite persistence
         run: npm test
 
+      - name: E2E UI tests (Chromium)
+        run: npm run test:e2e
+
   docker:
     name: Build and publish Docker image
     needs: build-test

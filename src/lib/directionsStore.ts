@@ -1,5 +1,4 @@
 import type { Category, TileInk } from '../data/projects';
-import { createId, type ProjectRecord } from './projectsStore';
 
 export interface DirectionColor {
   id: string;
@@ -36,18 +35,6 @@ export interface DirectionRecord {
   createdAt: string;
   version: number;
 }
-
-const DIRECTIONS_KEY = 'project-showcase:directions:v1';
-
-/** Названия и цвета направлений из прежней версии — только для миграции старых проектов. */
-const LEGACY_DIRECTIONS: Record<string, { name: string; colorId: string }> = {
-  digital: { name: 'Цифровизация', colorId: 'blue' },
-  people: { name: 'Команда', colorId: 'lime' },
-  innovation: { name: 'Инновации', colorId: 'orange' },
-  efficiency: { name: 'Эффективность', colorId: 'olive' },
-  clients: { name: 'Клиенты', colorId: 'sky' },
-  infrastructure: { name: 'Инфраструктура', colorId: 'navy' },
-};
 
 export function getDirectionColor(colorId: string): DirectionColor {
   return DIRECTION_COLORS.find((color) => color.id === colorId) ?? DIRECTION_COLORS[0];
@@ -114,100 +101,4 @@ export function pickNextDirectionColorId(directions: readonly DirectionRecord[])
     }
   }
   return best;
-}
-
-function sanitizeDirection(raw: unknown): DirectionRecord | null {
-  if (!raw || typeof raw !== 'object') return null;
-
-  const candidate = raw as Partial<DirectionRecord>;
-  const name = normalizeDirectionName(typeof candidate.name === 'string' ? candidate.name : '');
-  if (!name) return null;
-
-  return {
-    id:
-      typeof candidate.id === 'string' && candidate.id.length > 0
-        ? candidate.id
-        : createId('direction'),
-    name,
-    colorId:
-      typeof candidate.colorId === 'string' && isValidDirectionColorId(candidate.colorId)
-        ? candidate.colorId
-        : DEFAULT_DIRECTION_COLOR_ID,
-    createdAt:
-      typeof candidate.createdAt === 'string' ? candidate.createdAt : new Date().toISOString(),
-    version:
-      typeof candidate.version === 'number' && Number.isFinite(candidate.version)
-        ? Math.max(1, Math.round(candidate.version))
-        : 1,
-  };
-}
-
-export function loadDirections(): DirectionRecord[] {
-  try {
-    const raw = window.localStorage.getItem(DIRECTIONS_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-
-    const directions: DirectionRecord[] = [];
-    const seenIds = new Set<string>();
-    for (const item of parsed) {
-      const sanitized = sanitizeDirection(item);
-      if (sanitized && !seenIds.has(sanitized.id)) {
-        seenIds.add(sanitized.id);
-        directions.push(sanitized);
-      }
-    }
-    return directions;
-  } catch {
-    return [];
-  }
-}
-
-export function saveDirections(directions: readonly DirectionRecord[]): void {
-  try {
-    window.localStorage.setItem(DIRECTIONS_KEY, JSON.stringify(directions));
-  } catch {
-    // Storage may be unavailable; the current session keeps working in memory.
-  }
-}
-
-/**
- * Гарантирует, что у каждого проекта есть направление в списке.
- * Нужно при первом запуске новой версии: старые проекты ссылались на
- * предустановленные направления, и мы переносим только реально используемые из них.
- */
-export function reconcileDirections(
-  directions: readonly DirectionRecord[],
-  projects: readonly ProjectRecord[],
-): { directions: DirectionRecord[]; changed: boolean } {
-  const knownIds = new Set(directions.map((direction) => direction.id));
-  const next = [...directions];
-  const usedNames = new Set(next.map((direction) => direction.name.toLocaleLowerCase('ru-RU')));
-
-  for (const project of projects) {
-    const categoryId = project.categoryId;
-    if (!categoryId || knownIds.has(categoryId)) continue;
-
-    knownIds.add(categoryId);
-    const legacy = LEGACY_DIRECTIONS[categoryId];
-
-    let name = legacy?.name ?? 'Направление';
-    if (!legacy && usedNames.has(name.toLocaleLowerCase('ru-RU'))) {
-      let suffix = 2;
-      while (usedNames.has(`Направление ${suffix}`.toLocaleLowerCase('ru-RU'))) suffix += 1;
-      name = `Направление ${suffix}`;
-    }
-    usedNames.add(name.toLocaleLowerCase('ru-RU'));
-
-    next.push({
-      id: categoryId,
-      name,
-      colorId: legacy?.colorId ?? pickNextDirectionColorId(next),
-      createdAt: project.createdAt,
-      version: 1,
-    });
-  }
-
-  return { directions: next, changed: next.length !== directions.length };
 }

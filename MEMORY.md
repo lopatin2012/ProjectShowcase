@@ -115,16 +115,17 @@
   используемых проектами (старые id `digital/people/innovation/efficiency/clients/infrastructure`
   получают прежние названия и ближайший цвет палитры). Проект без направления попадает в блок
   «Без направления» (fallback в `ProjectShowcase.tsx`). `sanitizeProject` не подставляет направление.
-- `src/data/projects.ts` — демо-данные (легаси-`CATEGORIES`/`PROJECTS` с reward для старого
-  `ProjectMosaic`) + helpers длительности/форматирования. На странице входа демо-данные больше не
-  используются. Реальные проекты/задачи/суммы — в `src/lib/projectsStore.ts`.
+- `src/data/projects.ts` — только чистые helpers форматирования дат/длительности/периодов и типы
+  `Category`/`TileInk`; легаси-демо-данные (`CATEGORIES`/`PROJECTS`), `ProjectMosaic`,
+  `mosaicLayout`, `geometry` и `mosaic.css` удалены. Реальные проекты/задачи/суммы — в
+  `src/lib/projectsStore.ts`.
 
 ## Формулы
 - Дни: завершённые — end−start; идущие — сегодня−start.
 - `база задач = Σ baseCost всех задач и подзадач`.
 - `расчётная сумма проекта = importance × дни × база задач` (0, если задач нет).
 - `вес плитки витрины = importance` (только коэффициент важности; сумма/длительность/задачи не влияют).
-- Формула демо-данных с reward осталась только в легаси-файлах (`ProjectMosaic` не подключён к входу).
+- Легаси-формулы с reward и демо-данные удалены вместе с `ProjectMosaic`.
 
 ## Свои направления и форма проекта
 - В форме проекта (создание/редактирование) вместо 6 предустановленных чипов — чипы только из
@@ -362,9 +363,9 @@
   (позиции/поворот/задержки в CSS-переменных), CSS-анимации только `transform`/`opacity`
   (`ambientOrbBlue` 14s, `ambientOrbLime` 18s, `ambientOrbOrange` 15s; плитки 8.5–11s, подъём на 52px,
   поворот +13°, opacity 0.45→0.68 — движение реально заметно: за 1.5 c сдвиг > 8 px).
-  `ProjectMosaic.tsx`, `mosaicLayout.ts`, `mosaic.css`, `geometry.ts`, демо-данные в
-  `data/projects.ts` остались в репозитории как легаси и не импортируются (в сборку не попадают).
-  В `App.tsx` больше нет импортов `ProjectMosaic`, `CATEGORIES`, `PROJECTS` и демо-расчётов.
+  `ProjectMosaic.tsx`, `mosaicLayout.ts`, `mosaic.css`, `geometry.ts` и демо-данные из
+  `data/projects.ts` удалены из репозитория; `main.tsx` больше не импортирует `mosaic.css`.
+  В `App.tsx` нет импортов `ProjectMosaic`, `CATEGORIES`, `PROJECTS` и демо-расчётов.
 - Для коллег по LAN использовать `npm run lan` (build + `node server/index.mjs` на `0.0.0.0:4173`),
   не dev-сервер 5173: dev отдаёт много модулей и HMR, по сети тормозит. Адрес `http://<IP>:4173/`.
   Node-сервер раздаёт `dist/` и API с общей SQLite-базой.
@@ -446,10 +447,36 @@
   `error.currentProject`, закрывает модалку и показывает уведомление; при успехе заменяет проект в
   state. `AdminPanel`/`ProjectFormModal` работают с async-направлениями; `ProjectRecord` и
   `DirectionRecord` содержат `version` (sanitize fallback 1).
-- Актуальные проверки: `npm test` (`smoke-test.mjs`: auth, RBAC, granular API, 409 conflict,
-  автозадача, персист после рестарта; `migration-test.mjs`: миграция auth и JSON → нормализованные
-  таблицы, rate limit), UI-сценарии `auth-security-test.mjs`, `sync-conflict-test.mjs` (фокус-синк,
-  409-конфликт с обновлением и повтором, polling задачи), `quick-status-auth.mjs`.
+- **Тесты в репозитории (этап «Тесты»):**
+  - `tests/helpers/api-server.mjs` — поднимает `createApiMiddleware` на ephemeral-порту с временной
+    SQLite-БД, helpers `request/login/createUser/createDirection`, даты.
+  - `tests/server/auth.test.mjs` — вход/default-password flag, смена своего пароля (min 8),
+    создание пользователя, сброс пароля админом + инвалидация сессий, rate limit 429.
+  - `tests/server/projects.test.mjs` — права (владелец/админ/участник), `409 VERSION_CONFLICT`
+    с `currentProject`, задачи и каскадное удаление, автозадачи переноса срока, complete/reopen,
+    очистка при удалении пользователя.
+  - `tests/server/backup.test.mjs` — admin-only backup, SQLite-заголовок, restore, инвалидация
+    чужих сессий, сохранение сессии админа, 400 на мусорный файл.
+  - `tests/e2e/helpers.mjs` + `tests/e2e/app.test.mjs` — Playwright-core на системном
+    Chrome/Chromium (`CHROME_PATH` переопределяет путь; на Linux `--no-sandbox`), сами поднимают
+    `server/index.mjs` на временной БД и свободном порту: сценарий 1 — вход, предупреждение о
+    пароле `admin`, создание пользователя/проекта/задачи, завершение/возврат проекта, смена своего
+    пароля; сценарий 2 — focus-синхронизация, 409-конфликт с баннером, скачивание/восстановление
+    `.sqlite`-бэкапа через UI.
+  - `package.json`: `test` = `node --test "tests/server/*.test.mjs"` + smoke + migration;
+    `test:server`, `test:e2e`; devDependency `playwright-core`. CI workflow добавлен шаг
+    `npm run test:e2e` после `npm test` (нужен собранный `dist/`).
+  - CSP в `server/index.mjs` исправлен: `font-src 'self' data:` (Vite инлайнит часть шрифтов
+    в data: URL; иначе E2E ловит CSP-ошибки в консоли).
+- **Чистка легаси:** удалены `ProjectMosaic.tsx`, `mosaicLayout.ts`, `geometry.ts`, `mosaic.css`
+  (и импорт в `main.tsx`), демо-данные и старые формулы из `data/projects.ts`; из клиентских
+  `projectsStore.ts`/`directionsStore.ts` удалены неиспользуемые localStorage load/save,
+  sanitize/migrate/reconcile и tree-mutation helpers; из `server/api.mjs` удалены мёртвые
+  `authorizeProjectsChange`/`authorizeDirectionsChange`/`flattenTasks`/`projectMetadataSignature`;
+  из `auth.ts` удалена неиспользуемая `DEFAULT_ADMIN_PASSWORD`.
+- Внешние тестовые сценарии в temp `visual-check` (`auth-security-test.mjs`,
+  `sync-conflict-test.mjs`, `password-backup-test.mjs`, `quick-status-auth.mjs`) остаются как
+  ручные проверки, но основные сценарии теперь дублируются в `tests/`.
 - Старые внешние Playwright-сценарии с сидом localStorage и старым `/api/state` неактуальны.
 
 ## Грабли

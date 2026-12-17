@@ -15,7 +15,9 @@
     "start": "node server/index.mjs",
     "serve": "node server/index.mjs",
     "lan": "npm run build && node server/index.mjs",
-    "test": "node scripts/smoke-test.mjs && node scripts/migration-test.mjs",
+    "test": "node --test \"tests/server/*.test.mjs\" && node scripts/smoke-test.mjs && node scripts/migration-test.mjs",
+    "test:server": "node --test \"tests/server/*.test.mjs\"",
+    "test:e2e": "node --test \"tests/e2e/*.test.mjs\"",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
@@ -28,6 +30,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
+    "playwright-core": "^1.66.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.4"
   }

@@ -76,9 +76,10 @@
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.
-- `src/lib/directionsStore.ts` — свои направления; предустановленных нет. Старые проекты с id
-  `digital/people/innovation/efficiency/clients/infrastructure` мигрируют через
-  `reconcileDirections()` только для реально используемых направлений.
+- `src/lib/directionsStore.ts` — палитра и хелперы направлений (без localStorage load/save/reconcile;
+  миграция старых направлений выполняется на сервере). `src/data/projects.ts` — только helpers
+  форматирования и типы `Category`/`TileInk`; легаси-мозаика и демо-данные удалены.
+  `src/lib/projectsStore.ts` — типы, статусы, суммы, фильтр периода и `findTask`.
 - `src/lib/avatar.ts` — загрузка аватара: PNG/JPG/WebP/GIF ≤ 8 МБ → canvas 256×256 WebP/JPEG
   data URL. В `sanitizeAvatar` принимаются только `data:image/(png|jpeg|webp|gif);base64,` ≤ ~2.5 МБ.
 
@@ -144,7 +145,8 @@
   при каждой загрузке/обновлении страницы (модульный флаг `introShownOnPage`, НЕ `sessionStorage`),
   при `prefers-reduced-motion` — спокойный fade. Фон `.login-ambient` (3 orbs + 5 tiles) — чистый CSS,
   анимации `transform/opacity`; не отключать их в reduced-motion (пользователь просил движение).
-  `ProjectMosaic.tsx`, `mosaicLayout.ts`, `mosaic.css`, `geometry.ts` — легаси, не импортируются.
+  `ProjectMosaic.tsx`, `mosaicLayout.ts`, `mosaic.css`, `geometry.ts` и демо-данные удалены из
+  репозитория.
 - Производительность: `backdrop-filter` нигде не используется (после жалоб на тормоза по сети);
   анимации только `transform/opacity`, без `filter` и `will-change` на десятках элементов. Если
   добавлять `backdrop-filter` — сначала `-webkit-backdrop-filter`, потом `backdrop-filter` (Vite 8
@@ -156,12 +158,16 @@
 
 ## Тестирование
 
-- В репозитории нет unit/e2e-раннера: `npm run build`/`typecheck` — обязательная проверка,
-  `npm test` — `scripts/smoke-test.mjs` (auth, RBAC, granular API, 409 conflict, автозадача,
-  пароли min 8/сброс/смена, backup/restore, security-заголовки, персист после рестарта) и
-  `scripts/migration-test.mjs` (plaintext-пароли + JSON из app_state → scrypt + нормализованные
-  таблицы, app_state пуст, rate limit 429). В temp `visual-check`: `auth-security-test.mjs`,
+- Тесты в репозитории: `tests/server/*.test.mjs` (node:test, HTTP через `createApiMiddleware` на
+  временной БД; helper `tests/helpers/api-server.mjs`), `tests/e2e/*.test.mjs` (playwright-core +
+  системный Chrome/Chromium, `CHROME_PATH`; сами поднимают `server/index.mjs` на временной БД и
+  требуют собранный `dist/`). Скрипты: `npm run test:server`, `npm run test:e2e`,
+  `npm test` = server-тесты + `scripts/smoke-test.mjs` + `scripts/migration-test.mjs`
+  (`npm run build` обязателен перед smoke/e2e). CI workflow запускает `build`, `npm test`,
+  `npm run test:e2e`. В temp `visual-check` остаются ручные сценарии `auth-security-test.mjs`,
   `sync-conflict-test.mjs`, `password-backup-test.mjs`. `dist/` — артефакт сборки.
+- CSP standalone-сервера: `font-src 'self' data:` — Vite инлайнит часть шрифтов как `data:`; не
+  сужать обратно до `'self'` (иначе консоль/E2E ловят CSP-ошибки).
 - CI/CD — `.github/workflows/ci-cd.yml`: `build-test` (npm ci → build → test), `docker` (публикация
   `ghcr.io/<owner>/projectshowcase` на push main/тегах, не на PR), `deploy` (SSH + `docker compose`
   только при variable `DEPLOY_ENABLED=true` и секретах `DEPLOY_*`). `Dockerfile` multi-stage,

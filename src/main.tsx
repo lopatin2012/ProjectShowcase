@@ -4,7 +4,6 @@ import '@fontsource-variable/golos-text';
 import '@fontsource-variable/manrope';
 import './styles/base.css';
 import './styles/login-page.css';
-import './styles/mosaic.css';
 import './styles/login-card.css';
 import './styles/workspace.css';
 import App from './App';

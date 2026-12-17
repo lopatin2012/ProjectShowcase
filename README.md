@@ -127,7 +127,9 @@ npm run lan
 | `npm run preview` | Просмотр production-сборки с API и SQLite на порту 4173 |
 | `npm run start` / `npm run serve` | Node-сервер `server/index.mjs`: раздача `dist/` + API/SQLite (порт 4173) |
 | `npm run lan` | Сборка и запуск Node-сервера на `0.0.0.0:4173` для коллег |
-| `npm test` | Smoke-тесты: авторизация/RBAC, пароли и сброс, backup/restore SQLite, конфликты версий, миграция старых данных и rate limit |
+| `npm test` | Серверные тесты (`node --test`) + smoke и migration-скрипты: права, версии, автозадачи, пароли, backup/restore, миграция |
+| `npm run test:server` | Только серверные unit/integration-тесты (`tests/server`) |
+| `npm run test:e2e` | E2E-тесты Playwright (`tests/e2e`, нужен собранный `dist/` и Chrome/Chromium) |
 | `npm run typecheck` | Только проверка типов TypeScript |
 
 ## База данных и API
@@ -193,12 +195,16 @@ npm run lan
 │  ├─ components/             интерфейс: витрина, проект, задачи, модалки, админка, аватары
 │  ├─ lib/                    модели, авторизация, dataApi (REST), sync (уведомления), аватары
 │  ├─ styles/                 CSS: вход, рабочее пространство, модалки
-│  └─ data/projects.ts        форматирование дат/длительности и легаси-данные
+│  └─ data/projects.ts        форматирование дат, длительности и периодов
 ├─ server/
 │  ├─ api.mjs                 нормализованный SQLite-репозиторий, REST API, версии и права
 │  ├─ security.mjs            scrypt-хеши паролей, сессии, cookie, валидация профилей
 │  ├─ index.mjs               production-сервер: dist/ + API + security-заголовки (npm run start/lan)
 │  └─ api.d.mts               типы middleware для Vite
+├─ tests/
+│  ├─ server/                 unit/integration-тесты API (node --test)
+│  ├─ e2e/                    Playwright E2E-сценарии (Chrome/Chromium)
+│  └─ helpers/                запуск тестового API-сервера на временной БД
 ├─ scripts/smoke-test.mjs     smoke-тест авторизации, RBAC, REST, конфликтов версий и SQLite
 ├─ scripts/migration-test.mjs тест миграции старых паролей/JSON в нормализованные таблицы и rate limit
 ├─ public/                    favicon и статические файлы
@@ -256,9 +262,9 @@ npm run lan
 
 В репозитории настроен GitHub Actions workflow [`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml):
 
-1. **Build and smoke test** — на каждый push и pull request: `npm ci`, `npm run build` и `npm test`.
-   Smoke-тест поднимает production-сервер на временной базе, проверяет раздачу `dist/`, API и
-   сохранение данных в SQLite после перезапуска процесса.
+1. **Build and test** — на каждый push и pull request: `npm ci`, `npm run build`, `npm test`
+   (серверные тесты, smoke и migration-скрипты) и `npm run test:e2e` (критические UI-сценарии
+   Playwright на Chromium). Тесты поднимают production-сервер на временных базах SQLite.
 2. **Docker image** — на push в `main`, теги `v*` и ручной запуск (`workflow_dispatch`): образ
    собирается из `Dockerfile` и публикуется в GitHub Container Registry как
    `ghcr.io/<владелец>/projectshowcase` с тегами `latest` (для основной ветки), `sha-<коммит>` и
@@ -301,9 +307,12 @@ volume `showcase-data` (внутри контейнера — `/data/showcase.sq
 Образ также можно использовать на любых платформах, поддерживающих Docker (Render, Railway,
 Fly.io и др.) — главное, подключить постоянный volume к каталогу `/data`.
 
-## Разработка
+## Разработка и тестирование
 
-- Перед коммитом достаточно `npm run build && npm test`.
+- Перед коммитом: `npm run build && npm test && npm run test:e2e`.
+- Серверные тесты (`tests/server/*.test.mjs`) используют встроенный `node --test` и не требуют
+  браузера; E2E (`tests/e2e/*.test.mjs`) используют `playwright-core` и системный Chrome/Chromium
+  (путь можно задать переменной `CHROME_PATH`).
 - Технические заметки для разработчиков и AI-агентов — в [`AGENTS.md`](./AGENTS.md) и
   [`MEMORY.md`](./MEMORY.md).
 

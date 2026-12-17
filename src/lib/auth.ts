@@ -1,5 +1,4 @@
 export const ADMIN_LOGIN = 'admin';
-export const DEFAULT_ADMIN_PASSWORD = 'admin';
 export const ADMIN_ACCOUNT_ID = 'admin';
 
 const REMEMBERED_LOGIN_KEY = 'project-showcase:remembered-login';
