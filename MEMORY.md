@@ -320,8 +320,9 @@
   референс мозаики перенесён в `docs/design-reference.jpeg`.
 - Добавлены `.nvmrc` (24), `engines.node >= 24` и скрипт `start` в `package.json`,
   `.github/workflows/ci.yml` (`npm ci` + `npm run build` на Node 24).
-- `.gitignore` расширен: `data/`, `*.sqlite*`, `dist/`, `node_modules/`, `.env*`, логи, IDE/OS-файлы.
-  Рабочую БД `data/showcase.sqlite` не коммитить; локальные `.env` не нужны (только `SHOWCASE_DB_PATH`).
+- `.gitignore` расширен: `/data/` (**только корневая** — `src/data/projects.ts` должен быть в git!),
+  `*.sqlite*`, `dist/`, `node_modules/`, `.env*`, логи, IDE/OS-файлы. Рабочую БД
+  `data/showcase.sqlite` не коммитить; локальные `.env` не нужны (только `SHOWCASE_DB_PATH`).
 - Лицензия: MIT (`LICENSE`, поле `license` в `package.json`), раздел «Лицензия» в README.
 - CI/CD: `.github/workflows/ci-cd.yml` (вместо `ci.yml`): `build-test` (npm ci, build, smoke),
   `docker` (Dockerfile → GHCR `ghcr.io/<owner>/projectshowcase:latest/sha/tag` на push main/теги),

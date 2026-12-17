@@ -6,8 +6,8 @@ dist/
 dist-ssr/
 .vite/
 
-# Local database and backups
-data/
+# Local database and backups (only the root data directory; src/data is tracked)
+/data/
 *.sqlite
 *.sqlite-shm
 *.sqlite-wal
