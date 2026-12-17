@@ -107,8 +107,13 @@
 
 ## Тестирование
 
-- В репозитории нет unit/e2e-скриптов и зависимостей для тестов; `npm run build`/`typecheck` —
-  обязательная проверка. `dist/` — артефакт сборки.
+- В репозитории нет unit/e2e-раннера: `npm run build`/`typecheck` — обязательная проверка,
+  `npm test` — `scripts/smoke-test.mjs` (поднимает `server/index.mjs` на временной БД и порту 4193,
+  проверяет `dist/`, API и переживание перезапуска). `dist/` — артефакт сборки.
+- CI/CD — `.github/workflows/ci-cd.yml`: `build-test` (npm ci → build → test), `docker` (публикация
+  `ghcr.io/<owner>/projectshowcase` на push main/тегах, не на PR), `deploy` (SSH + `docker compose`
+  только при variable `DEPLOY_ENABLED=true` и секретах `DEPLOY_*`). `Dockerfile` multi-stage,
+  runtime без `node_modules`; БД в volume `/data` (`SHOWCASE_DB_PATH=/data/showcase.sqlite`).
 - Внешние Playwright-сценарии (папка `visual-check` вне репозитория, `playwright-core` + локальный
   Chrome): `profiles-test`, `assignments-test`, `creator-link-test`, `board-filter-size-test`,
   `tasks-users-test`, `directions-test`, `layout-fix-test`, `perf-test`, `people-db-test`. Они не

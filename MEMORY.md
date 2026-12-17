@@ -323,6 +323,12 @@
 - `.gitignore` расширен: `data/`, `*.sqlite*`, `dist/`, `node_modules/`, `.env*`, логи, IDE/OS-файлы.
   Рабочую БД `data/showcase.sqlite` не коммитить; локальные `.env` не нужны (только `SHOWCASE_DB_PATH`).
 - Лицензия: MIT (`LICENSE`, поле `license` в `package.json`), раздел «Лицензия» в README.
+- CI/CD: `.github/workflows/ci-cd.yml` (вместо `ci.yml`): `build-test` (npm ci, build, smoke),
+  `docker` (Dockerfile → GHCR `ghcr.io/<owner>/projectshowcase:latest/sha/tag` на push main/теги),
+  `deploy` (SSH, `docker compose pull/up`, включается variable `DEPLOY_ENABLED=true`, секреты
+  `DEPLOY_HOST/USER/SSH_KEY`, опц. `DEPLOY_PORT/PATH`). `scripts/smoke-test.mjs` (`npm test`) —
+  проверка статики/API/SQLite без Playwright; `Dockerfile`, `.dockerignore`, `docker-compose.yml`
+  (volume `showcase-data` → `/data`).
 
 ## Дальше
 1. Серверная авторизация: хеширование паролей, серверная проверка ролей на API (сейчас ограничение

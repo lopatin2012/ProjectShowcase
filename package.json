@@ -15,6 +15,7 @@
     "start": "node server/index.mjs",
     "serve": "node server/index.mjs",
     "lan": "npm run build && node server/index.mjs",
+    "test": "node scripts/smoke-test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

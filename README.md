@@ -90,6 +90,7 @@ npm run lan
 | `npm run preview` | Просмотр production-сборки с API и SQLite на порту 4173 |
 | `npm run start` / `npm run serve` | Node-сервер `server/index.mjs`: раздача `dist/` + API/SQLite (порт 4173) |
 | `npm run lan` | Сборка и запуск Node-сервера на `0.0.0.0:4173` для коллег |
+| `npm test` | Smoke-тест: запуск сервера на временной БД, проверка статики, API и сохранения после перезапуска |
 | `npm run typecheck` | Только проверка типов TypeScript |
 
 ## База данных и API
@@ -133,8 +134,12 @@ npm run lan
 │  ├─ api.mjs                 SQLite-хранилище и HTTP API
 │  ├─ index.mjs               production-сервер: dist/ + API (npm run start/lan)
 │  └─ api.d.mts               типы middleware для Vite
+├─ scripts/smoke-test.mjs     smoke-тест API и SQLite для CI
 ├─ public/                    favicon и статические файлы
 ├─ docs/                      скриншоты для README и референсы
+├─ Dockerfile                 multi-stage сборка production-образа
+├─ docker-compose.yml         запуск контейнера с volume для SQLite
+├─ .github/workflows/ci-cd.yml  CI (сборка + smoke-тест) и CD (GHCR + опциональный SSH-деплой)
 ├─ vite.config.ts             Vite + встроенное API для dev/preview
 └─ package.json
 ```
@@ -166,11 +171,58 @@ npm run lan
 - для публичного использования потребуется серверная авторизация, хеширование паролей и проверка
   прав на API.
 
+## CI/CD, Docker и деплой
+
+В репозитории настроен GitHub Actions workflow [`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml):
+
+1. **Build and smoke test** — на каждый push и pull request: `npm ci`, `npm run build` и `npm test`.
+   Smoke-тест поднимает production-сервер на временной базе, проверяет раздачу `dist/`, API и
+   сохранение данных в SQLite после перезапуска процесса.
+2. **Docker image** — на push в `main`, теги `v*` и ручной запуск (`workflow_dispatch`): образ
+   собирается из `Dockerfile` и публикуется в GitHub Container Registry как
+   `ghcr.io/<владелец>/projectshowcase` с тегами `latest` (для основной ветки), `sha-<коммит>` и
+   тегом релиза.
+3. **Deploy to server over SSH** — опциональный шаг после публикации образа на push в `main`.
+
+> GitHub Pages для этого проекта не подойдёт: приложению нужен Node-сервер с общей базой SQLite.
+
+### Запуск через Docker локально или на сервере
+
+```bash
+docker compose up -d --build
+```
+
+Приложение будет доступно на `http://localhost:4173`, а база SQLite сохраняется в именованном
+volume `showcase-data` (внутри контейнера — `/data/showcase.sqlite`). Файл `docker-compose.yml`
+можно скопировать на сервер и запускать `docker compose pull && docker compose up -d` для
+обновлений из GHCR.
+
+### Автодеплой на VPS по SSH
+
+На сервере должны быть установлены Docker и `docker compose`, а в каталоге деплоя (по умолчанию
+`/opt/project-showcase`) лежать `docker-compose.yml` из репозитория.
+
+Добавьте в GitHub → **Settings → Secrets and variables → Actions**:
+
+| Тип | Имя | Назначение |
+| --- | --- | --- |
+| Secret | `DEPLOY_HOST` | IP или домен сервера |
+| Secret | `DEPLOY_USER` | SSH-пользователь с доступом к Docker |
+| Secret | `DEPLOY_SSH_KEY` | Приватный SSH-ключ для входа на сервер |
+| Secret | `DEPLOY_PORT` | SSH-порт (необязательно, по умолчанию `22`) |
+| Secret | `DEPLOY_PATH` | Каталог с `docker-compose.yml` (необязательно, по умолчанию `/opt/project-showcase`) |
+| Variable | `DEPLOY_ENABLED` | Значение `true`, чтобы включить шаг деплоя |
+
+После push в `main` workflow публикует новый образ, заходит на сервер по SSH, выполняет
+`docker login ghcr.io`, `docker compose pull` и `docker compose up -d --remove-orphans`.
+Если переменная `DEPLOY_ENABLED` не задана, деплой пропускается и публикуется только образ.
+
+Образ также можно использовать на любых платформах, поддерживающих Docker (Render, Railway,
+Fly.io и др.) — главное, подключить постоянный volume к каталогу `/data`.
+
 ## Разработка
 
-- Перед коммитом достаточно `npm run build` (включает `tsc --noEmit`).
-- В репозитории настроен GitHub Actions workflow `.github/workflows/ci.yml`: на push и pull request
-  он устанавливает зависимости и запускает сборку на Node.js 24.
+- Перед коммитом достаточно `npm run build && npm test`.
 - Технические заметки для разработчиков и AI-агентов — в [`AGENTS.md`](./AGENTS.md) и
   [`MEMORY.md`](./MEMORY.md).
 
