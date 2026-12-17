@@ -21,11 +21,13 @@ import {
   getBootstrapAccounts,
   getBootstrapDefaultAdminPassword,
   getBootstrapDirections,
+  getBootstrapNotifications,
   getBootstrapProjects,
   getBootstrapSession,
 } from './lib/bootstrap';
 import {
   ApiError,
+  type AppNotification,
   type BootstrapData,
   createDirection,
   deleteDirection,
@@ -33,6 +35,8 @@ import {
   fetchBootstrap,
   fetchRevision,
   getKnownRevision,
+  markAllNotificationsRead,
+  markNotificationRead,
   restoreDatabaseBackup,
   updateDirection,
 } from './lib/dataApi';
@@ -141,6 +145,10 @@ export default function App() {
   const [projects, setProjects] = useState<ProjectRecord[]>(() => getBootstrapProjects());
   const [directions, setDirections] = useState<DirectionRecord[]>(() => getBootstrapDirections());
   const [accounts, setAccounts] = useState<AccountOption[]>(() => getBootstrapAccounts());
+  const [notifications, setNotifications] = useState<AppNotification[]>(() =>
+    getBootstrapNotifications(),
+  );
+  const [focusProjectId, setFocusProjectId] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notice, setNotice] = useState<SyncNotice | null>(() => getSyncNotice());
   const [adminDefaultPassword, setAdminDefaultPassword] = useState(() =>
@@ -166,6 +174,8 @@ export default function App() {
     setAccounts([]);
     setProjects([]);
     setDirections([]);
+    setNotifications([]);
+    setFocusProjectId(null);
     setProfileOpen(false);
     setAdminDefaultPassword(false);
     setView('workspace');
@@ -178,11 +188,15 @@ export default function App() {
     try {
       const revision = await fetchRevision();
       const known = getKnownRevision();
-      if (revision.projects !== known.projects || revision.directions !== known.directions) {
+      const dataChanged =
+        revision.projects !== known.projects || revision.directions !== known.directions;
+      const notificationsChanged = revision.notifications !== known.notifications;
+      if (dataChanged || notificationsChanged) {
         const data = await fetchBootstrap();
         setProjects(data.projects);
         setDirections(data.directions);
-        if (announce) showSyncNotice('Данные обновлены с сервера.', 'info');
+        setNotifications(data.notifications ?? []);
+        if (announce && dataChanged) showSyncNotice('Данные обновлены с сервера.', 'info');
       } else if (getSyncNotice()?.kind === 'offline') {
         clearSyncNotice();
       }
@@ -311,6 +325,7 @@ export default function App() {
       const data = await fetchBootstrap();
       setProjects(data.projects);
       setDirections(data.directions);
+      setNotifications(data.notifications ?? []);
       await refreshAccounts();
       const current = await fetchCurrentAuth();
       if (current) {
@@ -348,6 +363,8 @@ export default function App() {
     }
     setProjects(data.projects);
     setDirections(data.directions);
+    setNotifications(data.notifications ?? []);
+    setFocusProjectId(null);
     const nextAccounts = await fetchAccounts();
     setAccounts(
       nextAccounts.some((account) => account.id === result.account.id)
@@ -368,9 +385,54 @@ export default function App() {
     setAccounts([]);
     setProjects([]);
     setDirections([]);
+    setNotifications([]);
+    setFocusProjectId(null);
     setProfileOpen(false);
     setAdminDefaultPassword(false);
     setView('workspace');
+  };
+
+  const handleMarkNotificationRead = async (notificationId: string): Promise<void> => {
+    try {
+      const result = await markNotificationRead(notificationId);
+      setNotifications((current) =>
+        current.map((item) => (item.id === notificationId ? result.notification : item)),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        expireSession();
+        return;
+      }
+      showSyncNotice(
+        error instanceof Error ? error.message : 'Не удалось отметить уведомление прочитанным',
+      );
+    }
+  };
+
+  const handleMarkAllNotificationsRead = async (): Promise<void> => {
+    try {
+      await markAllNotificationsRead();
+      const now = new Date().toISOString();
+      setNotifications((current) =>
+        current.map((item) => (item.readAt ? item : { ...item, readAt: now })),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        expireSession();
+        return;
+      }
+      showSyncNotice(
+        error instanceof Error ? error.message : 'Не удалось отметить уведомления прочитанными',
+      );
+    }
+  };
+
+  const handleOpenNotification = async (notification: AppNotification): Promise<void> => {
+    if (!notification.readAt) await handleMarkNotificationRead(notification.id);
+    if (notification.projectId) {
+      setView('workspace');
+      setFocusProjectId(notification.projectId);
+    }
   };
 
   const dbBanner = notice ? (
@@ -401,6 +463,7 @@ export default function App() {
     lastName: '',
     firstName: '',
     middleName: '',
+    email: '',
     avatar: null,
   };
 
@@ -421,6 +484,10 @@ export default function App() {
         onClearProjects={handleClearProjects}
         onAdminPasswordChanged={() => setAdminDefaultPassword(false)}
         onRestoreBackup={handleRestoreBackup}
+        notifications={notifications}
+        onMarkNotificationRead={handleMarkNotificationRead}
+        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+        onOpenNotification={handleOpenNotification}
       />
     ) : (
       <Workspace
@@ -436,6 +503,12 @@ export default function App() {
           if (session.role === 'admin') setView('admin');
         }}
         onLogout={handleLogout}
+        notifications={notifications}
+        onMarkNotificationRead={handleMarkNotificationRead}
+        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+        onOpenNotification={handleOpenNotification}
+        focusProjectId={focusProjectId}
+        onFocusProjectConsumed={() => setFocusProjectId(null)}
       />
     );
 

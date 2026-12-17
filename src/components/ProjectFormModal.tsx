@@ -32,6 +32,7 @@ interface ProjectFormModalProps {
   currentAccountId: string;
   /** Only administrator can assign another owner. */
   viewerIsAdmin: boolean;
+  canCreateDirection: boolean;
   onCreateDirection: (name: string, colorId: string) => Promise<DirectionRecord>;
   onSave: (data: ProjectInput) => void | Promise<void>;
   onClose: () => void;
@@ -56,6 +57,7 @@ export function ProjectFormModal({
   accounts,
   currentAccountId,
   viewerIsAdmin,
+  canCreateDirection,
   onCreateDirection,
   onSave,
   onClose,
@@ -108,7 +110,9 @@ export function ProjectFormModal({
     setMemberIds((current) => (current.includes(accountId) ? current : [...current, accountId]));
   };
 
-  const [addingDirection, setAddingDirection] = useState(directions.length === 0);
+  const [addingDirection, setAddingDirection] = useState(
+    directions.length === 0 && canCreateDirection,
+  );
   const [addingDirectionBusy, setAddingDirectionBusy] = useState(false);
   const [newDirectionName, setNewDirectionName] = useState('');
   const [newDirectionColorId, setNewDirectionColorId] = useState(() =>
@@ -134,6 +138,7 @@ export function ProjectFormModal({
   }, [startDate, endDate]);
 
   const openDirectionCreator = () => {
+    if (!canCreateDirection) return;
     setNewDirectionName('');
     setNewDirectionError('');
     setNewDirectionColorId(pickNextDirectionColorId(directions));
@@ -362,7 +367,7 @@ export function ProjectFormModal({
                 );
               })}
 
-              {!addingDirection ? (
+              {!addingDirection && canCreateDirection ? (
                 <button
                   type="button"
                   className="category-chip category-chip--add"
@@ -373,7 +378,7 @@ export function ProjectFormModal({
                 </button>
               ) : null}
             </div>
-          ) : !addingDirection ? (
+          ) : !addingDirection && canCreateDirection ? (
             <div className="category-empty">
               <span>Направлений пока нет — добавьте первое.</span>
               <button
@@ -385,9 +390,16 @@ export function ProjectFormModal({
                 <span>Добавить направление</span>
               </button>
             </div>
+          ) : !addingDirection ? (
+            <div className="category-empty">
+              <span>
+                Направлений пока нет — попросите администратора или разработчика создать
+                направление.
+              </span>
+            </div>
           ) : null}
 
-          {addingDirection ? (
+          {addingDirection && canCreateDirection ? (
             <div className="direction-creator" role="group" aria-label="Новое направление">
               {directions.length === 0 ? (
                 <p className="direction-creator__hint">

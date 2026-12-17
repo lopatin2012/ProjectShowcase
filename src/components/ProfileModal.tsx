@@ -1,9 +1,11 @@
 import { type FormEvent, useState } from 'react';
 import {
   type AccountOption,
+  normalizeEmail,
   normalizePersonName,
   type ProfileInput,
   ROLE_LABELS,
+  validateEmail,
 } from '../lib/auth';
 import { AvatarEditor } from './AvatarEditor';
 import { AlertIcon } from './icons';
@@ -24,6 +26,7 @@ export function ProfileModal({ account, onSave, onChangePassword, onClose }: Pro
     firstName: account.firstName,
     middleName: account.middleName,
   });
+  const [email, setEmail] = useState(account.email ?? '');
   const [errors, setErrors] = useState<PersonNameErrors>({});
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -47,6 +50,7 @@ export function ProfileModal({ account, onSave, onChangePassword, onClose }: Pro
     const lastName = normalizePersonName(names.lastName);
     const firstName = normalizePersonName(names.firstName);
     const middleName = normalizePersonName(names.middleName);
+    const normalizedEmail = normalizeEmail(email);
 
     const nextErrors: PersonNameErrors = {};
     if (!lastName) nextErrors.lastName = 'Введите фамилию';
@@ -61,9 +65,21 @@ export function ProfileModal({ account, onSave, onChangePassword, onClose }: Pro
       document.getElementById('profile-first-name')?.focus();
       return;
     }
+    const emailError = validateEmail(normalizedEmail);
+    if (emailError) {
+      setFormError(emailError);
+      document.getElementById('profile-email')?.focus();
+      return;
+    }
 
     setSaving(true);
-    const error = await onSave({ lastName, firstName, middleName, avatar });
+    const error = await onSave({
+      lastName,
+      firstName,
+      middleName,
+      email: normalizedEmail,
+      avatar,
+    });
     setSaving(false);
     if (error) setFormError(error);
   };
@@ -134,6 +150,26 @@ export function ProfileModal({ account, onSave, onChangePassword, onClose }: Pro
           errors={errors}
           onChange={handleNameChange}
         />
+
+        <div className="form-field">
+          <label className="form-label" htmlFor="profile-email">
+            Email <span className="form-optional">для уведомлений, необязательно</span>
+          </label>
+          <input
+            id="profile-email"
+            name="profile-email"
+            type="email"
+            className="form-input"
+            placeholder="name@example.com"
+            value={email}
+            maxLength={120}
+            autoComplete="email"
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (formError) setFormError('');
+            }}
+          />
+        </div>
 
         {formError ? (
           <p className="form-error-banner" role="alert">

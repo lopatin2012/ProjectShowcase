@@ -27,6 +27,7 @@ interface TaskTreeProps {
   viewerIsAdmin: boolean;
   projectOwnerId: string;
   canCreateTasks: boolean;
+  canDeleteTasks: boolean;
   onAddSubtask: (parentTaskId: string) => void;
   onEditTask: (task: TaskRecord) => void;
   onDeleteTask: (task: TaskRecord) => void;
@@ -40,6 +41,7 @@ export function TaskTree({
   viewerIsAdmin,
   projectOwnerId,
   canCreateTasks,
+  canDeleteTasks,
   onAddSubtask,
   onEditTask,
   onDeleteTask,
@@ -58,6 +60,7 @@ export function TaskTree({
           viewerIsAdmin={viewerIsAdmin}
           projectOwnerId={projectOwnerId}
           canCreateTasks={canCreateTasks}
+          canDeleteTasks={canDeleteTasks}
           todayIso={todayIso}
           onAddSubtask={onAddSubtask}
           onEditTask={onEditTask}
@@ -76,6 +79,7 @@ interface TaskNodeProps {
   viewerIsAdmin: boolean;
   projectOwnerId: string;
   canCreateTasks: boolean;
+  canDeleteTasks: boolean;
   todayIso: string;
   onAddSubtask: (parentTaskId: string) => void;
   onEditTask: (task: TaskRecord) => void;
@@ -90,6 +94,7 @@ function TaskNode({
   viewerIsAdmin,
   projectOwnerId,
   canCreateTasks,
+  canDeleteTasks,
   todayIso,
   onAddSubtask,
   onEditTask,
@@ -101,14 +106,20 @@ function TaskNode({
   const nestedCount = hasChildren ? countTasks(task.children) : 0;
   const overdueDays = getTaskOverdueDays(task, todayIso);
   const status = getTaskStatus(task, todayIso);
+  const assigneeIds = task.assigneeIds ?? (task.assigneeId ? [task.assigneeId] : []);
   const canToggle =
     viewerIsAdmin ||
     viewerId === projectOwnerId ||
-    (task.creatorId !== null && viewerId === task.creatorId);
+    (task.creatorId !== null && viewerId === task.creatorId) ||
+    assigneeIds.includes(viewerId);
+  const canDelete =
+    canDeleteTasks &&
+    (viewerIsAdmin ||
+      viewerId === projectOwnerId ||
+      (task.creatorId !== null && viewerId === task.creatorId));
   const creator = task.creatorId
     ? (accounts.find((account) => account.id === task.creatorId) ?? null)
     : null;
-  const assigneeIds = task.assigneeIds ?? (task.assigneeId ? [task.assigneeId] : []);
   const assignees = assigneeIds
     .map((assigneeId) => accounts.find((account) => account.id === assigneeId))
     .filter((account): account is AccountOption => Boolean(account));
@@ -237,15 +248,17 @@ function TaskNode({
               >
                 <PencilIcon />
               </button>
-              <button
-                type="button"
-                className="icon-action icon-action--danger"
-                onClick={() => onDeleteTask(task)}
-                aria-label={`Удалить задачу «${task.title}»`}
-                title="Удалить"
-              >
-                <TrashIcon />
-              </button>
+              {canDelete ? (
+                <button
+                  type="button"
+                  className="icon-action icon-action--danger"
+                  onClick={() => onDeleteTask(task)}
+                  aria-label={`Удалить задачу «${task.title}»`}
+                  title="Удалить"
+                >
+                  <TrashIcon />
+                </button>
+              ) : null}
             </>
           ) : null}
         </div>
@@ -262,6 +275,7 @@ function TaskNode({
               viewerIsAdmin={viewerIsAdmin}
               projectOwnerId={projectOwnerId}
               canCreateTasks={canCreateTasks}
+              canDeleteTasks={canDeleteTasks}
               todayIso={todayIso}
               onAddSubtask={onAddSubtask}
               onEditTask={onEditTask}

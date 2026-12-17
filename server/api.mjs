@@ -12,6 +12,7 @@ import {
   hashSessionToken,
   isAssignableRole,
   MIN_PASSWORD_LENGTH,
+  normalizeEmail,
   normalizeLogin,
   normalizeProfileInput,
   parseCookies,
@@ -23,6 +24,7 @@ import {
   validateProfile,
   verifyPassword,
 } from './security.mjs';
+import { isMailConfigured, sendMail } from './mailer.mjs';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(SERVER_DIR, '..');
@@ -41,6 +43,23 @@ const MAX_LOGIN_ATTEMPTS = 5;
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const SESSION_TTL_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_TTL_SESSION_MS = 24 * 60 * 60 * 1000;
+const AUDIT_LOG_LIMIT = 10000;
+const NOTIFICATIONS_LIMIT = 100;
+const EMAIL_OUTBOX_MAX_ATTEMPTS = 5;
+const EMAIL_OUTBOX_INTERVAL_MS = 10000;
+
+const ROLE_CAPABILITIES = {
+  developer: { createProject: true, deleteProject: true, createDirection: true, deleteTask: true },
+  engineer: { createProject: true, deleteProject: false, createDirection: false, deleteTask: true },
+  shift: { createProject: false, deleteProject: false, createDirection: false, deleteTask: false },
+};
+
+const ROLE_LABELS_SERVER = {
+  admin: 'Администратор',
+  developer: 'Разработчик',
+  engineer: 'Инженер',
+  shift: 'Сменный',
+};
 
 const DIRECTION_COLOR_IDS = new Set([
   'blue',
@@ -327,6 +346,7 @@ function openDatabase(dbPath) {
       last_name TEXT NOT NULL DEFAULT '',
       first_name TEXT NOT NULL DEFAULT '',
       middle_name TEXT NOT NULL DEFAULT '',
+      email TEXT NOT NULL DEFAULT '',
       avatar TEXT,
       is_admin INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL
@@ -343,7 +363,53 @@ function openDatabase(dbPath) {
       attempts INTEGER NOT NULL,
       reset_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS audit_log (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      created_at TEXT NOT NULL,
+      actor_id TEXT NOT NULL DEFAULT '',
+      actor_login TEXT NOT NULL DEFAULT '',
+      actor_name TEXT NOT NULL DEFAULT '',
+      action TEXT NOT NULL,
+      entity_type TEXT NOT NULL DEFAULT '',
+      entity_id TEXT NOT NULL DEFAULT '',
+      entity_name TEXT NOT NULL DEFAULT '',
+      summary TEXT NOT NULL DEFAULT '',
+      details TEXT NOT NULL DEFAULT '{}',
+      ip TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_audit_log_created ON audit_log(created_at DESC, id DESC);
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      type TEXT NOT NULL DEFAULT 'info',
+      title TEXT NOT NULL,
+      message TEXT NOT NULL DEFAULT '',
+      project_id TEXT NOT NULL DEFAULT '',
+      task_id TEXT NOT NULL DEFAULT '',
+      actor_id TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      read_at TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, created_at DESC);
+    CREATE TABLE IF NOT EXISTS email_outbox (
+      id TEXT PRIMARY KEY,
+      to_email TEXT NOT NULL,
+      subject TEXT NOT NULL,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      sent_at TEXT,
+      attempts INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT NOT NULL DEFAULT ''
+    );
   `);
+
+  const userColumns = db
+    .prepare('PRAGMA table_info(users)')
+    .all()
+    .map((row) => row.name);
+  if (!userColumns.includes('email')) {
+    db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+  }
 
   const statements = {
     getState: db.prepare('SELECT value FROM app_state WHERE key = ?'),
@@ -360,14 +426,14 @@ function openDatabase(dbPath) {
     listUsers: db.prepare('SELECT * FROM users ORDER BY is_admin DESC, created_at ASC'),
     listCreatedUsers: db.prepare('SELECT * FROM users WHERE is_admin = 0 ORDER BY created_at ASC'),
     insertUser: db.prepare(`
-      INSERT INTO users (id, login, login_lower, password_hash, role, last_name, first_name, middle_name, avatar, is_admin, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO users (id, login, login_lower, password_hash, role, last_name, first_name, middle_name, email, avatar, is_admin, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     updateUserProfile: db.prepare(`
-      UPDATE users SET last_name = ?, first_name = ?, middle_name = ?, avatar = ? WHERE id = ?
+      UPDATE users SET last_name = ?, first_name = ?, middle_name = ?, email = ?, avatar = ? WHERE id = ?
     `),
     updateUserAdmin: db.prepare(`
-      UPDATE users SET role = ?, last_name = ?, first_name = ?, middle_name = ?, avatar = ? WHERE id = ?
+      UPDATE users SET role = ?, last_name = ?, first_name = ?, middle_name = ?, email = ?, avatar = ? WHERE id = ?
     `),
     updateUserPassword: db.prepare('UPDATE users SET password_hash = ? WHERE id = ?'),
     deleteUser: db.prepare('DELETE FROM users WHERE id = ?'),
@@ -397,6 +463,53 @@ function openDatabase(dbPath) {
       INSERT INTO app_meta (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `),
+
+    insertAudit: db.prepare(`
+      INSERT INTO audit_log (created_at, actor_id, actor_login, actor_name, action, entity_type, entity_id, entity_name, summary, details, ip)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    trimAudit: db.prepare(
+      'DELETE FROM audit_log WHERE id <= COALESCE((SELECT MAX(id) FROM audit_log), 0) - ?',
+    ),
+
+    insertNotification: db.prepare(`
+      INSERT INTO notifications (id, user_id, type, title, message, project_id, task_id, actor_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    listNotificationsByUser: db.prepare(`
+      SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+    `),
+    getNotification: db.prepare('SELECT * FROM notifications WHERE id = ?'),
+    markNotificationRead: db.prepare(
+      'UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL',
+    ),
+    markAllNotificationsRead: db.prepare(
+      'UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL',
+    ),
+    countUnreadNotifications: db.prepare(
+      'SELECT COUNT(*) AS count FROM notifications WHERE user_id = ? AND read_at IS NULL',
+    ),
+    deleteUserNotifications: db.prepare('DELETE FROM notifications WHERE user_id = ?'),
+    deleteAllNotifications: db.prepare('DELETE FROM notifications'),
+
+    insertOutbox: db.prepare(`
+      INSERT INTO email_outbox (id, to_email, subject, text, created_at)
+      VALUES (?, ?, ?, ?, ?)
+    `),
+    listPendingOutbox: db.prepare(`
+      SELECT * FROM email_outbox
+      WHERE sent_at IS NULL AND attempts < ?
+      ORDER BY created_at ASC
+      LIMIT 10
+    `),
+    markOutboxSent: db.prepare(
+      'UPDATE email_outbox SET sent_at = ?, attempts = attempts + 1, last_error = ? WHERE id = ?',
+    ),
+    markOutboxFailed: db.prepare(
+      'UPDATE email_outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?',
+    ),
+    deleteAllOutbox: db.prepare('DELETE FROM email_outbox'),
+    ping: db.prepare('SELECT 1 AS ok'),
 
     insertProject: db.prepare(`
       INSERT INTO projects (id, name, category_id, description, start_date, end_date, importance, owner_id, completed, customer, created_at, version, updated_at)
@@ -499,6 +612,7 @@ function openDatabase(dbPath) {
         typeof adminProfile.lastName === 'string' ? adminProfile.lastName : '',
         typeof adminProfile.firstName === 'string' ? adminProfile.firstName : '',
         typeof adminProfile.middleName === 'string' ? adminProfile.middleName : '',
+        normalizeEmail(adminProfile.email),
         sanitizeAvatar(adminProfile.avatar),
         1,
         createdAt,
@@ -524,6 +638,7 @@ function openDatabase(dbPath) {
             profile.lastName,
             profile.firstName,
             profile.middleName,
+            profile.email,
             profile.avatar,
             0,
             typeof rawUser.createdAt === 'string' ? rawUser.createdAt : createdAt,
@@ -672,6 +787,7 @@ function publicAccount(user) {
     lastName: user.last_name ?? '',
     firstName: user.first_name ?? '',
     middleName: user.middle_name ?? '',
+    email: user.email ?? '',
     avatar: user.avatar ?? null,
   };
 }
@@ -684,6 +800,7 @@ function publicUser(user) {
     lastName: user.last_name ?? '',
     firstName: user.first_name ?? '',
     middleName: user.middle_name ?? '',
+    email: user.email ?? '',
     avatar: user.avatar ?? null,
     createdAt: user.created_at,
   };
@@ -772,7 +889,174 @@ export function createApiMiddleware(options = {}) {
   const { db, statements, nowIso } = openDatabase(resolveDbPath(options.dbPath));
 
   const isAdmin = (user) => user.is_admin === 1 || user.role === 'admin';
+  const roleOf = (user) => (isAdmin(user) ? 'admin' : user.role);
+  const hasCapability = (user, capability) => {
+    if (isAdmin(user)) return true;
+    return Boolean(ROLE_CAPABILITIES[user.role]?.[capability]);
+  };
   const todayIso = () => toLocalIsoDate();
+
+  function userDisplayName(user) {
+    if (!user) return '';
+    return (
+      [user.last_name, user.first_name]
+        .map((part) => (part ?? '').trim())
+        .filter(Boolean)
+        .join(' ') ||
+      user.login ||
+      user.id ||
+      ''
+    );
+  }
+
+  function writeAudit(req, entry) {
+    const actor = entry.actor ?? null;
+    const actorId = actor?.id ?? entry.actorId ?? '';
+    const actorLogin = actor?.login ?? entry.actorLogin ?? '';
+    const actorName = actor ? userDisplayName(actor) : (entry.actorName ?? '');
+    statements.insertAudit.run(
+      nowIso(),
+      actorId,
+      actorLogin,
+      actorName,
+      entry.action,
+      entry.entityType ?? '',
+      entry.entityId ?? '',
+      entry.entityName ?? '',
+      entry.summary ?? '',
+      JSON.stringify(entry.details ?? {}),
+      clientIp(req),
+    );
+    statements.trimAudit.run(AUDIT_LOG_LIMIT);
+  }
+
+  function parseAuditDetails(raw) {
+    try {
+      const parsed = JSON.parse(raw || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }
+
+  function mapAuditRow(row) {
+    return {
+      id: row.id,
+      createdAt: row.created_at,
+      actorId: row.actor_id,
+      actorLogin: row.actor_login,
+      actorName: row.actor_name,
+      action: row.action,
+      entityType: row.entity_type,
+      entityId: row.entity_id,
+      entityName: row.entity_name,
+      summary: row.summary,
+      details: parseAuditDetails(row.details),
+      ip: row.ip,
+    };
+  }
+
+  function mapNotificationRow(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      type: row.type,
+      title: row.title,
+      message: row.message,
+      projectId: row.project_id ?? '',
+      taskId: row.task_id ?? '',
+      actorId: row.actor_id ?? '',
+      createdAt: row.created_at,
+      readAt: row.read_at ?? null,
+    };
+  }
+
+  function loadNotificationsForUser(userId, limit = NOTIFICATIONS_LIMIT) {
+    return statements.listNotificationsByUser
+      .all(userId, Math.min(Math.max(1, Number(limit) || NOTIFICATIONS_LIMIT), NOTIFICATIONS_LIMIT))
+      .map(mapNotificationRow);
+  }
+
+  function createNotifications({
+    recipientIds,
+    type = 'info',
+    title,
+    message = '',
+    projectId = '',
+    taskId = '',
+    actorId = '',
+  }) {
+    const recipients = [
+      ...new Set(
+        (Array.isArray(recipientIds) ? recipientIds : []).filter(
+          (id) => typeof id === 'string' && id && id !== actorId,
+        ),
+      ),
+    ];
+    if (recipients.length === 0) return 0;
+    const mailEnabled = isMailConfigured();
+    const appUrl = String(process.env.APP_URL || '')
+      .trim()
+      .replace(/\/+$/, '');
+    let created = 0;
+    for (const userId of recipients) {
+      const user = statements.getUserById.get(userId);
+      if (!user) continue;
+      const createdAt = nowIso();
+      statements.insertNotification.run(
+        `notification-${randomUUID()}`,
+        userId,
+        type,
+        title,
+        message,
+        projectId,
+        taskId,
+        actorId,
+        createdAt,
+      );
+      created += 1;
+      if (mailEnabled && user.email) {
+        const text = [message, appUrl ? `Открыть витрину: ${appUrl}` : '']
+          .filter(Boolean)
+          .join('\n\n');
+        statements.insertOutbox.run(
+          `mail-${randomUUID()}`,
+          user.email,
+          `[Витрина проектов] ${title}`,
+          text,
+          createdAt,
+        );
+      }
+    }
+    if (created > 0) bumpRevision('notifications_revision');
+    return created;
+  }
+
+  let outboxBusy = false;
+  async function processEmailOutbox() {
+    if (outboxBusy || !isMailConfigured()) return;
+    outboxBusy = true;
+    try {
+      const pending = statements.listPendingOutbox.all(EMAIL_OUTBOX_MAX_ATTEMPTS);
+      for (const item of pending) {
+        try {
+          await sendMail({ to: item.to_email, subject: item.subject, text: item.text });
+          statements.markOutboxSent.run(nowIso(), '', item.id);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          statements.markOutboxFailed.run(message.slice(0, 500), item.id);
+          console.error(`[mail] не удалось отправить письмо на ${item.to_email}: ${message}`);
+        }
+      }
+    } finally {
+      outboxBusy = false;
+    }
+  }
+
+  const outboxTimer = setInterval(() => {
+    void processEmailOutbox();
+  }, EMAIL_OUTBOX_INTERVAL_MS);
+  outboxTimer.unref?.();
 
   function withTransaction(fn) {
     db.exec('BEGIN IMMEDIATE');
@@ -801,6 +1085,7 @@ export function createApiMiddleware(options = {}) {
     return {
       projects: getRevisionValue('projects_revision'),
       directions: getRevisionValue('directions_revision'),
+      notifications: getRevisionValue('notifications_revision'),
     };
   }
 
@@ -1258,7 +1543,18 @@ export function createApiMiddleware(options = {}) {
     const pathname = url.pathname;
 
     if (pathname === '/api/health' && method === 'GET') {
-      sendJson(res, 200, { ok: true, storage: 'sqlite', path: dbPathLabel });
+      try {
+        statements.ping.get();
+        sendJson(res, 200, {
+          ok: true,
+          storage: 'sqlite',
+          path: dbPathLabel,
+          uptimeSeconds: Math.round(process.uptime()),
+          timestamp: nowIso(),
+        });
+      } catch {
+        sendJson(res, 503, { ok: false, storage: 'sqlite', error: 'База данных недоступна' });
+      }
       return;
     }
 
@@ -1272,14 +1568,43 @@ export function createApiMiddleware(options = {}) {
       const remember = Boolean(body.remember);
       if (!login || !password) throw httpError(401, 'Неверный логин или пароль');
       const loginLower = login.toLowerCase();
-      const { key, row } = checkLoginRateLimit(req, loginLower);
+      let rateLimit;
+      try {
+        rateLimit = checkLoginRateLimit(req, loginLower);
+      } catch (error) {
+        if (error?.status === 429) {
+          writeAudit(req, {
+            actorLogin: loginLower,
+            action: 'auth.login_blocked',
+            entityType: 'auth',
+            summary: `Вход заблокирован из-за превышения попыток: «${loginLower}»`,
+          });
+        }
+        throw error;
+      }
+      const { key, row } = rateLimit;
       const user = statements.getUserByLoginLower.get(loginLower);
       const passwordOk = Boolean(user) && verifyPassword(password, user.password_hash);
       if (!user || !passwordOk) {
         registerFailedLogin(key, row);
+        writeAudit(req, {
+          actorLogin: loginLower,
+          action: 'auth.login_failed',
+          entityType: 'auth',
+          summary: `Неудачная попытка входа: «${loginLower}»`,
+        });
         throw httpError(401, 'Неверный логин или пароль');
       }
       statements.deleteAttempt.run(key);
+      writeAudit(req, {
+        actor: user,
+        action: 'auth.login',
+        entityType: 'auth',
+        entityId: user.id,
+        entityName: user.login,
+        summary: `Вход в систему: ${userDisplayName(user)} (${user.login})`,
+        details: { remember, role: roleOf(user) },
+      });
       const token = generateSessionToken();
       const expiresAt = new Date(
         Date.now() + (remember ? SESSION_TTL_REMEMBER_MS : SESSION_TTL_SESSION_MS),
@@ -1309,9 +1634,20 @@ export function createApiMiddleware(options = {}) {
     }
 
     if (pathname === '/api/auth/logout' && method === 'POST') {
+      const auth = getAuth(req);
       const cookies = parseCookies(req.headers.cookie);
       const token = cookies[SESSION_COOKIE];
       if (token) statements.deleteSession.run(hashSessionToken(token));
+      if (auth) {
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'auth.logout',
+          entityType: 'auth',
+          entityId: auth.user.id,
+          entityName: auth.user.login,
+          summary: `Выход из системы: ${userDisplayName(auth.user)} (${auth.user.login})`,
+        });
+      }
       sendJson(
         res,
         200,
@@ -1354,6 +1690,14 @@ export function createApiMiddleware(options = {}) {
       }
       statements.updateUserPassword.run(hashPassword(newPassword), auth.user.id);
       statements.deleteOtherUserSessions.run(auth.user.id, auth.tokenHash);
+      writeAudit(req, {
+        actor: auth.user,
+        action: 'auth.password_changed',
+        entityType: 'user',
+        entityId: auth.user.id,
+        entityName: auth.user.login,
+        summary: `Пользователь сменил пароль: ${auth.user.login}`,
+      });
       sendJson(res, 200, { ok: true });
       return;
     }
@@ -1368,10 +1712,20 @@ export function createApiMiddleware(options = {}) {
         profile.lastName,
         profile.firstName,
         profile.middleName,
+        profile.email,
         profile.avatar,
         auth.user.id,
       );
       const updated = statements.getUserById.get(auth.user.id);
+      writeAudit(req, {
+        actor: updated,
+        action: 'auth.profile_updated',
+        entityType: 'user',
+        entityId: updated.id,
+        entityName: updated.login,
+        summary: `Профиль обновлён: ${userDisplayName(updated)} (${updated.login})`,
+        details: { email: updated.email || '' },
+      });
       sendJson(res, 200, { account: publicAccount(updated) });
       return;
     }
@@ -1399,7 +1753,7 @@ export function createApiMiddleware(options = {}) {
     }
 
     if (pathname === '/api/users' && method === 'POST') {
-      requireAdmin(req);
+      const auth = requireAdmin(req);
       const body = await readJsonBody(req);
       const profile = normalizeProfileInput(body);
       const profileError = validateProfile(profile);
@@ -1418,27 +1772,47 @@ export function createApiMiddleware(options = {}) {
       }
       const id = `user-${randomUUID()}`;
       const createdAt = nowIso();
-      statements.insertUser.run(
-        id,
-        login,
-        login.toLowerCase(),
-        hashPassword(password),
-        body.role,
-        profile.lastName,
-        profile.firstName,
-        profile.middleName,
-        profile.avatar,
-        0,
-        createdAt,
-      );
-      const created = statements.getUserById.get(id);
+      let created;
+      withTransaction(() => {
+        statements.insertUser.run(
+          id,
+          login,
+          login.toLowerCase(),
+          hashPassword(password),
+          body.role,
+          profile.lastName,
+          profile.firstName,
+          profile.middleName,
+          profile.email,
+          profile.avatar,
+          0,
+          createdAt,
+        );
+        created = statements.getUserById.get(id);
+        createNotifications({
+          recipientIds: [id],
+          type: 'welcome',
+          title: 'Добро пожаловать в Витрину проектов',
+          message: `Для вас создана учётная запись с логином «${login}». Заполните профиль и смените пароль при необходимости.`,
+          actorId: auth.user.id,
+        });
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'user.created',
+          entityType: 'user',
+          entityId: id,
+          entityName: login,
+          summary: `Создан пользователь «${login}» (${ROLE_LABELS_SERVER[body.role] ?? body.role})`,
+          details: { role: body.role, email: profile.email },
+        });
+      });
       sendJson(res, 201, { user: publicUser(created) });
       return;
     }
 
     const userMatch = pathname.match(/^\/api\/users\/([^/]+)$/);
     if (userMatch && method === 'PATCH') {
-      requireAdmin(req);
+      const auth = requireAdmin(req);
       const userId = decodeURIComponent(userMatch[1]);
       if (userId === 'admin')
         throw httpError(400, 'Профиль администратора меняется в личном профиле');
@@ -1453,12 +1827,14 @@ export function createApiMiddleware(options = {}) {
       if (newPassword && newPassword.length < MIN_PASSWORD_LENGTH) {
         throw httpError(400, `Пароль должен содержать минимум ${MIN_PASSWORD_LENGTH} символов`);
       }
+      const roleChanged = existing.role !== body.role;
       withTransaction(() => {
         statements.updateUserAdmin.run(
           body.role,
           profile.lastName,
           profile.firstName,
           profile.middleName,
+          profile.email,
           profile.avatar,
           userId,
         );
@@ -1466,6 +1842,38 @@ export function createApiMiddleware(options = {}) {
           statements.updateUserPassword.run(hashPassword(newPassword), userId);
           statements.deleteUserSessions.run(userId);
         }
+        if (newPassword || roleChanged) {
+          const parts = [];
+          if (newPassword) parts.push('пароль сброшен администратором');
+          if (roleChanged) {
+            parts.push(
+              `роль изменена: ${ROLE_LABELS_SERVER[existing.role] ?? existing.role} → ${ROLE_LABELS_SERVER[body.role] ?? body.role}`,
+            );
+          }
+          createNotifications({
+            recipientIds: [userId],
+            type: 'account',
+            title: 'Изменения в учётной записи',
+            message: `Администратор обновил вашу учётную запись: ${parts.join('; ')}.`,
+            actorId: auth.user.id,
+          });
+        }
+        writeAudit(req, {
+          actor: auth.user,
+          action: newPassword ? 'user.password_reset' : 'user.updated',
+          entityType: 'user',
+          entityId: userId,
+          entityName: existing.login,
+          summary: newPassword
+            ? `Сброшен пароль пользователя «${existing.login}»`
+            : `Изменён пользователь «${existing.login}»`,
+          details: {
+            roleBefore: existing.role,
+            roleAfter: body.role,
+            email: profile.email,
+            passwordReset: Boolean(newPassword),
+          },
+        });
       });
       const updated = statements.getUserById.get(userId);
       sendJson(res, 200, { user: publicUser(updated), passwordChanged: Boolean(newPassword) });
@@ -1473,21 +1881,111 @@ export function createApiMiddleware(options = {}) {
     }
 
     if (userMatch && method === 'DELETE') {
-      requireAdmin(req);
+      const auth = requireAdmin(req);
       const userId = decodeURIComponent(userMatch[1]);
       if (userId === 'admin') throw httpError(400, 'Нельзя удалить администратора');
       const existing = statements.getUserById.get(userId);
       if (!existing || existing.is_admin === 1) throw httpError(404, 'Пользователь не найден');
       statements.deleteUser.run(userId);
       statements.deleteUserSessions.run(userId);
+      statements.deleteUserNotifications.run(userId);
       const projects = cleanupProjectsForDeletedUser(userId);
+      writeAudit(req, {
+        actor: auth.user,
+        action: 'user.deleted',
+        entityType: 'user',
+        entityId: userId,
+        entityName: existing.login,
+        summary: `Удалён пользователь «${existing.login}» (${userDisplayName(existing)})`,
+        details: { role: existing.role },
+      });
       sendJson(res, 200, { ok: true, projects });
+      return;
+    }
+
+    /* ── Notifications (current user) ─────────────────────────── */
+    if (pathname === '/api/notifications' && method === 'GET') {
+      const auth = requireAuth(req);
+      const limit = Number(url.searchParams.get('limit')) || 50;
+      const notifications = loadNotificationsForUser(auth.user.id, limit);
+      const unreadCount = statements.countUnreadNotifications.get(auth.user.id)?.count ?? 0;
+      sendJson(res, 200, { notifications, unreadCount, revision: getRevisions() });
+      return;
+    }
+
+    if (pathname === '/api/notifications/read-all' && method === 'POST') {
+      const auth = requireAuth(req);
+      const result = statements.markAllNotificationsRead.run(nowIso(), auth.user.id);
+      if ((result?.changes ?? 0) > 0) bumpRevision('notifications_revision');
+      sendJson(res, 200, {
+        ok: true,
+        unreadCount: 0,
+        revision: getRevisions(),
+      });
+      return;
+    }
+
+    const notificationReadMatch = pathname.match(/^\/api\/notifications\/([^/]+)\/read$/);
+    if (notificationReadMatch && method === 'POST') {
+      const auth = requireAuth(req);
+      const notificationId = decodeURIComponent(notificationReadMatch[1]);
+      const row = statements.getNotification.get(notificationId);
+      if (!row || row.user_id !== auth.user.id) {
+        throw httpError(404, 'Уведомление не найдено');
+      }
+      if (!row.read_at) {
+        statements.markNotificationRead.run(nowIso(), notificationId, auth.user.id);
+        bumpRevision('notifications_revision');
+      }
+      const updated = statements.getNotification.get(notificationId);
+      const unreadCount = statements.countUnreadNotifications.get(auth.user.id)?.count ?? 0;
+      sendJson(res, 200, {
+        notification: mapNotificationRow(updated),
+        unreadCount,
+        revision: getRevisions(),
+      });
+      return;
+    }
+
+    /* ── Audit log (admin only) ───────────────────────────────── */
+    if (pathname === '/api/audit' && method === 'GET') {
+      requireAdmin(req);
+      const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const action = (url.searchParams.get('action') || '').trim();
+      const query = (url.searchParams.get('q') || '').trim().slice(0, 120);
+      const where = [];
+      const params = [];
+      if (action) {
+        where.push('action = ?');
+        params.push(action);
+      }
+      if (query) {
+        const like = `%${query}%`;
+        where.push(
+          '(summary LIKE ? OR actor_login LIKE ? OR actor_name LIKE ? OR entity_name LIKE ?)',
+        );
+        params.push(like, like, like, like);
+      }
+      const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+      const total =
+        db.prepare(`SELECT COUNT(*) AS count FROM audit_log ${whereSql}`).get(...params)?.count ??
+        0;
+      const entries = db
+        .prepare(`SELECT * FROM audit_log ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
+        .all(...params, limit, offset)
+        .map(mapAuditRow);
+      const actions = db
+        .prepare('SELECT DISTINCT action FROM audit_log ORDER BY action')
+        .all()
+        .map((row) => row.action);
+      sendJson(res, 200, { entries, total, limit, offset, actions });
       return;
     }
 
     /* ── Full database backup / restore (admin only) ──────────── */
     if (pathname === '/api/admin/backup' && method === 'GET') {
-      requireAdmin(req);
+      const auth = requireAdmin(req);
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-backup-'));
       const tmpFile = path.join(tmpDir, 'backup.sqlite');
       const cleanup = () => {
@@ -1500,6 +1998,14 @@ export function createApiMiddleware(options = {}) {
       try {
         db.exec(`VACUUM INTO '${tmpFile.replace(/'/g, "''")}'`);
         const stat = fs.statSync(tmpFile);
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'backup.downloaded',
+          entityType: 'database',
+          entityName: `project-showcase-backup-${todayIso()}.sqlite`,
+          summary: 'Скачана полная резервная копия базы данных',
+          details: { size: stat.size },
+        });
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/vnd.sqlite3');
         res.setHeader(
@@ -1638,6 +2144,8 @@ export function createApiMiddleware(options = {}) {
                 DELETE FROM directions;
                 DELETE FROM app_meta;
                 DELETE FROM login_attempts;
+                DELETE FROM notifications;
+                DELETE FROM email_outbox;
                 DELETE FROM users;
               `);
               db.prepare('DELETE FROM sessions WHERE token_hash <> ?').run(auth.tokenHash);
@@ -1653,7 +2161,19 @@ export function createApiMiddleware(options = {}) {
                 (Number(statements.getMeta.get('directions_revision')?.value) || 0) + 1;
               statements.setMeta.run('projects_revision', String(projectsRevision));
               statements.setMeta.run('directions_revision', String(directionsRevision));
+              statements.setMeta.run(
+                'notifications_revision',
+                String(getRevisionValue('notifications_revision') + 1),
+              );
               statements.setMeta.run('normalized_v1', '1');
+            });
+            writeAudit(req, {
+              actor: auth.user,
+              action: 'backup.restored',
+              entityType: 'database',
+              entityName: 'restore.sqlite',
+              summary: 'База данных восстановлена из резервной копии',
+              details: { size: buffer.length },
             });
           } catch (error) {
             if (error?.status) throw error;
@@ -1682,10 +2202,11 @@ export function createApiMiddleware(options = {}) {
 
     /* ── Projects, tasks & directions (normalized storage) ────── */
     if (pathname === '/api/bootstrap' && method === 'GET') {
-      requireAuth(req);
+      const auth = requireAuth(req);
       sendJson(res, 200, {
         projects: loadAllProjects(),
         directions: loadDirections(),
+        notifications: loadNotificationsForUser(auth.user.id),
         revision: getRevisions(),
       });
       return;
@@ -1705,6 +2226,9 @@ export function createApiMiddleware(options = {}) {
 
     if (pathname === '/api/projects' && method === 'POST') {
       const auth = requireAuth(req);
+      if (!hasCapability(auth.user, 'createProject')) {
+        throw httpError(403, 'Создавать проекты могут администратор, разработчик и инженер');
+      }
       const body = await readJsonBody(req);
       const raw = {
         ...body,
@@ -1733,6 +2257,28 @@ export function createApiMiddleware(options = {}) {
       withTransaction(() => {
         created = insertProjectRecord(project);
         bumpRevision('projects_revision');
+        createNotifications({
+          recipientIds: [project.ownerId, ...project.memberIds],
+          type: 'project',
+          title: 'Новый проект',
+          message: `Вы добавлены в проект «${project.name}».`,
+          projectId: created.id,
+          actorId: auth.user.id,
+        });
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'project.created',
+          entityType: 'project',
+          entityId: created.id,
+          entityName: created.name,
+          summary: `Создан проект «${created.name}»`,
+          details: {
+            ownerId: created.ownerId,
+            importance: created.importance,
+            startDate: created.startDate,
+            endDate: created.endDate,
+          },
+        });
       });
       sendJson(res, 201, { project: created, revision: getRevisions() });
       return;
@@ -1761,6 +2307,22 @@ export function createApiMiddleware(options = {}) {
           { completedOverride: true },
         );
         bumpRevision('projects_revision');
+        createNotifications({
+          recipientIds: [existing.ownerId, ...existing.memberIds],
+          type: 'project',
+          title: 'Проект завершён',
+          message: `Проект «${existing.name}» завершён.`,
+          projectId: existing.id,
+          actorId: auth.user.id,
+        });
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'project.completed',
+          entityType: 'project',
+          entityId: existing.id,
+          entityName: existing.name,
+          summary: `Проект «${existing.name}» завершён`,
+        });
       });
       sendJson(res, 200, { project: updated, revision: getRevisions() });
       return;
@@ -1809,6 +2371,31 @@ export function createApiMiddleware(options = {}) {
           { completedOverride: false, autoRescheduleTask: reopenTask },
         );
         bumpRevision('projects_revision');
+        createNotifications({
+          recipientIds: [existing.ownerId, ...existing.memberIds],
+          type: 'project',
+          title: 'Проект возвращён в работу',
+          message: `Проект «${existing.name}» возвращён в работу.`,
+          projectId: existing.id,
+          actorId: auth.user.id,
+        });
+        createNotifications({
+          recipientIds: reopenTask.assigneeIds,
+          type: 'task',
+          title: 'Вам назначена задача',
+          message: `Проект «${existing.name}»: задача «${reopenTask.title}».`,
+          projectId: existing.id,
+          taskId: reopenTask.id,
+          actorId: auth.user.id,
+        });
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'project.reopened',
+          entityType: 'project',
+          entityId: existing.id,
+          entityName: existing.name,
+          summary: `Проект «${existing.name}» возвращён в работу`,
+        });
       });
       sendJson(res, 200, { project: updated, revision: getRevisions() });
       return;
@@ -1870,6 +2457,41 @@ export function createApiMiddleware(options = {}) {
         insertAssignees(task.id, task.assigneeIds);
         bumpProjectVersion(projectId);
         bumpRevision('projects_revision');
+        createNotifications({
+          recipientIds: task.assigneeIds,
+          type: 'task',
+          title: 'Вам назначена задача',
+          message: `Проект «${project.name}»: задача «${task.title}».`,
+          projectId,
+          taskId: task.id,
+          actorId: auth.user.id,
+        });
+        if (project.ownerId !== auth.user.id && !task.assigneeIds.includes(project.ownerId)) {
+          createNotifications({
+            recipientIds: [project.ownerId],
+            type: 'task',
+            title: 'Новая задача в проекте',
+            message: `В проекте «${project.name}» создана задача «${task.title}».`,
+            projectId,
+            taskId: task.id,
+            actorId: auth.user.id,
+          });
+        }
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'task.created',
+          entityType: 'task',
+          entityId: task.id,
+          entityName: task.title,
+          summary: `Создана задача «${task.title}» в проекте «${project.name}»`,
+          details: {
+            projectId,
+            parentTaskId,
+            assigneeIds: task.assigneeIds,
+            baseCost: task.baseCost,
+            endDate: task.endDate,
+          },
+        });
         updated = getProject(projectId);
       });
       sendJson(res, 201, { project: updated, revision: getRevisions() });
@@ -1890,20 +2512,54 @@ export function createApiMiddleware(options = {}) {
       const canEdit =
         isAdmin(auth.user) ||
         project.ownerId === auth.user.id ||
-        existingTask.creatorId === auth.user.id;
+        existingTask.creatorId === auth.user.id ||
+        existingTask.assigneeIds.includes(auth.user.id);
       if (!canEdit) {
         throw httpError(
           403,
-          'Редактировать задачу может её владелец, владелец проекта или администратор',
+          'Редактировать задачу может её владелец, исполнитель, владелец проекта или администратор',
         );
       }
 
       if (method === 'DELETE') {
+        if (!hasCapability(auth.user, 'deleteTask')) {
+          throw httpError(
+            403,
+            'Удалять задачи могут администратор, разработчик, инженер или владелец проекта',
+          );
+        }
+        const canDelete =
+          isAdmin(auth.user) ||
+          project.ownerId === auth.user.id ||
+          existingTask.creatorId === auth.user.id;
+        if (!canDelete) {
+          throw httpError(
+            403,
+            'Удалить задачу может её владелец, владелец проекта или администратор',
+          );
+        }
         let updated;
         withTransaction(() => {
           statements.deleteTaskRow.run(taskId, projectId);
           bumpProjectVersion(projectId);
           bumpRevision('projects_revision');
+          createNotifications({
+            recipientIds: [existingTask.creatorId, ...existingTask.assigneeIds].filter(Boolean),
+            type: 'task',
+            title: 'Задача удалена',
+            message: `В проекте «${project.name}» удалена задача «${existingTask.title}».`,
+            projectId,
+            actorId: auth.user.id,
+          });
+          writeAudit(req, {
+            actor: auth.user,
+            action: 'task.deleted',
+            entityType: 'task',
+            entityId: existingTask.id,
+            entityName: existingTask.title,
+            summary: `Удалена задача «${existingTask.title}» в проекте «${project.name}»`,
+            details: { projectId, assigneeIds: existingTask.assigneeIds },
+          });
           updated = getProject(projectId);
         });
         sendJson(res, 200, { project: updated, revision: getRevisions() });
@@ -1935,10 +2591,76 @@ export function createApiMiddleware(options = {}) {
           auth.user.id,
         );
       }
+      const addedAssignees = task.assigneeIds.filter(
+        (id) => !existingTask.assigneeIds.includes(id),
+      );
+      const completedChanged = task.completed !== existingTask.completed;
+      const deadlineChanged = task.endDate !== existingTask.endDate;
+      const changedFields = Object.keys(patch).filter(
+        (key) => JSON.stringify(patch[key]) !== JSON.stringify(existingTask[key]),
+      );
       let updated;
       withTransaction(() => {
         updated = updateTaskRecord(projectId, existingTask, task, { autoRescheduleTask });
         bumpRevision('projects_revision');
+        if (addedAssignees.length > 0) {
+          createNotifications({
+            recipientIds: addedAssignees,
+            type: 'task',
+            title: 'Вам назначена задача',
+            message: `Проект «${project.name}»: задача «${task.title}».`,
+            projectId,
+            taskId: task.id,
+            actorId: auth.user.id,
+          });
+        }
+        if (completedChanged || deadlineChanged) {
+          createNotifications({
+            recipientIds: [
+              existingTask.creatorId,
+              project.ownerId,
+              ...existingTask.assigneeIds,
+            ].filter(Boolean),
+            type: 'task',
+            title: completedChanged
+              ? task.completed
+                ? 'Задача завершена'
+                : 'Задача возобновлена'
+              : 'Изменён срок задачи',
+            message: completedChanged
+              ? `Проект «${project.name}»: задача «${task.title}» ${task.completed ? 'завершена' : 'возобновлена'}.`
+              : `Проект «${project.name}»: у задачи «${task.title}» новый срок — ${formatDateIso(task.endDate)}.`,
+            projectId,
+            taskId: task.id,
+            actorId: auth.user.id,
+          });
+        }
+        if (autoRescheduleTask) {
+          createNotifications({
+            recipientIds: autoRescheduleTask.assigneeIds,
+            type: 'task',
+            title: 'Вам назначена задача',
+            message: `Проект «${project.name}»: задача «${autoRescheduleTask.title}».`,
+            projectId,
+            taskId: autoRescheduleTask.id,
+            actorId: auth.user.id,
+          });
+        }
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'task.updated',
+          entityType: 'task',
+          entityId: existingTask.id,
+          entityName: task.title,
+          summary: `Изменена задача «${existingTask.title}» в проекте «${project.name}»`,
+          details: {
+            projectId,
+            changedFields,
+            completed: task.completed,
+            endDate: task.endDate,
+            assigneeIds: task.assigneeIds,
+          },
+        });
       });
       sendJson(res, 200, { project: updated, revision: getRevisions() });
       return;
@@ -1958,9 +2680,28 @@ export function createApiMiddleware(options = {}) {
       }
 
       if (method === 'DELETE') {
+        if (!hasCapability(auth.user, 'deleteProject')) {
+          throw httpError(403, 'Удалять проекты могут администратор и разработчик');
+        }
         withTransaction(() => {
           deleteProjectRecord(projectId);
           bumpRevision('projects_revision');
+          createNotifications({
+            recipientIds: [existing.ownerId, ...existing.memberIds],
+            type: 'project',
+            title: 'Проект удалён',
+            message: `Проект «${existing.name}» удалён.`,
+            actorId: auth.user.id,
+          });
+          writeAudit(req, {
+            actor: auth.user,
+            action: 'project.deleted',
+            entityType: 'project',
+            entityId: existing.id,
+            entityName: existing.name,
+            summary: `Удалён проект «${existing.name}»`,
+            details: { ownerId: existing.ownerId, tasks: existing.tasks.length },
+          });
         });
         sendJson(res, 200, { ok: true, revision: getRevisions() });
         return;
@@ -1993,10 +2734,62 @@ export function createApiMiddleware(options = {}) {
           auth.user.id,
         );
       }
+      const addedMembers = project.memberIds.filter((id) => !existing.memberIds.includes(id));
+      const ownerChanged = project.ownerId !== existing.ownerId;
+      const changedFields = Object.keys(patch).filter(
+        (key) => JSON.stringify(patch[key]) !== JSON.stringify(existing[key]),
+      );
       let updated;
       withTransaction(() => {
         updated = updateProjectRecord(existing, project, { autoRescheduleTask });
         bumpRevision('projects_revision');
+        if (addedMembers.length > 0) {
+          createNotifications({
+            recipientIds: addedMembers,
+            type: 'project',
+            title: 'Вас добавили в проект',
+            message: `Вы добавлены в команду проекта «${project.name}».`,
+            projectId: existing.id,
+            actorId: auth.user.id,
+          });
+        }
+        if (ownerChanged) {
+          createNotifications({
+            recipientIds: [project.ownerId],
+            type: 'project',
+            title: 'Вы назначены владельцем проекта',
+            message: `Вы назначены владельцем проекта «${project.name}».`,
+            projectId: existing.id,
+            actorId: auth.user.id,
+          });
+        }
+        if (autoRescheduleTask) {
+          createNotifications({
+            recipientIds: autoRescheduleTask.assigneeIds,
+            type: 'task',
+            title: 'Вам назначена задача',
+            message: `Проект «${project.name}»: задача «${autoRescheduleTask.title}».`,
+            projectId: existing.id,
+            taskId: autoRescheduleTask.id,
+            actorId: auth.user.id,
+          });
+        }
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'project.updated',
+          entityType: 'project',
+          entityId: existing.id,
+          entityName: project.name,
+          summary: `Изменён проект «${project.name}»`,
+          details: {
+            changedFields,
+            ownerId: project.ownerId,
+            importance: project.importance,
+            startDate: project.startDate,
+            endDate: project.endDate,
+            memberIds: project.memberIds,
+          },
+        });
       });
       sendJson(res, 200, { project: updated, revision: getRevisions() });
       return;
@@ -2009,7 +2802,10 @@ export function createApiMiddleware(options = {}) {
     }
 
     if (pathname === '/api/directions' && method === 'POST') {
-      requireAuth(req);
+      const auth = requireAuth(req);
+      if (!hasCapability(auth.user, 'createDirection')) {
+        throw httpError(403, 'Создавать направления могут администратор и разработчик');
+      }
       const body = await readJsonBody(req);
       const direction = sanitizeDirectionServer({
         id: `direction-${randomUUID()}`,
@@ -2032,6 +2828,15 @@ export function createApiMiddleware(options = {}) {
           nowIso(),
         );
         bumpRevision('directions_revision');
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'direction.created',
+          entityType: 'direction',
+          entityId: direction.id,
+          entityName: direction.name,
+          summary: `Создано направление «${direction.name}»`,
+          details: { colorId: direction.colorId },
+        });
         created = { ...direction, version: 1 };
       });
       sendJson(res, 201, { direction: created, revision: getRevisions() });
@@ -2040,7 +2845,7 @@ export function createApiMiddleware(options = {}) {
 
     const directionMatch = pathname.match(/^\/api\/directions\/([^/]+)$/);
     if (directionMatch && (method === 'PATCH' || method === 'DELETE')) {
-      requireAdmin(req);
+      const auth = requireAdmin(req);
       const directionId = decodeURIComponent(directionMatch[1]);
       const row = statements.getDirectionRow.get(directionId);
       if (!row) throw httpError(404, 'Направление не найдено');
@@ -2064,6 +2869,14 @@ export function createApiMiddleware(options = {}) {
         withTransaction(() => {
           statements.deleteDirection.run(directionId);
           bumpRevision('directions_revision');
+          writeAudit(req, {
+            actor: auth.user,
+            action: 'direction.deleted',
+            entityType: 'direction',
+            entityId: existing.id,
+            entityName: existing.name,
+            summary: `Удалено направление «${existing.name}»`,
+          });
         });
         sendJson(res, 200, { ok: true, revision: getRevisions() });
         return;
@@ -2091,6 +2904,20 @@ export function createApiMiddleware(options = {}) {
           existing.id,
         );
         bumpRevision('directions_revision');
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'direction.updated',
+          entityType: 'direction',
+          entityId: existing.id,
+          entityName: updatedData.name,
+          summary: `Изменено направление «${existing.name}» → «${updatedData.name}»`,
+          details: {
+            nameBefore: existing.name,
+            nameAfter: updatedData.name,
+            colorBefore: existing.colorId,
+            colorAfter: updatedData.colorId,
+          },
+        });
         updated = { ...updatedData, version: existing.version + 1 };
       });
       sendJson(res, 200, { direction: updated, revision: getRevisions() });
@@ -2136,7 +2963,10 @@ export function createApiMiddleware(options = {}) {
     }
   };
 
-  middleware.close = () => db.close();
+  middleware.close = () => {
+    clearInterval(outboxTimer);
+    db.close();
+  };
   middleware.db = db;
   return middleware;
 }

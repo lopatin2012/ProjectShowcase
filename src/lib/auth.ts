@@ -3,15 +3,17 @@ export const ADMIN_ACCOUNT_ID = 'admin';
 
 const REMEMBERED_LOGIN_KEY = 'project-showcase:remembered-login';
 const MAX_NAME_LENGTH = 60;
+const MAX_EMAIL_LENGTH = 120;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export type UserRole = 'admin' | 'developer' | 'engineer' | 'shift';
 export type AssignableRole = Exclude<UserRole, 'admin'>;
 
 export const ROLE_LABELS: Record<UserRole, string> = {
-  admin: '?????????????',
-  developer: '???????????',
-  engineer: '???????',
-  shift: '???????',
+  admin: 'Администратор',
+  developer: 'Разработчик',
+  engineer: 'Инженер',
+  shift: 'Сменный',
 };
 
 export const ASSIGNABLE_ROLES: readonly AssignableRole[] = ['developer', 'engineer', 'shift'];
@@ -20,6 +22,7 @@ export interface ProfileInput {
   lastName: string;
   firstName: string;
   middleName: string;
+  email: string;
   avatar: string | null;
 }
 
@@ -102,7 +105,7 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
       },
     });
   } catch {
-    throw new ApiError('?????? ??????????. ????????? ??????????? ? ????.', 0);
+    throw new ApiError('Нет связи с сервером. Проверьте подключение к сети.', 0);
   }
   let payload: unknown = null;
   const text = await response.text();
@@ -119,7 +122,7 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
       typeof payload === 'object' &&
       typeof (payload as { error?: unknown }).error === 'string'
         ? (payload as { error: string }).error
-        : `?????? ??????? (${response.status})`;
+        : `Ошибка сервера (${response.status})`;
     throw new ApiError(message, response.status);
   }
   return payload as T;
@@ -127,6 +130,17 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function normalizePersonName(value: string): string {
   return value.trim().replace(/\s+/g, ' ').slice(0, MAX_NAME_LENGTH);
+}
+
+export function normalizeEmail(value: string): string {
+  return value.trim().toLowerCase().slice(0, MAX_EMAIL_LENGTH);
+}
+
+export function validateEmail(value: string): string | null {
+  const email = normalizeEmail(value);
+  if (!email) return null;
+  if (!EMAIL_RE.test(email)) return 'Некорректный email';
+  return null;
 }
 
 export function getAccountFullName(
@@ -153,7 +167,7 @@ export function getAccountInitials(
   return initials || account.login.slice(0, 2).toUpperCase();
 }
 
-/* ?? Server API ?????????????????????????????????????????????????? */
+/* ── Server API ─────────────────────────────────────────────────── */
 
 export async function authenticate(
   login: string,
@@ -176,7 +190,7 @@ export async function authenticate(
       isDefaultAdminPassword: Boolean(data.isDefaultAdminPassword),
     };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : '?? ??????? ?????' };
+    return { ok: false, error: error instanceof Error ? error.message : 'Не удалось войти' };
   }
 }
 
@@ -223,7 +237,7 @@ export async function changePassword(
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : '?? ??????? ???????? ??????',
+      error: error instanceof Error ? error.message : 'Не удалось изменить пароль',
     };
   }
 }
@@ -238,7 +252,7 @@ export async function updateAccountProfile(profile: ProfileInput): Promise<Profi
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : '?? ??????? ????????? ???????',
+      error: error instanceof Error ? error.message : 'Не удалось сохранить профиль',
     };
   }
 }
@@ -283,7 +297,7 @@ export async function createUser(input: CreateUserInput): Promise<UserMutationRe
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : '?? ??????? ??????? ????????????',
+      error: error instanceof Error ? error.message : 'Не удалось создать пользователя',
     };
   }
 }
@@ -304,7 +318,7 @@ export async function updateUserByAdmin(
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : '?? ??????? ????????? ????????????',
+      error: error instanceof Error ? error.message : 'Не удалось изменить пользователя',
     };
   }
 }
@@ -319,12 +333,12 @@ export async function deleteUser(userId: string): Promise<UserDeleteResult> {
   } catch (error) {
     return {
       ok: false,
-      error: error instanceof Error ? error.message : '?? ??????? ??????? ????????????',
+      error: error instanceof Error ? error.message : 'Не удалось удалить пользователя',
     };
   }
 }
 
-/* ?? Local UI preferences (not credentials) ????????????????????? */
+/* ── Local UI preferences (not credentials) ─────────────────────── */
 
 function readStorage(storage: Storage, key: string): string | null {
   try {

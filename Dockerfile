@@ -24,6 +24,7 @@ WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
 COPY scripts/backup-db.mjs ./scripts/backup-db.mjs
+COPY scripts/check-health.mjs ./scripts/check-health.mjs
 
 RUN mkdir -p /data /backups && chown -R node:node /data /backups /app
 

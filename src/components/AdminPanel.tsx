@@ -9,10 +9,18 @@ import {
   createUser,
   fetchUsers,
   getAccountDisplayName,
+  normalizeEmail,
   ROLE_LABELS,
   type UserRecord,
+  validateEmail,
 } from '../lib/auth';
-import { downloadDatabaseBackup } from '../lib/dataApi';
+import {
+  AUDIT_ACTION_LABELS,
+  type AppNotification,
+  type AuditEntry,
+  downloadDatabaseBackup,
+  fetchAuditLog,
+} from '../lib/dataApi';
 import {
   type DirectionRecord,
   getDirectionAccent,
@@ -35,6 +43,7 @@ import {
   AlertIcon,
   DownloadIcon,
   FolderIcon,
+  HistoryIcon,
   KeyIcon,
   PencilIcon,
   PlusIcon,
@@ -63,6 +72,10 @@ interface AdminPanelProps {
   onClearProjects: () => Promise<void>;
   onAdminPasswordChanged: () => void;
   onRestoreBackup: (file: File) => Promise<{ ok: boolean; error?: string }>;
+  notifications: AppNotification[];
+  onMarkNotificationRead: (notificationId: string) => void | Promise<void>;
+  onMarkAllNotificationsRead: () => void | Promise<void>;
+  onOpenNotification: (notification: AppNotification) => void | Promise<void>;
 }
 
 function pluralizeProjects(count: number): string {
@@ -89,6 +102,10 @@ export function AdminPanel({
   onClearProjects,
   onAdminPasswordChanged,
   onRestoreBackup,
+  notifications,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onOpenNotification,
 }: AdminPanelProps) {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -127,12 +144,21 @@ export function AdminPanel({
   const [newUserLastName, setNewUserLastName] = useState('');
   const [newUserFirstName, setNewUserFirstName] = useState('');
   const [newUserMiddleName, setNewUserMiddleName] = useState('');
+  const [newUserEmail, setNewUserEmail] = useState('');
   const [newUserAvatar, setNewUserAvatar] = useState<string | null>(null);
   const [userNameErrors, setUserNameErrors] = useState<PersonNameErrors>({});
   const [userError, setUserError] = useState('');
   const [userSuccess, setUserSuccess] = useState('');
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserRecord | null>(null);
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
+
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
+  const [auditTotal, setAuditTotal] = useState(0);
+  const [auditQuery, setAuditQuery] = useState('');
+  const [auditAction, setAuditAction] = useState('');
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState('');
+  const AUDIT_PAGE_SIZE = 50;
 
   const loadUsers = async () => {
     try {
@@ -144,8 +170,28 @@ export function AdminPanel({
     }
   };
 
+  const loadAudit = async (offset = 0, append = false) => {
+    setAuditLoading(true);
+    setAuditError('');
+    try {
+      const data = await fetchAuditLog({
+        limit: AUDIT_PAGE_SIZE,
+        offset,
+        action: auditAction,
+        query: auditQuery,
+      });
+      setAuditEntries((current) => (append ? [...current, ...data.entries] : data.entries));
+      setAuditTotal(data.total);
+    } catch (error) {
+      setAuditError(error instanceof Error ? error.message : 'Не удалось загрузить журнал аудита');
+    } finally {
+      setAuditLoading(false);
+    }
+  };
+
   useEffect(() => {
     void loadUsers();
+    void loadAudit(0, false);
   }, []);
 
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
@@ -268,6 +314,7 @@ export function AdminPanel({
       setDataMessage('База данных восстановлена из резервной копии.');
       await loadUsers();
       await onAccountsChanged();
+      await loadAudit(0, false);
     } finally {
       setDataBusy(false);
     }
@@ -385,6 +432,14 @@ export function AdminPanel({
     event.preventDefault();
     setUserSuccess('');
 
+    const normalizedEmail = normalizeEmail(newUserEmail);
+    const emailError = validateEmail(normalizedEmail);
+    if (emailError) {
+      setUserError(emailError);
+      document.getElementById('admin-user-email')?.focus();
+      return;
+    }
+
     const result = await createUser({
       login: newUserLogin,
       password: newUserPassword,
@@ -392,6 +447,7 @@ export function AdminPanel({
       lastName: newUserLastName,
       firstName: newUserFirstName,
       middleName: newUserMiddleName,
+      email: normalizedEmail,
       avatar: newUserAvatar,
     });
 
@@ -406,22 +462,26 @@ export function AdminPanel({
         ? 'admin-user-last-name'
         : /введите имя/i.test(message)
           ? 'admin-user-first-name'
-          : /парол/i.test(message)
-            ? 'admin-user-password'
-            : /роль/i.test(message)
-              ? 'admin-user-role'
-              : 'admin-user-login';
+          : /email/i.test(message)
+            ? 'admin-user-email'
+            : /парол/i.test(message)
+              ? 'admin-user-password'
+              : /роль/i.test(message)
+                ? 'admin-user-role'
+                : 'admin-user-login';
       document.getElementById(fieldId)?.focus();
       return;
     }
 
     await loadUsers();
     await onAccountsChanged();
+    void loadAudit(0, false);
     setNewUserLogin('');
     setNewUserPassword('');
     setNewUserLastName('');
     setNewUserFirstName('');
     setNewUserMiddleName('');
+    setNewUserEmail('');
     setNewUserAvatar(null);
     setUserNameErrors({});
     setUserError('');
@@ -440,6 +500,7 @@ export function AdminPanel({
       return;
     }
     await loadUsers();
+    void loadAudit(0, false);
     setConfirmDeleteUser(null);
     setUserError('');
     setUserSuccess(`Пользователь «${removed.login}» удалён.`);
@@ -448,6 +509,7 @@ export function AdminPanel({
   const handleUserSaved = async (info?: { passwordChanged?: boolean }) => {
     await loadUsers();
     await onAccountsChanged();
+    void loadAudit(0, false);
     setEditingUser(null);
     setUserError('');
     setUserSuccess(
@@ -464,6 +526,10 @@ export function AdminPanel({
         onBrandClick={onBack}
         onLogout={onLogout}
         onBackToProjects={onBack}
+        notifications={notifications}
+        onMarkNotificationRead={onMarkNotificationRead}
+        onMarkAllNotificationsRead={onMarkAllNotificationsRead}
+        onOpenNotification={onOpenNotification}
       />
 
       <main className="workspace-main admin-main">
@@ -746,6 +812,87 @@ export function AdminPanel({
               </div>
             </div>
 
+            <details className="role-matrix">
+              <summary>Права ролей</summary>
+              <div className="role-matrix__scroll">
+                <table className="role-matrix__table">
+                  <thead>
+                    <tr>
+                      <th>Действие</th>
+                      <th>Админ</th>
+                      <th>Разработчик</th>
+                      <th>Инженер</th>
+                      <th>Сменный</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td>
+                        Пользователи, аудит, бэкапы, направления (изм/удаление), возврат проекта
+                      </td>
+                      <td>Да</td>
+                      <td>—</td>
+                      <td>—</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td>Создать направление</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>—</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td>Создать проект</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td>Редактировать / завершить свой проект</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                    </tr>
+                    <tr>
+                      <td>Удалить проект</td>
+                      <td>Да</td>
+                      <td>Да (свой)</td>
+                      <td>—</td>
+                      <td>—</td>
+                    </tr>
+                    <tr>
+                      <td>Добавить задачу (участник проекта)</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                    </tr>
+                    <tr>
+                      <td>Редактировать / завершить задачу (владелец, создатель, исполнитель)</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                    </tr>
+                    <tr>
+                      <td>Удалить задачу</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>Да</td>
+                      <td>—</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p className="panel-note panel-note--tight">
+                Email пользователя используется только для дублирования уведомлений письмом (если на
+                сервере настроен SMTP).
+              </p>
+            </details>
+
             <div className="users-admin">
               <div className="users-admin__list-wrap">
                 <ul className="users-list">
@@ -771,6 +918,7 @@ export function AdminPanel({
                           <span className="user-row__login">{displayName}</span>
                           <span className="user-row__meta">
                             {displayName !== user.login ? `@${user.login} · ` : ''}
+                            {user.email ? `${user.email} · ` : ''}
                             создан {formatDate(user.createdAt.slice(0, 10))}
                           </span>
                         </span>
@@ -836,6 +984,27 @@ export function AdminPanel({
                   errors={userNameErrors}
                   onChange={handleUserNameChange}
                 />
+
+                <div className="form-field">
+                  <label className="form-label" htmlFor="admin-user-email">
+                    Email <span className="form-optional">для уведомлений, необязательно</span>
+                  </label>
+                  <input
+                    id="admin-user-email"
+                    name="admin-user-email"
+                    type="email"
+                    className={`form-input${userError && /email/i.test(userError) ? ' is-invalid' : ''}`}
+                    placeholder="name@example.com"
+                    value={newUserEmail}
+                    maxLength={120}
+                    autoComplete="off"
+                    onChange={(event) => {
+                      setNewUserEmail(event.target.value);
+                      if (userError) setUserError('');
+                      if (userSuccess) setUserSuccess('');
+                    }}
+                  />
+                </div>
 
                 <div className="form-row">
                   <div className="form-field">
@@ -925,7 +1094,8 @@ export function AdminPanel({
 
                 <p className="panel-note panel-note--tight">
                   Созданные пользователи входят в систему под своим логином и паролем, могут сами
-                  сменить ФИО и аватар в профиле. Раздел «Админка» доступен только администратору.
+                  сменить ФИО, email и аватар в профиле. Раздел «Админка» доступен только
+                  администратору.
                 </p>
               </form>
 
@@ -937,6 +1107,128 @@ export function AdminPanel({
                 />
               ) : null}
             </div>
+          </section>
+
+          <section className="panel-card panel-card--wide" aria-labelledby="admin-audit-title">
+            <div className="panel-card__head">
+              <span className="panel-card__icon panel-card__icon--orange" aria-hidden="true">
+                <HistoryIcon />
+              </span>
+              <div>
+                <h2 id="admin-audit-title">Журнал аудита</h2>
+                <p>
+                  Входы, изменения пользователей, проектов, задач, направлений и резервных копий.
+                </p>
+              </div>
+            </div>
+
+            <form
+              className="audit-filters"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void loadAudit(0, false);
+              }}
+            >
+              <div className="form-field">
+                <label className="form-label" htmlFor="audit-search">
+                  Поиск
+                </label>
+                <input
+                  id="audit-search"
+                  name="audit-search"
+                  type="search"
+                  className="form-input"
+                  placeholder="Пользователь, проект, задача..."
+                  value={auditQuery}
+                  maxLength={120}
+                  onChange={(event) => setAuditQuery(event.target.value)}
+                />
+              </div>
+              <div className="form-field">
+                <label className="form-label" htmlFor="audit-action">
+                  Действие
+                </label>
+                <select
+                  id="audit-action"
+                  name="audit-action"
+                  className="form-input form-select"
+                  value={auditAction}
+                  onChange={(event) => setAuditAction(event.target.value)}
+                >
+                  <option value="">Все действия</option>
+                  {Object.entries(AUDIT_ACTION_LABELS).map(([action, label]) => (
+                    <option key={action} value={action}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button type="submit" className="btn btn--primary btn--sm" disabled={auditLoading}>
+                {auditLoading ? 'Загрузка…' : 'Применить'}
+              </button>
+            </form>
+
+            {auditError ? (
+              <p className="form-error-banner form-error-banner--compact" role="alert">
+                <AlertIcon />
+                <span>{auditError}</span>
+              </p>
+            ) : null}
+
+            <p className="audit-summary">
+              Показано {auditEntries.length} из {auditTotal} записей
+            </p>
+
+            {auditEntries.length === 0 ? (
+              <p className="directions-empty">Записей аудита пока нет.</p>
+            ) : (
+              <ul className="audit-list">
+                {auditEntries.map((entry) => (
+                  <li key={entry.id} className="audit-row">
+                    <span className="audit-row__time">
+                      {new Date(entry.createdAt).toLocaleString('ru-RU', {
+                        day: '2-digit',
+                        month: '2-digit',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    <span className="audit-row__main">
+                      <span className="audit-row__head">
+                        <span className="audit-row__action">
+                          {AUDIT_ACTION_LABELS[entry.action] ?? entry.action}
+                        </span>
+                        <span className="audit-row__actor">
+                          {entry.actorName || entry.actorLogin || 'Система'}
+                          {entry.actorLogin && entry.actorName !== entry.actorLogin
+                            ? ` (@${entry.actorLogin})`
+                            : ''}
+                        </span>
+                      </span>
+                      <span className="audit-row__summary">{entry.summary}</span>
+                      {entry.entityName ? (
+                        <span className="audit-row__meta">
+                          Объект: {entry.entityName}
+                          {entry.ip ? ` · IP: ${entry.ip}` : ''}
+                        </span>
+                      ) : null}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {auditEntries.length < auditTotal ? (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => void loadAudit(auditEntries.length, true)}
+                disabled={auditLoading}
+              >
+                {auditLoading ? 'Загрузка…' : 'Показать ещё'}
+              </button>
+            ) : null}
           </section>
 
           <section className="panel-card panel-card--wide" aria-labelledby="admin-directions-title">

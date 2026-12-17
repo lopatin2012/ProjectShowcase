@@ -3,6 +3,7 @@ import { formatInteger, getTodayAnchor } from '../data/projects';
 import type { AccountOption, Session } from '../lib/auth';
 import {
   ApiError,
+  type AppNotification,
   completeProject,
   createProject,
   createTask,
@@ -25,6 +26,7 @@ import {
   type TaskInput,
   type TaskRecord,
 } from '../lib/projectsStore';
+import { getRoleCapabilities } from '../lib/permissions';
 import { showSyncNotice } from '../lib/sync';
 import { AppHeader } from './AppHeader';
 import { PlusIcon } from './icons';
@@ -45,6 +47,12 @@ interface WorkspaceProps {
   onCreateDirection: (name: string, colorId: string) => Promise<DirectionRecord>;
   onOpenAdmin: () => void;
   onLogout: () => void;
+  notifications: AppNotification[];
+  onMarkNotificationRead: (notificationId: string) => void | Promise<void>;
+  onMarkAllNotificationsRead: () => void | Promise<void>;
+  onOpenNotification: (notification: AppNotification) => void | Promise<void>;
+  focusProjectId: string | null;
+  onFocusProjectConsumed: () => void;
 }
 
 type ProjectModalState = { mode: 'create' } | { mode: 'edit' } | null;
@@ -77,8 +85,15 @@ export function Workspace({
   onCreateDirection,
   onOpenAdmin,
   onLogout,
+  notifications,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onOpenNotification,
+  focusProjectId,
+  onFocusProjectConsumed,
 }: WorkspaceProps) {
   const isAdmin = session.role === 'admin';
+  const capabilities = getRoleCapabilities(session.role);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [projectModal, setProjectModal] = useState<ProjectModalState>(null);
   const [taskModal, setTaskModal] = useState<TaskModalState>(null);
@@ -98,6 +113,14 @@ export function Workspace({
       setSelectedProjectId(null);
     }
   }, [selectedProjectId, selectedProject]);
+
+  useEffect(() => {
+    if (!focusProjectId) return;
+    if (projects.some((project) => project.id === focusProjectId)) {
+      setSelectedProjectId(focusProjectId);
+    }
+    onFocusProjectConsumed();
+  }, [focusProjectId, projects, onFocusProjectConsumed]);
 
   const visibleProjects = useMemo(
     () => filterProjectsByPeriod(projects, period, todayAnchor),
@@ -216,7 +239,8 @@ export function Workspace({
     const canToggle =
       isAdmin ||
       selectedProject.ownerId === currentAccount.id ||
-      (task.creatorId !== null && task.creatorId === currentAccount.id);
+      (task.creatorId !== null && task.creatorId === currentAccount.id) ||
+      task.assigneeIds.includes(currentAccount.id);
     if (!canToggle) return;
     try {
       const updated = await updateTask(selectedProject.id, taskId, selectedProject.version, {
@@ -276,6 +300,10 @@ export function Workspace({
         onBrandClick={() => setSelectedProjectId(null)}
         onOpenAdmin={isAdmin ? onOpenAdmin : undefined}
         onLogout={onLogout}
+        notifications={notifications}
+        onMarkNotificationRead={onMarkNotificationRead}
+        onMarkAllNotificationsRead={onMarkAllNotificationsRead}
+        onOpenNotification={onOpenNotification}
       />
 
       <main className={`workspace-main${isEmpty ? ' workspace-main--empty' : ''}`}>
@@ -287,6 +315,8 @@ export function Workspace({
             todayAnchor={todayAnchor}
             viewerId={currentAccount.id}
             viewerIsAdmin={isAdmin}
+            canDeleteProject={capabilities.deleteProject}
+            canDeleteTasks={capabilities.deleteTask}
             onBack={() => setSelectedProjectId(null)}
             onEditProject={() => setProjectModal({ mode: 'edit' })}
             onCompleteProject={handleCompleteProject}
@@ -306,16 +336,22 @@ export function Workspace({
           />
         ) : isEmpty ? (
           <div className="workspace-empty">
-            <button
-              type="button"
-              className="hero-add-button"
-              onClick={() => setProjectModal({ mode: 'create' })}
-            >
-              <span className="hero-add-button__icon" aria-hidden="true">
-                <PlusIcon />
-              </span>
-              <span>Добавить проект</span>
-            </button>
+            {capabilities.createProject ? (
+              <button
+                type="button"
+                className="hero-add-button"
+                onClick={() => setProjectModal({ mode: 'create' })}
+              >
+                <span className="hero-add-button__icon" aria-hidden="true">
+                  <PlusIcon />
+                </span>
+                <span>Добавить проект</span>
+              </button>
+            ) : (
+              <p className="workspace-empty__hint">
+                Проектов пока нет. Создавать проекты могут администратор, разработчик и инженер.
+              </p>
+            )}
           </div>
         ) : (
           <div className="project-board">
@@ -333,14 +369,16 @@ export function Workspace({
                   </strong>
                 </p>
               </div>
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => setProjectModal({ mode: 'create' })}
-              >
-                <PlusIcon />
-                <span>Добавить проект</span>
-              </button>
+              {capabilities.createProject ? (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  onClick={() => setProjectModal({ mode: 'create' })}
+                >
+                  <PlusIcon />
+                  <span>Добавить проект</span>
+                </button>
+              ) : null}
             </div>
 
             <div className="board-controls" role="group" aria-label="Период и сортировка проектов">
@@ -416,6 +454,7 @@ export function Workspace({
           accounts={accounts}
           currentAccountId={currentAccount.id}
           viewerIsAdmin={isAdmin}
+          canCreateDirection={capabilities.createDirection}
           onCreateDirection={onCreateDirection}
           onSave={handleSaveProject}
           onClose={() => setProjectModal(null)}

@@ -581,22 +581,62 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
   проверка статики/API/SQLite без Playwright; `Dockerfile`, `.dockerignore`, `docker-compose.yml`
   (volume `showcase-data` → `/data`).
 
+## Роли, аудит, уведомления и алертинг
+
+- **Матрица ролей** (`ROLE_CAPABILITIES` в `server/api.mjs`, `src/lib/permissions.ts`): `admin` —
+  всё; `developer` — создаёт направления и проекты, удаляет свои проекты и задачи; `engineer` —
+  создаёт проекты, не удаляет проекты и не создаёт направления; `shift` — не создаёт проекты и
+  направления, не удаляет задачи; все роли (включая сменного) могут добавлять задачи как участники
+  проекта и редактировать/завершать задачи, если они владелец проекта, создатель, исполнитель или
+  администратор. UI скрывает кнопки по тем же правилам (`capabilities` в `Workspace`/`ProjectDetail`/
+  `TaskTree`/`ProjectFormModal`), сервер возвращает `403` при обходе. Задачи удаляют только
+  администратор, владелец проекта или создатель (и роль не `shift`).
+- **Email пользователя:** колонка `users.email` (миграция `ALTER TABLE` при старте), необязательное
+  поле в профиле/админке (`ProfileModal`, `UserEditModal`, `AdminPanel`), валидация в
+  `normalizeEmail`/`validateEmail` (`server/security.mjs` и `src/lib/auth.ts`). В `auth.ts` также
+  восстановлены русские подписи ролей и сообщения (файл ранее содержал `???`).
+- **Аудит:** таблица `audit_log` (id, created_at, actor__, action, entity__, summary, details JSON,
+  ip), лимит 10000 записей (`trimAudit`). `writeAudit(req, ...)` вызывается в логине (успех,
+  неудача, блокировка rate limit), логауте, смене пароля/профиля, CRUD пользователей, проектов,
+  задач, направлений, скачивании/восстановлении бэкапа. `GET /api/audit?limit=&offset=&action=&q=`
+  только администратор; UI — секция «Журнал аудита» в `AdminPanel` (поиск, фильтр действия,
+  «Показать ещё»). При restore `audit_log` не затирается, запись `backup.restored` добавляется после.
+- **Уведомления:** таблица `notifications` (id, user_id, type, title, message, project_id, task_id,
+  actor_id, created_at, read_at) + `email_outbox` (очередь писем). `createNotifications(...)`
+  исключает автора действия, пишет in-app записи, бампает `notifications_revision` (входит в
+  `/api/revision` и `/api/bootstrap` `notifications`), а при настроенном SMTP и наличии email
+  кладёт письмо в outbox. События: создание пользователя (welcome), проект создан/изменён
+  (новые участники/владелец)/завершён/возвращён/удалён, задача создана/назначена/изменена
+  (завершение/срок)/удалена, сброс пароля/смена роли админом. API: `GET /api/notifications`,
+  `POST /api/notifications/:id/read`, `POST /api/notifications/read-all`. UI: `NotificationsMenu`
+  (колокольчик с бейджем в `AppHeader`, «Прочитать все», клик открывает проект через
+  `focusProjectId` в `Workspace`). Polling в `App` обновляет уведомления при изменении ревизии.
+- **Почта/алертинг:** `server/mailer.mjs` — SMTP-клиент без зависимостей (`net`/`tls`, EHLO,
+  STARTTLS, AUTH PLAIN/LOGIN, UTF-8 base64, несколько получателей); `server/alerting.mjs` —
+  `sendAlert`, состояние/кулдаун. Переменные: `SMTP_HOST/PORT/SECURE/USER/PASS/FROM`,
+  `SMTP_TLS_REJECT_UNAUTHORIZED`, `SMTP_TIMEOUT_MS`, `ALERT_EMAIL_TO`, `ALERT_COOLDOWN_SECONDS`,
+  `ALERT_STATE_FILE`, `APP_URL`. `scripts/check-health.mjs` проверяет `/api/health`, шлёт алерт при
+  падении и письмо о восстановлении (кулдаун), `scripts/backup-db.mjs` шлёт алерт при ошибке.
+  `/api/health` проверяет `SELECT 1` и возвращает `uptimeSeconds`. В `docker-compose.yml` добавлен
+  сервис `monitor` (цикл `check-health.mjs`), SMTP-переменные проброшены в `showcase`, `backup`,
+  `monitor`; `Dockerfile` копирует `scripts/check-health.mjs` (и `server/` с mailer/alerting).
+  Outbox-воркер в API чистит очередь каждые 10с (`EMAIL_OUTBOX_MAX_ATTEMPTS=5`), таймер `.unref()`.
+- **Тесты:** `tests/server/roles-audit-notifications.test.mjs` (матрица ролей, аудит/фильтры,
+  уведомления/прочтение/ревизии), `tests/server/mailer.test.mjs` (фейковый SMTP, AUTH PLAIN, UTF-8),
+  `tests/e2e/features.test.mjs` (колокольчик, переход к проекту, журнал аудита, матрица ролей).
+
 ## Что ещё остаётся (актуальный бэклог)
 
-Серверная авторизация/RBAC, сброс и смена паролей, права владельцев, автообновление вкладок,
-HTTPS/Caddy, автобэкапы, мониторинг, линтер/форматтер, Dependabot и автозапуск Linux уже сделаны.
+Серверная авторизация/RBAC, права ролей, журнал аудита, уведомления в интерфейсе, email-алертинг,
+HTTPS/Caddy, автобэкапы, мониторинг, линтер/форматтер, Dependabot и автозапуск Linux сделаны.
 
 1. **Эксплуатация:** настроить на сервере домен/DNS, `DEPLOY_*`/`DEPLOY_ENABLED=true`,
    `DEPLOY_HEALTH_URL`, внешний uptime-монитор; при приватном GHCR — `sudo docker login ghcr.io`
-   или `GHCR_USER`/`GHCR_TOKEN` в `.env`; проверить живой HTTPS/ACME на реальном домене.
+   или `GHCR_USER`/`GHCR_TOKEN` в `.env`; проверить живой HTTPS/ACME на реальном домене; заполнить
+   SMTP/`ALERT_EMAIL_TO`/`APP_URL` в `.env` и проверить доставку писем.
 2. **Windows-автозапуск:** отложен пользователем; скрипты `deploy/windows/*` готовы, нужно один раз
    запустить `install-autostart.ps1` от администратора на целевом ПК. Для Windows без Docker
    автобэкап можно повесить отдельной задачей планировщика на `npm run backup`.
-3. **Аудит действий:** журнал аудита (кто/когда/что изменил, входы/сбросы паролей) не ведётся.
-4. **Роли:** `developer`/`engineer`/`shift` сейчас не различаются по правам — все не-администраторы
-   работают по правилам владельца проекта/задачи; отдельная матрица прав ролей не реализована.
-5. **Уведомления и алертинг:** есть `/api/health`, `npm run healthcheck` и healthcheck Docker, но нет
-   внешних алертов (email/Telegram/Healthchecks.io) и уведомлений пользователям о задачах/сроках.
-6. **Тесты (опционально):** E2E покрывает 2 ключевых сценария; нет автотестов на
-   `backup-db.mjs`/`check-health.mjs`, Caddy/HTTPS и визуальную регрессию (ручные сценарии лежат
-   вне репозитория в `visual-check`).
+3. **Тесты (опционально):** нет автотестов на `scripts/backup-db.mjs` (алерт при ошибке),
+   `scripts/check-health.mjs` (состояние/восстановление), Caddy/HTTPS и визуальную регрессию; ручные
+   сценарии лежат вне репозитория в `visual-check`. E2E теперь 3 сценария.

@@ -69,10 +69,23 @@
   без перезагрузки (info-баннер). `Workspace` все мутации async через `dataApi`; при 409 заменяет
   проект на `error.currentProject`, закрывает модалку и показывает баннер; при 401 — сессия
   истекла. `ProjectRecord`/`DirectionRecord` имеют `version` (fallback 1 в sanitize).
-- **Права на API**: не-админ создаёт проект только с собой владельцем и в `memberIds`; изменяет/
-  удаляет только свой проект; не меняет `ownerId`; reopen и изменения/удаление направлений — только
-  админ; задачи меняет владелец проекта или создатель задачи (новую задачу — участник проекта,
-  creatorId ставит сервер); исполнители только из участников. В UI кнопки скрыты по тем же правилам.
+- **Права на API и роли**: `ROLE_CAPABILITIES` в `server/api.mjs` и `src/lib/permissions.ts`:
+  admin — всё; developer — создаёт направления/проекты, удаляет свои проекты; engineer — создаёт
+  проекты, но не удаляет проекты и не создаёт направления; shift — не создаёт проекты/направления и
+  не удаляет задачи. Все роли (как участники/исполнители) добавляют задачи и редактируют/завершают
+  задачи, если они владелец проекта, создатель, исполнитель или админ; удаление задачи — админ,
+  владелец проекта или создатель, и роль не shift. Не-админ создаёт проект только с собой владельцем
+  и в `memberIds`, удаляет/изменяет только свой проект, не меняет `ownerId`; reopen и
+  изменения/удаление направлений — только админ. В UI кнопки скрыты по тем же `capabilities`.
+- **Аудит/уведомления/почта**: `audit_log` (до 10000 записей, `writeAudit`, `GET /api/audit` только
+  админ, UI «Журнал аудита» в `AdminPanel`), `notifications` + `email_outbox` (`createNotifications`,
+  `notifications_revision` в `/api/revision` и `/api/bootstrap`, API `/api/notifications*`, колокольчик
+  `NotificationsMenu` в `AppHeader`, клик открывает проект через `focusProjectId` в `Workspace`).
+  `users.email` необязателен (миграция `ALTER TABLE`); `server/mailer.mjs` — SMTP на `net`/`tls` без
+  зависимостей, `server/alerting.mjs` — алерты/кулдаун; `scripts/check-health.mjs` и
+  `scripts/backup-db.mjs` шлют письма при сбоях (`SMTP_*`, `ALERT_EMAIL_TO`, `ALERT_COOLDOWN_SECONDS`,
+  `ALERT_STATE_FILE`, `APP_URL`); в compose сервис `monitor`. Новые поля/таблицы не забывать в
+  `restore` (уведомления/outbox чистятся, аудит сохраняется) и в `publicAccount/publicUser`.
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.

@@ -268,3 +268,22 @@ export function ChevronRightIcon(props: IconProps) {
     </IconBase>
   );
 }
+
+export function BellIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M6.2 9.8a5.8 5.8 0 0 1 11.6 0c0 3.4 1.2 4.8 1.8 5.5H4.4c.6-.7 1.8-2.1 1.8-5.5Z" />
+      <path d="M9.8 18.2a2.3 2.3 0 0 0 4.4 0" />
+    </IconBase>
+  );
+}
+
+export function HistoryIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3" />
+      <path d="M4.5 4.8v4.4h4.4" />
+      <path d="M12 8.2V12l2.7 1.7" />
+    </IconBase>
+  );
+}

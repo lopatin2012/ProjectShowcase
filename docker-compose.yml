@@ -9,6 +9,15 @@ services:
       PORT: 4173
       HOST: 0.0.0.0
       SHOWCASE_DB_PATH: /data/showcase.sqlite
+      APP_URL: ${APP_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
+      SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-15000}
     ports:
       - '127.0.0.1:${SHOWCASE_PORT:-4173}:4173'
     volumes:
@@ -65,6 +74,15 @@ services:
       SHOWCASE_BACKUP_DIR: /backups
       BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
       BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
+      SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-15000}
     volumes:
       - showcase-data:/data
       - showcase-backups:/backups
@@ -74,6 +92,43 @@ services:
         while true; do
           node scripts/backup-db.mjs || echo "backup failed" >&2
           sleep "$$BACKUP_INTERVAL_SECONDS"
+        done
+    healthcheck:
+      disable: true
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
+
+  monitor:
+    image: ghcr.io/lopatin2012/projectshowcase:latest
+    build: .
+    restart: unless-stopped
+    depends_on:
+      showcase:
+        condition: service_healthy
+    environment:
+      HEALTHCHECK_URL: http://showcase:4173/api/health
+      HEALTHCHECK_TIMEOUT_MS: ${HEALTHCHECK_TIMEOUT_MS:-5000}
+      HEALTHCHECK_INTERVAL_SECONDS: ${HEALTHCHECK_INTERVAL_SECONDS:-300}
+      ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+      ALERT_COOLDOWN_SECONDS: ${ALERT_COOLDOWN_SECONDS:-900}
+      ALERT_STATE_FILE: /tmp/alert-state.json
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
+      SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-15000}
+    entrypoint: ['sh', '-c']
+    command:
+      - |
+        while true; do
+          node scripts/check-health.mjs || true
+          sleep "$$HEALTHCHECK_INTERVAL_SECONDS"
         done
     healthcheck:
       disable: true

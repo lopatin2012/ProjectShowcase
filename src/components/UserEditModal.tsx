@@ -2,10 +2,12 @@ import { type FormEvent, useState } from 'react';
 import {
   ASSIGNABLE_ROLES,
   type AssignableRole,
+  normalizeEmail,
   normalizePersonName,
   ROLE_LABELS,
   type UserRecord,
   updateUserByAdmin,
+  validateEmail,
 } from '../lib/auth';
 import { AvatarEditor } from './AvatarEditor';
 import { AlertIcon } from './icons';
@@ -26,6 +28,7 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
     firstName: user.firstName,
     middleName: user.middleName,
   });
+  const [email, setEmail] = useState(user.email ?? '');
   const [newPassword, setNewPassword] = useState('');
   const [errors, setErrors] = useState<PersonNameErrors>({});
   const [formError, setFormError] = useState('');
@@ -58,6 +61,14 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
       return;
     }
 
+    const normalizedEmail = normalizeEmail(email);
+    const emailError = validateEmail(normalizedEmail);
+    if (emailError) {
+      setFormError(emailError);
+      document.getElementById('user-edit-email')?.focus();
+      return;
+    }
+
     if (newPassword && newPassword.length < 8) {
       setFormError('Пароль должен содержать минимум 8 символов');
       document.getElementById('user-edit-password')?.focus();
@@ -69,6 +80,7 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
       lastName,
       firstName,
       middleName,
+      email: normalizedEmail,
       avatar,
       role,
       ...(newPassword ? { password: newPassword } : {}),
@@ -107,6 +119,26 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
           errors={errors}
           onChange={handleNameChange}
         />
+
+        <div className="form-field">
+          <label className="form-label" htmlFor="user-edit-email">
+            Email <span className="form-optional">для уведомлений, необязательно</span>
+          </label>
+          <input
+            id="user-edit-email"
+            name="user-edit-email"
+            type="email"
+            className="form-input"
+            placeholder="name@example.com"
+            value={email}
+            maxLength={120}
+            autoComplete="off"
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (formError) setFormError('');
+            }}
+          />
+        </div>
 
         <div className="form-field">
           <label className="form-label" htmlFor="user-edit-role">

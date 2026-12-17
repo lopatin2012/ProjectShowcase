@@ -4,6 +4,7 @@ export const SESSION_COOKIE = 'showcase_session';
 export const DEFAULT_ADMIN_LOGIN = 'admin';
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
 export const MAX_NAME_LENGTH = 60;
+export const MAX_EMAIL_LENGTH = 120;
 export const MAX_AVATAR_DATA_LENGTH = 2_500_000;
 export const MIN_PASSWORD_LENGTH = 8;
 
@@ -86,11 +87,23 @@ export function sanitizeAvatar(value) {
   return value;
 }
 
+export function normalizeEmail(value) {
+  if (typeof value !== 'string') return '';
+  return value.trim().toLowerCase().slice(0, MAX_EMAIL_LENGTH);
+}
+
+export function validateEmail(email) {
+  if (!email) return null;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'Некорректный email';
+  return null;
+}
+
 export function normalizeProfileInput(raw) {
   return {
     lastName: normalizePersonName(raw?.lastName),
     firstName: normalizePersonName(raw?.firstName),
     middleName: normalizePersonName(raw?.middleName),
+    email: normalizeEmail(raw?.email),
     avatar: sanitizeAvatar(raw?.avatar),
   };
 }
@@ -98,6 +111,8 @@ export function normalizeProfileInput(raw) {
 export function validateProfile(profile) {
   if (!profile.lastName) return 'Введите фамилию';
   if (!profile.firstName) return 'Введите имя';
+  const emailError = validateEmail(profile.email);
+  if (emailError) return emailError;
   return null;
 }
 

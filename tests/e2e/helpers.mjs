@@ -137,10 +137,11 @@ export async function logout(page) {
 
 export async function createUserInAdmin(
   page,
-  { login: loginName, password, lastName, firstName, role = 'developer' },
+  { login: loginName, password, lastName, firstName, role = 'developer', email = '' },
 ) {
   await page.locator('#admin-user-last-name').fill(lastName);
   await page.locator('#admin-user-first-name').fill(firstName);
+  if (email) await page.locator('#admin-user-email').fill(email);
   await page.locator('#admin-user-login').fill(loginName);
   await page.locator('#admin-user-password').fill(password);
   await page.locator('#admin-user-role').selectOption(role);

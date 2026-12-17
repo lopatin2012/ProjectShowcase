@@ -1,6 +1,8 @@
 import { type AccountOption, getAccountDisplayName, ROLE_LABELS } from '../lib/auth';
+import type { AppNotification } from '../lib/dataApi';
 import { BrandMark } from './BrandMark';
 import { ArrowLeftIcon, LogoutIcon, SettingsIcon } from './icons';
+import { NotificationsMenu } from './NotificationsMenu';
 import { UserAvatar } from './UserAvatar';
 
 interface AppHeaderProps {
@@ -11,6 +13,10 @@ interface AppHeaderProps {
   onLogout: () => void;
   onOpenAdmin?: () => void;
   onBackToProjects?: () => void;
+  notifications?: AppNotification[];
+  onMarkNotificationRead?: (notificationId: string) => void | Promise<void>;
+  onMarkAllNotificationsRead?: () => void | Promise<void>;
+  onOpenNotification?: (notification: AppNotification) => void | Promise<void>;
 }
 
 export function AppHeader({
@@ -21,6 +27,10 @@ export function AppHeader({
   onLogout,
   onOpenAdmin,
   onBackToProjects,
+  notifications = [],
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onOpenNotification,
 }: AppHeaderProps) {
   const displayName = getAccountDisplayName(currentAccount);
 
@@ -40,6 +50,13 @@ export function AppHeader({
       </button>
 
       <div className="app-header__actions">
+        <NotificationsMenu
+          notifications={notifications}
+          onMarkRead={onMarkNotificationRead ?? (() => undefined)}
+          onMarkAllRead={onMarkAllNotificationsRead ?? (() => undefined)}
+          onOpenNotification={onOpenNotification ?? (() => undefined)}
+        />
+
         <button
           type="button"
           className="app-header__user"

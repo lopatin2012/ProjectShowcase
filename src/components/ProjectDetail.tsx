@@ -26,6 +26,8 @@ interface ProjectDetailProps {
   todayAnchor: number;
   viewerId: string;
   viewerIsAdmin: boolean;
+  canDeleteProject: boolean;
+  canDeleteTasks: boolean;
   onBack: () => void;
   onEditProject: () => void;
   onCompleteProject: () => void;
@@ -44,6 +46,8 @@ export function ProjectDetail({
   todayAnchor,
   viewerId,
   viewerIsAdmin,
+  canDeleteProject,
+  canDeleteTasks,
   onBack,
   onEditProject,
   onCompleteProject,
@@ -140,14 +144,16 @@ export function ProjectDetail({
                   <PencilIcon />
                   <span>Изменить</span>
                 </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm project-delete-button"
-                  onClick={onDeleteProject}
-                >
-                  <TrashIcon />
-                  <span>Удалить</span>
-                </button>
+                {canDeleteProject ? (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm project-delete-button"
+                    onClick={onDeleteProject}
+                  >
+                    <TrashIcon />
+                    <span>Удалить</span>
+                  </button>
+                ) : null}
               </>
             ) : null}
           </div>
@@ -263,6 +269,7 @@ export function ProjectDetail({
             viewerIsAdmin={viewerIsAdmin}
             projectOwnerId={project.ownerId}
             canCreateTasks={canCreateTasks}
+            canDeleteTasks={canDeleteTasks}
             onAddSubtask={(parentTaskId) => onAddTask(parentTaskId)}
             onEditTask={onEditTask}
             onDeleteTask={onDeleteTask}

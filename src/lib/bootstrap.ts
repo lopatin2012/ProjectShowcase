@@ -1,5 +1,5 @@
 import { type AccountOption, fetchAccounts, fetchCurrentAuth, type Session } from './auth';
-import { fetchBootstrap } from './dataApi';
+import { type AppNotification, fetchBootstrap } from './dataApi';
 import type { DirectionRecord } from './directionsStore';
 import type { ProjectRecord } from './projectsStore';
 import { clearSyncNotice, showSyncNotice } from './sync';
@@ -18,6 +18,7 @@ let bootstrapSession: Session | null = null;
 let bootstrapAccounts: AccountOption[] = [];
 let bootstrapProjects: ProjectRecord[] = [];
 let bootstrapDirections: DirectionRecord[] = [];
+let bootstrapNotifications: AppNotification[] = [];
 let bootstrapDefaultAdminPassword = false;
 
 export function getBootstrapSession(): Session | null {
@@ -34,6 +35,10 @@ export function getBootstrapProjects(): ProjectRecord[] {
 
 export function getBootstrapDirections(): DirectionRecord[] {
   return bootstrapDirections;
+}
+
+export function getBootstrapNotifications(): AppNotification[] {
+  return bootstrapNotifications;
 }
 
 export function getBootstrapDefaultAdminPassword(): boolean {
@@ -61,6 +66,7 @@ export async function bootstrapApp(): Promise<void> {
     const data = await fetchBootstrap();
     bootstrapProjects = data.projects;
     bootstrapDirections = data.directions;
+    bootstrapNotifications = data.notifications ?? [];
     clearSyncNotice();
   } catch {
     showSyncNotice('Не удалось загрузить данные с сервера.', 'offline');

@@ -5,11 +5,25 @@ import { clearSyncNotice, showSyncNotice } from './sync';
 export interface Revision {
   projects: number;
   directions: number;
+  notifications: number;
+}
+
+export interface AppNotification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  projectId: string;
+  taskId: string;
+  actorId: string;
+  createdAt: string;
+  readAt: string | null;
 }
 
 export interface BootstrapData {
   projects: ProjectRecord[];
   directions: DirectionRecord[];
+  notifications: AppNotification[];
   revision: Revision;
 }
 
@@ -36,7 +50,7 @@ export class ApiError extends Error {
   }
 }
 
-let knownRevision: Revision = { projects: 0, directions: 0 };
+let knownRevision: Revision = { projects: 0, directions: 0, notifications: 0 };
 
 export function getKnownRevision(): Revision {
   return knownRevision;
@@ -49,6 +63,7 @@ function rememberRevision(payload: { revision?: unknown } | null): void {
   knownRevision = {
     projects: Number(revision.projects) || 0,
     directions: Number(revision.directions) || 0,
+    notifications: Number(revision.notifications) || 0,
   };
 }
 
@@ -129,6 +144,102 @@ export async function fetchRevision(): Promise<Revision> {
     trackRevision: false,
   });
   return data.revision;
+}
+
+export async function fetchNotifications(): Promise<{
+  notifications: AppNotification[];
+  unreadCount: number;
+}> {
+  return apiRequest<{ notifications: AppNotification[]; unreadCount: number }>(
+    '/api/notifications',
+    undefined,
+    { trackRevision: false },
+  );
+}
+
+export async function markNotificationRead(notificationId: string): Promise<{
+  notification: AppNotification;
+  unreadCount: number;
+}> {
+  return apiRequest<{ notification: AppNotification; unreadCount: number }>(
+    `/api/notifications/${encodeURIComponent(notificationId)}/read`,
+    { method: 'POST' },
+    { trackRevision: false },
+  );
+}
+
+export async function markAllNotificationsRead(): Promise<{ ok: boolean; unreadCount: number }> {
+  return apiRequest<{ ok: boolean; unreadCount: number }>(
+    '/api/notifications/read-all',
+    {
+      method: 'POST',
+    },
+    { trackRevision: false },
+  );
+}
+
+export interface AuditEntry {
+  id: number;
+  createdAt: string;
+  actorId: string;
+  actorLogin: string;
+  actorName: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  entityName: string;
+  summary: string;
+  details: Record<string, unknown>;
+  ip: string;
+}
+
+export interface AuditResponse {
+  entries: AuditEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+  actions: string[];
+}
+
+export const AUDIT_ACTION_LABELS: Record<string, string> = {
+  'auth.login': 'Вход',
+  'auth.login_failed': 'Неудачный вход',
+  'auth.login_blocked': 'Вход заблокирован',
+  'auth.logout': 'Выход',
+  'auth.password_changed': 'Смена пароля',
+  'auth.profile_updated': 'Профиль',
+  'user.created': 'Создание пользователя',
+  'user.updated': 'Изменение пользователя',
+  'user.password_reset': 'Сброс пароля',
+  'user.deleted': 'Удаление пользователя',
+  'project.created': 'Создание проекта',
+  'project.updated': 'Изменение проекта',
+  'project.completed': 'Завершение проекта',
+  'project.reopened': 'Возврат проекта',
+  'project.deleted': 'Удаление проекта',
+  'task.created': 'Создание задачи',
+  'task.updated': 'Изменение задачи',
+  'task.deleted': 'Удаление задачи',
+  'direction.created': 'Создание направления',
+  'direction.updated': 'Изменение направления',
+  'direction.deleted': 'Удаление направления',
+  'backup.downloaded': 'Скачивание бэкапа',
+  'backup.restored': 'Восстановление базы',
+};
+
+export async function fetchAuditLog(params: {
+  limit?: number;
+  offset?: number;
+  action?: string;
+  query?: string;
+}): Promise<AuditResponse> {
+  const search = new URLSearchParams();
+  if (params.limit) search.set('limit', String(params.limit));
+  if (params.offset) search.set('offset', String(params.offset));
+  if (params.action) search.set('action', params.action);
+  if (params.query) search.set('q', params.query);
+  const suffix = search.toString() ? `?${search.toString()}` : '';
+  return apiRequest<AuditResponse>(`/api/audit${suffix}`, undefined, { trackRevision: false });
 }
 
 export async function createProject(data: ProjectInput): Promise<ProjectRecord> {
