@@ -44,8 +44,8 @@ interface ProjectFormModalProps {
   currentAccountId: string;
   /** Only administrator can assign another owner. */
   viewerIsAdmin: boolean;
-  onCreateDirection: (name: string, colorId: string) => DirectionRecord;
-  onSave: (data: ProjectInput) => void;
+  onCreateDirection: (name: string, colorId: string) => Promise<DirectionRecord>;
+  onSave: (data: ProjectInput) => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -123,6 +123,7 @@ export function ProjectFormModal({
   };
 
   const [addingDirection, setAddingDirection] = useState(directions.length === 0);
+  const [addingDirectionBusy, setAddingDirectionBusy] = useState(false);
   const [newDirectionName, setNewDirectionName] = useState('');
   const [newDirectionColorId, setNewDirectionColorId] = useState(() =>
     pickNextDirectionColorId(directions),
@@ -161,7 +162,8 @@ export function ProjectFormModal({
     });
   };
 
-  const handleAddDirection = () => {
+  const handleAddDirection = async () => {
+    if (addingDirectionBusy) return;
     const trimmed = normalizeDirectionName(newDirectionName);
 
     if (!trimmed) {
@@ -175,20 +177,29 @@ export function ProjectFormModal({
       return;
     }
 
-    const direction = onCreateDirection(trimmed, newDirectionColorId);
-    setCategoryId(direction.id);
-    setAddingDirection(false);
-    setNewDirectionName('');
-    setNewDirectionError('');
-    if (errors.categoryId) {
-      setErrors((current) => ({ ...current, categoryId: undefined }));
+    setAddingDirectionBusy(true);
+    try {
+      const direction = await onCreateDirection(trimmed, newDirectionColorId);
+      setCategoryId(direction.id);
+      setAddingDirection(false);
+      setNewDirectionName('');
+      setNewDirectionError('');
+      if (errors.categoryId) {
+        setErrors((current) => ({ ...current, categoryId: undefined }));
+      }
+    } catch (error) {
+      setNewDirectionError(
+        error instanceof Error ? error.message : 'Не удалось добавить направление',
+      );
+    } finally {
+      setAddingDirectionBusy(false);
     }
   };
 
   const handleDirectionKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'Enter') {
       event.preventDefault();
-      handleAddDirection();
+      void handleAddDirection();
       return;
     }
     if (event.key === 'Escape') {
@@ -420,7 +431,8 @@ export function ProjectFormModal({
                 <button
                   type="button"
                   className="btn btn--primary btn--sm"
-                  onClick={handleAddDirection}
+                  onClick={() => void handleAddDirection()}
+                  disabled={addingDirectionBusy}
                 >
                   Добавить
                 </button>

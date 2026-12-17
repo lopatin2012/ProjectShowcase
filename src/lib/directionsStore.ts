@@ -34,6 +34,7 @@ export interface DirectionRecord {
   name: string;
   colorId: string;
   createdAt: string;
+  version: number;
 }
 
 const DIRECTIONS_KEY = 'project-showcase:directions:v1';
@@ -134,6 +135,10 @@ function sanitizeDirection(raw: unknown): DirectionRecord | null {
         : DEFAULT_DIRECTION_COLOR_ID,
     createdAt:
       typeof candidate.createdAt === 'string' ? candidate.createdAt : new Date().toISOString(),
+    version:
+      typeof candidate.version === 'number' && Number.isFinite(candidate.version)
+        ? Math.max(1, Math.round(candidate.version))
+        : 1,
   };
 }
 
@@ -200,6 +205,7 @@ export function reconcileDirections(
       name,
       colorId: legacy?.colorId ?? pickNextDirectionColorId(next),
       createdAt: project.createdAt,
+      version: 1,
     });
   }
 

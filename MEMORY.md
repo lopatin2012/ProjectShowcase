@@ -278,10 +278,14 @@
   `assigneeId`→`assigneeIds`, мобильный 390×844. Старые проверки `option:checked` и выбора
   «Не назначен» для очистки относятся к одиночному select; теперь очистка — кнопкой × на чипе.
 - `npm test`: `scripts/smoke-test.mjs` (статики+заголовки, 401 без сессии, неверный пароль, вход
-  admin → HttpOnly cookie, `/api/users` без паролей, создание пользователя, 403 для обычного
-  пользователя на админ-эндпоинты и чужой проект, валидация, сохранение сессии/данных после
-  перезапуска) + `scripts/migration-test.mjs` (старая SQLite с plaintext credentials/users →
-  scrypt-хеши, старые ключи удалены, проекты сохранены, rate limit 429 после 5 ошибок).
+  admin → HttpOnly cookie, granular `/api/projects`/`/api/directions`/`/tasks`, 409 conflict,
+  автозадача переноса, `/api/users` без паролей, 403 обычному пользователю, персист после
+  перезапуска) + `scripts/migration-test.mjs` (старая SQLite с plaintext credentials/users и JSON
+  projects/directions → scrypt-хеши + нормализованные таблицы, `app_state` пуст, rate limit 429).
+- `sync-conflict-test.mjs` (temp visual-check, актуальный): два браузера admin; A создаёт
+  проект/меняет/добавляет задачу — B видит изменения по focus-синку и 7-секундному polling без
+  перезагрузки; устаревшее сохранение B получает 409, показывает уведомление и обновлённые данные,
+  повторное сохранение проходит (`version` растёт 1→5).
 - `auth-security-test.mjs` (файл в temp `visual-check`, актуальный): UI-вход через серверную
   сессию (cookie HttpOnly, нет auth-ключей в localStorage), создание пользователей в админке,
   ограничения владельца (edit/delete/complete только owner/admin, 403 при прямом API-запросе),
@@ -362,46 +366,56 @@
   скрывается на ≤1100px, роль и имя — на ≤900px, на ≤600px остаётся только кнопка-аватар 38px.
 
 ## База данных, безопасность и синхронизация
-- `server/api.mjs`: `createApiMiddleware()` открывает SQLite (`node:sqlite`, `DatabaseSync`, WAL)
-  и создаёт таблицы `app_state(key, value, updated_at)`, `users(... password_hash, is_admin ...)`,
-  `sessions(token_hash, user_id, remember, expires_at, created_at)`, `login_attempts(attempt_key,
-  attempts, reset_at)`. Путь по умолчанию `<root>/data/showcase.sqlite`, переопределяется
-  `SHOWCASE_DB_PATH`. `server/security.mjs`: scrypt-хеши (`scrypt$salt$hash`), `timingSafeEqual`,
-  токен сессии (32 random bytes base64url, в БД только sha256), cookie `showcase_session` HttpOnly
-  SameSite=Lax (Secure при https), валидация профилей/логинов/аватаров.
-- Миграция при старте: если нет пользователя `admin`, старые ключи `app_state`
-  (`credentials/admin-profile/users`) переносятся в таблицу `users` с хешированием паролей; старые
-  ключи всегда удаляются из `app_state`. `app_state` теперь хранит только `projects` и `directions`.
-- API: `GET /api/health` (публичный); `POST /api/auth/login` (rate limit 5 ошибок/10 мин по IP+логин
-  → 429), `POST /api/auth/logout`, `GET /api/auth/me` (`{session,account}` или null),
-  `POST /api/auth/change-password` (проверяет текущий, ≥4 символов, удаляет другие сессии),
-  `PATCH /api/auth/profile`; `GET /api/accounts` (любой авторизованный), `GET/POST /api/users`,
-  `PATCH/DELETE /api/users/:id` (админ); `GET/PUT /api/state` и `PUT/DELETE /api/storage/:key` —
-  только авторизованные и только `projects`/`directions`. Все изменяющие запросы с `Origin` обязаны
-  совпадать с `Host` (CSRF). Тело до 32 МБ; коллекции валидируются/нормализуются на сервере
-  (`sanitizeProjectsPayload`/`sanitizeDirectionsPayload`), права проверяются по diff
-  (`authorizeProjectsChange`/`authorizeDirectionsChange`). Middleware встроен в `vite.config.ts`
-  для `dev`/`preview`; `server/index.mjs` — standalone-сервер (`serve`/`lan`), добавляет
-  security-заголовки (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`,
-  `Permissions-Policy`).
-- `src/lib/persistence.ts`: хранит только `projects`/`directions`; `initPersistenceBase()` патчит
-  `Storage.prototype.setItem/removeItem/clear` и удаляет старые локальные auth-ключи
-  (`credentials/admin-profile/users/session/db-synced`); `hydratePersistenceFromServer()` вызывается
-  после логина/восстановления сессии (`GET /api/state`) и пишет значения в localStorage;
-  `deactivatePersistence()` + `clearCachedCollections()` при выходе. Очередь `flushPendingOps`
-  шлёт `PUT/DELETE /api/storage/:key` с cookie, ответ дочитывает `response.text()`, при 401/403
-  очищает очередь и ставит статус `offline/forbidden` (баннер `.db-banner`), при сетевой ошибке —
-  `error` и повтор через 1.5 с.
-- `src/lib/bootstrap.ts` (`bootstrapApp`) вызывается из `main.tsx` до `createRoot`: устанавливает
-  патч, проверяет `/api/auth/me`, при наличии сессии гидрирует данные и грузит `/api/accounts`, иначе
-  проверяет `/api/health`. `App` берёт начальные состояние из `getBootstrapSession/Accounts`; при
-  логине `handleLogin` async: `authenticate` → `hydratePersistenceFromServer` → `loadProjects` →
-  `fetchAccounts` → состояние; при выходе `logoutRequest` → очистка кэша/состояния. Эффекты
-  `saveProjects/saveDirections` работают только при наличии `session` (иначе после logout писался бы
-  `[]` в localStorage).
-- Внешние старые Playwright-тесты, которые сидят `session/users/credentials` в localStorage, больше
-  не подходят: авторизация только через серверный логин. Актуальные UI-проверки — новые сценарии
-  `auth-security-test.mjs` и `npm test` (smoke + migration).
+- `server/api.mjs`: `createApiMiddleware()` открывает SQLite (`node:sqlite`, `DatabaseSync`, WAL,
+  `foreign_keys=ON`) и создаёт НОРМАЛИЗОВАННЫЕ таблицы: `projects` (version, completed, customer,
+  owner_id...), `project_members(project_id,user_id,position)`, `tasks(id, project_id, parent_id,
+  position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`, `directions`
+  (version), `app_meta(key,value)` (ревизии `projects_revision`/`directions_revision`, маркер
+  миграции), плюс auth-таблицы `users`, `sessions`, `login_attempts`; `app_state` остаётся только
+  как источник для одноразовой миграции и очищается. `server/security.mjs` — scrypt-хеши,
+  `timingSafeEqual`, случайный токен сессии (в БД sha256), HttpOnly/SameSite=Lax cookie
+  `showcase_session`, валидация профилей/логинов/аватаров.
+- Миграция при старте (`migrateLegacyAuth` + `migrateNormalizedData`): старые
+  `credentials/admin-profile/users` → `users` с хешами; старые JSON `projects`/`directions` из
+  `app_state` → нормализованные таблицы (DFS задач с `parent_id`), `version=1`, ревизии=1; после
+  миграции ключи `app_state` удаляются.
+- REST API: `/api/health`; `/api/auth/login|logout|me|change-password|profile`;
+  `/api/accounts`; `/api/users*` (админ); `/api/bootstrap` (проекты+направления+revision),
+  `/api/projects` GET/POST, `/api/projects/:id` PATCH/DELETE, `/api/projects/:id/complete|reopen`,
+  `/api/projects/:id/tasks` POST, `/api/projects/:id/tasks/:taskId` PATCH/DELETE,
+  `/api/directions` GET/POST, `/api/directions/:id` PATCH/DELETE, `/api/revision` GET (лёгкий
+  polling). Старых `/api/state` и `/api/storage/:key` больше нет.
+- Оптимистичная блокировка: у проекта/направления есть `version`; все PATCH/POST/DELETE задач и
+  проектов требуют `expectedVersion`, при несовпадении — `409` с `code: 'VERSION_CONFLICT'` и
+  `currentProject`/`currentDirection`. Любая мутация проекта/задачи увеличивает версию проекта и
+  `projects_revision`; мутация направления — `directions_revision`. Автозадачи «Перенос даты
+  завершения» (просроченный проект/задача со сменой срока) и «Возврат проекта в работу» создаются
+  на сервере в одной транзакции с изменением; удаление пользователя нормализованно чистит
+  `project_members`/`task_assignees`/владельца. Права проверяются в каждом эндпоинте (админ всё;
+  не-админ: свой проект, свои задачи/задачи проекта, участник может добавить задачу, владелец не
+  меняется, reopen и directions PATCH/DELETE — админ). Same-origin `Origin` check, rate limit
+  логина, security-заголовки в `server/index.mjs`.
+- Клиент: `src/lib/dataApi.ts` — типизированный REST-клиент (`fetchBootstrap`, `fetchRevision`,
+  `createProject/updateProject/completeProject/reopenProject/deleteProject`,
+  `createTask/updateTask/deleteTask`, `createDirection/updateDirection/deleteDirection`),
+  отслеживает `knownRevision` (кроме `fetchRevision`) и бросает `ApiError` (`status`, `code`,
+  `currentProject/currentDirection`). `src/lib/sync.ts` — глобальный баннер-уведомление
+  (`.db-banner`, info/error/offline, info скрывается через 5с). `src/lib/bootstrap.ts` загружает
+  `/api/auth/me` → `/api/bootstrap` → `/api/accounts` до рендера и удаляет старые
+  localStorage-ключи; `src/lib/persistence.ts` удалён, monkey-patch `Storage.prototype` и
+  localStorage-кэш проектов/направлений больше НЕ используются.
+- `App.tsx`: проекты/направления в state из bootstrap; опрос `/api/revision` каждые 7 с + по
+  `focus`/`visibilitychange`; при отличии ревизии — `fetchBootstrap` и обновление state без
+  перезагрузки (info-уведомление «Данные обновлены с сервера»); 401 → выход с сообщением «Сессия
+  истекла». `Workspace` мутации async через `dataApi`: при `409` заменяет проект на
+  `error.currentProject`, закрывает модалку и показывает уведомление; при успехе заменяет проект в
+  state. `AdminPanel`/`ProjectFormModal` работают с async-направлениями; `ProjectRecord` и
+  `DirectionRecord` содержат `version` (sanitize fallback 1).
+- Актуальные проверки: `npm test` (`smoke-test.mjs`: auth, RBAC, granular API, 409 conflict,
+  автозадача, персист после рестарта; `migration-test.mjs`: миграция auth и JSON → нормализованные
+  таблицы, rate limit), UI-сценарии `auth-security-test.mjs`, `sync-conflict-test.mjs` (фокус-синк,
+  409-конфликт с обновлением и повтором, polling задачи), `quick-status-auth.mjs`.
+- Старые внешние Playwright-сценарии с сидом localStorage и старым `/api/state` неактуальны.
 
 ## Грабли
 - `backdrop-filter` убран из основных поверхностей ради производительности; если где-то понадобится

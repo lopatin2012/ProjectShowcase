@@ -56,13 +56,13 @@ interface AdminPanelProps {
   onAccountsChanged: () => void | Promise<void>;
   projects: ProjectRecord[];
   directions: DirectionRecord[];
-  onAddDirection: (name: string, colorId: string) => DirectionRecord;
-  onUpdateDirection: (id: string, patch: { name: string; colorId: string }) => void;
-  onDeleteDirection: (id: string) => void;
+  onAddDirection: (name: string, colorId: string) => Promise<DirectionRecord>;
+  onUpdateDirection: (id: string, patch: { name: string; colorId: string }) => Promise<void>;
+  onDeleteDirection: (id: string) => Promise<void>;
   onDeleteUser: (userId: string) => Promise<{ ok: boolean; error?: string }>;
   onBack: () => void;
   onLogout: () => void;
-  onClearProjects: () => void;
+  onClearProjects: () => Promise<void>;
 }
 
 function pluralizeProjects(count: number): string {
@@ -219,13 +219,18 @@ export function AdminPanel({
     setDataMessage('Резервная копия сохранена в загрузки.');
   };
 
-  const handleClearProjects = () => {
-    onClearProjects();
-    setConfirmClear(false);
-    setDataMessage('Все проекты и задачи удалены.');
+  const handleClearProjects = async () => {
+    try {
+      await onClearProjects();
+      setConfirmClear(false);
+      setDataMessage('Все проекты и задачи удалены.');
+    } catch (error) {
+      setConfirmClear(false);
+      setDataMessage(error instanceof Error ? error.message : 'Не удалось очистить проекты.');
+    }
   };
 
-  const handleDirectionCreate = (event: FormEvent<HTMLFormElement>) => {
+  const handleDirectionCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setDirectionSuccess('');
 
@@ -241,11 +246,17 @@ export function AdminPanel({
       return;
     }
 
-    const created = onAddDirection(trimmed, newDirectionColorId);
-    setNewDirectionName('');
-    setDirectionError('');
-    setNewDirectionColorId(pickNextDirectionColorId([...directions, created]));
-    setDirectionSuccess(`Направление «${trimmed}» добавлено.`);
+    try {
+      const created = await onAddDirection(trimmed, newDirectionColorId);
+      setNewDirectionName('');
+      setDirectionError('');
+      setNewDirectionColorId(pickNextDirectionColorId([...directions, created]));
+      setDirectionSuccess(`Направление «${trimmed}» добавлено.`);
+    } catch (error) {
+      setDirectionError(
+        error instanceof Error ? error.message : 'Не удалось добавить направление',
+      );
+    }
   };
 
   const startEditDirection = (direction: DirectionRecord) => {
@@ -265,7 +276,7 @@ export function AdminPanel({
     setEditDirectionError('');
   };
 
-  const handleDirectionEditSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleDirectionEditSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!editingDirectionId) return;
 
@@ -279,18 +290,31 @@ export function AdminPanel({
       return;
     }
 
-    onUpdateDirection(editingDirectionId, { name: trimmed, colorId: editDirectionColorId });
-    setEditingDirectionId(null);
-    setEditDirectionError('');
-    setDirectionSuccess(`Направление «${trimmed}» сохранено.`);
+    try {
+      await onUpdateDirection(editingDirectionId, {
+        name: trimmed,
+        colorId: editDirectionColorId,
+      });
+      setEditingDirectionId(null);
+      setEditDirectionError('');
+      setDirectionSuccess(`Направление «${trimmed}» сохранено.`);
+    } catch (error) {
+      setEditDirectionError(
+        error instanceof Error ? error.message : 'Не удалось сохранить направление',
+      );
+    }
   };
 
-  const handleConfirmDeleteDirection = () => {
+  const handleConfirmDeleteDirection = async () => {
     if (!confirmDeleteDirection) return;
-    onDeleteDirection(confirmDeleteDirection.id);
-    setDirectionSuccess(`Направление «${confirmDeleteDirection.name}» удалено.`);
-    if (editingDirectionId === confirmDeleteDirection.id) setEditingDirectionId(null);
-    setConfirmDeleteDirection(null);
+    try {
+      await onDeleteDirection(confirmDeleteDirection.id);
+      setDirectionSuccess(`Направление «${confirmDeleteDirection.name}» удалено.`);
+      if (editingDirectionId === confirmDeleteDirection.id) setEditingDirectionId(null);
+      setConfirmDeleteDirection(null);
+    } catch {
+      setConfirmDeleteDirection(null);
+    }
   };
 
   const handleUserNameChange = (

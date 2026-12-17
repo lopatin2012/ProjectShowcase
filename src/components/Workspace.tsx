@@ -5,23 +5,25 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import { formatDate, formatInteger, getTodayAnchor } from '../data/projects';
-import { getAccountDisplayName, type AccountOption, type Session } from '../lib/auth';
+import { formatInteger, getTodayAnchor } from '../data/projects';
+import type { AccountOption, Session } from '../lib/auth';
 import type { DirectionRecord } from '../lib/directionsStore';
 import {
-  clearTaskAssignees,
+  ApiError,
+  completeProject,
+  createProject,
+  createTask,
+  deleteProject,
+  deleteTask,
+  reopenProject,
+  updateProject,
+  updateTask,
+} from '../lib/dataApi';
+import {
   countTasks,
-  createId,
   filterProjectsByPeriod,
   findTask,
   getProjectCalculatedSum,
-  getProjectStatus,
-  getTaskStatus,
-  insertTask,
-  removeTask,
-  setTaskCompleted,
-  toLocalIsoDate,
-  updateTask,
   type ProjectDateSort,
   type ProjectInput,
   type ProjectPeriod,
@@ -29,6 +31,7 @@ import {
   type TaskInput,
   type TaskRecord,
 } from '../lib/projectsStore';
+import { showSyncNotice } from '../lib/sync';
 import { AppHeader } from './AppHeader';
 import { PlusIcon } from './icons';
 import { ConfirmDialog } from './Modal';
@@ -45,7 +48,7 @@ interface WorkspaceProps {
   projects: ProjectRecord[];
   setProjects: Dispatch<SetStateAction<ProjectRecord[]>>;
   directions: DirectionRecord[];
-  onCreateDirection: (name: string, colorId: string) => DirectionRecord;
+  onCreateDirection: (name: string, colorId: string) => Promise<DirectionRecord>;
   onOpenAdmin: () => void;
   onLogout: () => void;
 }
@@ -92,7 +95,6 @@ export function Workspace({
   const [sort, setSort] = useState<ProjectDateSort>('date-desc');
 
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
-  const todayIso = useMemo(() => toLocalIsoDate(), []);
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null;
   const projectAssignees = selectedProject
@@ -118,196 +120,109 @@ export function Workspace({
     [visibleProjects, todayAnchor],
   );
 
-  const createRescheduleTask = (
-    description: string,
-    newEndDate: string,
-    memberIds: string[],
-    ownerId: string,
-  ): TaskRecord => {
-    const assigneeId = memberIds.includes(ownerId)
-      ? ownerId
-      : memberIds.includes(currentAccount.id)
-        ? currentAccount.id
-        : null;
-    return {
-      id: createId('task'),
-      title: 'Перенос даты завершения',
-      description,
-      baseCost: 5,
-      startDate: todayIso,
-      endDate: newEndDate >= todayIso ? newEndDate : todayIso,
-      completed: false,
-      creatorId: currentAccount.id,
-      assigneeIds: assigneeId ? [assigneeId] : [],
-      assigneeId,
-      createdAt: new Date().toISOString(),
-      children: [],
-    };
+  const replaceProject = (updated: ProjectRecord) => {
+    setProjects((current) =>
+      current.map((project) => (project.id === updated.id ? updated : project)),
+    );
   };
 
-  const handleSaveProject = (data: ProjectInput) => {
-    if (projectModal?.mode === 'edit' && selectedProject) {
-      const nextOwnerId = data.ownerId || currentAccount.id;
-      const nextMemberIds = data.memberIds.includes(nextOwnerId)
-        ? data.memberIds
-        : [nextOwnerId, ...data.memberIds];
-      const removedMemberIds = selectedProject.memberIds.filter(
-        (memberId) => !nextMemberIds.includes(memberId),
+  const handleMutationError = (
+    error: unknown,
+    options: { close?: () => void; conflictMessage?: string } = {},
+  ) => {
+    if (error instanceof ApiError && error.status === 409 && error.currentProject) {
+      replaceProject(error.currentProject);
+      options.close?.();
+      showSyncNotice(
+        options.conflictMessage ??
+          'Проект изменён другим пользователем. Данные обновлены — повторите действие.',
+        'info',
       );
-      const wasOverdue = getProjectStatus(selectedProject, todayIso) === 'overdue';
-      const endDateChanged = selectedProject.endDate !== data.endDate;
+      return;
+    }
+    if (error instanceof ApiError && error.status === 401) {
+      showSyncNotice('Сессия истекла. Войдите снова.', 'error');
+      return;
+    }
+    showSyncNotice(error instanceof Error ? error.message : 'Не удалось сохранить изменения');
+  };
 
-      setProjects((current) =>
-        current.map((project) => {
-          if (project.id !== selectedProject.id) return project;
-          let tasks =
-            removedMemberIds.length > 0
-              ? clearTaskAssignees(project.tasks, removedMemberIds)
-              : project.tasks;
-          if (wasOverdue && endDateChanged && data.endDate && selectedProject.endDate) {
-            const rescheduleTask = createRescheduleTask(
-              `Проект «${project.name}»: дата завершения перенесена с ${formatDate(selectedProject.endDate)} на ${formatDate(data.endDate)}.`,
-              data.endDate,
-              nextMemberIds,
-              nextOwnerId,
-            );
-            tasks = insertTask(tasks, null, rescheduleTask);
-          }
-          return {
-            ...project,
-            ...data,
-            ownerId: nextOwnerId,
-            memberIds: nextMemberIds,
-            tasks,
-          };
-        }),
-      );
-      setProjectModal(null);
+  const handleSaveProject = async (data: ProjectInput) => {
+    if (projectModal?.mode === 'edit' && selectedProject) {
+      try {
+        const updated = await updateProject(selectedProject.id, selectedProject.version, data);
+        replaceProject(updated);
+        setProjectModal(null);
+      } catch (error) {
+        handleMutationError(error, {
+          close: () => setProjectModal(null),
+          conflictMessage:
+            'Проект изменён другим пользователем. Данные обновлены — откройте форму заново.',
+        });
+      }
       return;
     }
 
-    const nextOwnerId = data.ownerId || currentAccount.id;
-    const creatorLinked = data.memberIds.includes(currentAccount.id)
-      ? data.memberIds
-      : [currentAccount.id, ...data.memberIds];
-    // The creator and the owner are always linked to the project right away.
-    const nextMemberIds = creatorLinked.includes(nextOwnerId)
-      ? creatorLinked
-      : [nextOwnerId, ...creatorLinked];
-    const newProject: ProjectRecord = {
-      id: createId('project'),
-      ...data,
-      ownerId: nextOwnerId,
-      completed: false,
-      memberIds: nextMemberIds,
-      createdAt: new Date().toISOString(),
-      tasks: [],
-    };
-    setProjects((current) => [newProject, ...current]);
-    setProjectModal(null);
-    setSelectedProjectId(newProject.id);
+    try {
+      const created = await createProject(data);
+      setProjects((current) => [created, ...current]);
+      setProjectModal(null);
+      setSelectedProjectId(created.id);
+    } catch (error) {
+      handleMutationError(error);
+    }
   };
 
-  const handleCompleteProject = () => {
+  const handleCompleteProject = async () => {
     if (!selectedProject || selectedProject.completed) return;
     if (!isAdmin && selectedProject.ownerId !== currentAccount.id) return;
-    const projectId = selectedProject.id;
-    setProjects((current) =>
-      current.map((project) =>
-        project.id === projectId
-          ? { ...project, completed: true, endDate: todayIso }
-          : project,
-      ),
-    );
-  };
-
-  const handleReopenProject = () => {
-    if (!selectedProject || !isAdmin || !selectedProject.completed) return;
-    const projectId = selectedProject.id;
-    const now = new Date().toISOString();
-    setProjects((current) =>
-      current.map((project) => {
-        if (project.id !== projectId) return project;
-        const nextEndDate =
-          project.endDate && project.endDate > todayIso ? project.endDate : todayIso;
-        const assigneeId = project.memberIds.includes(project.ownerId)
-          ? project.ownerId
-          : project.memberIds.includes(currentAccount.id)
-            ? currentAccount.id
-            : null;
-        const reopenTask: TaskRecord = {
-          id: createId('task'),
-          title: 'Возврат проекта в работу',
-          description: `Проект «${project.name}» возвращён в работу администратором ${getAccountDisplayName(currentAccount)} ${formatDate(todayIso)}.`,
-          baseCost: 5,
-          startDate: todayIso,
-          endDate: nextEndDate,
-          completed: false,
-          creatorId: currentAccount.id,
-          assigneeIds: assigneeId ? [assigneeId] : [],
-          assigneeId,
-          createdAt: now,
-          children: [],
-        };
-        return {
-          ...project,
-          completed: false,
-          endDate: nextEndDate,
-          tasks: insertTask(project.tasks, null, reopenTask),
-        };
-      }),
-    );
-  };
-
-  const handleSaveTask = (data: TaskInput) => {
-    if (!selectedProject || !taskModal) return;
-
-    if (taskModal.mode === 'create') {
-      const newTask: TaskRecord = {
-        id: createId('task'),
-        ...data,
-        creatorId: currentAccount.id,
-        assigneeId: data.assigneeIds[0] ?? null,
-        createdAt: new Date().toISOString(),
-        children: [],
-      };
-      const parentTaskId = taskModal.parentTask?.id ?? null;
-
-      setProjects((current) =>
-        current.map((project) =>
-          project.id === selectedProject.id
-            ? { ...project, tasks: insertTask(project.tasks, parentTaskId, newTask) }
-            : project,
-        ),
-      );
-    } else {
-      const existingTask = findTask(selectedProject.tasks, taskModal.task.id);
-      setProjects((current) =>
-        current.map((project) => {
-          if (project.id !== selectedProject.id) return project;
-          let tasks = updateTask(project.tasks, taskModal.task.id, data);
-          if (
-            existingTask &&
-            getTaskStatus(existingTask, todayIso) === 'overdue' &&
-            data.endDate !== existingTask.endDate
-          ) {
-            const rescheduleTask = createRescheduleTask(
-              `Задача «${existingTask.title}» в проекте «${project.name}»: срок перенесён с ${formatDate(existingTask.endDate)} на ${formatDate(data.endDate)}.`,
-              data.endDate,
-              project.memberIds,
-              project.ownerId,
-            );
-            tasks = insertTask(tasks, null, rescheduleTask);
-          }
-          return { ...project, tasks };
-        }),
-      );
+    try {
+      const updated = await completeProject(selectedProject.id, selectedProject.version);
+      replaceProject(updated);
+    } catch (error) {
+      handleMutationError(error);
     }
-
-    setTaskModal(null);
   };
 
-  const handleToggleTask = (taskId: string) => {
+  const handleReopenProject = async () => {
+    if (!selectedProject || !isAdmin || !selectedProject.completed) return;
+    try {
+      const updated = await reopenProject(selectedProject.id, selectedProject.version);
+      replaceProject(updated);
+    } catch (error) {
+      handleMutationError(error);
+    }
+  };
+
+  const handleSaveTask = async (data: TaskInput) => {
+    if (!selectedProject || !taskModal) return;
+    try {
+      const updated =
+        taskModal.mode === 'create'
+          ? await createTask(
+              selectedProject.id,
+              selectedProject.version,
+              taskModal.parentTask?.id ?? null,
+              data,
+            )
+          : await updateTask(
+              selectedProject.id,
+              taskModal.task.id,
+              selectedProject.version,
+              data,
+            );
+      replaceProject(updated);
+      setTaskModal(null);
+    } catch (error) {
+      handleMutationError(error, {
+        close: () => setTaskModal(null),
+        conflictMessage:
+          'Проект изменён другим пользователем. Данные обновлены — откройте форму заново.',
+      });
+    }
+  };
+
+  const handleToggleTask = async (taskId: string) => {
     if (!selectedProject) return;
     const task = findTask(selectedProject.tasks, taskId);
     if (!task) return;
@@ -316,37 +231,58 @@ export function Workspace({
       selectedProject.ownerId === currentAccount.id ||
       (task.creatorId !== null && task.creatorId === currentAccount.id);
     if (!canToggle) return;
-    const nextCompleted = !task.completed;
-    setProjects((current) =>
-      current.map((project) =>
-        project.id === selectedProject.id
-          ? { ...project, tasks: setTaskCompleted(project.tasks, taskId, nextCompleted) }
-          : project,
-      ),
-    );
+    try {
+      const updated = await updateTask(selectedProject.id, taskId, selectedProject.version, {
+        title: task.title,
+        description: task.description,
+        baseCost: task.baseCost,
+        startDate: task.startDate,
+        endDate: task.endDate,
+        completed: !task.completed,
+        assigneeIds: task.assigneeIds,
+      });
+      replaceProject(updated);
+    } catch (error) {
+      handleMutationError(error);
+    }
   };
 
-  const handleConfirmDelete = () => {
+  const handleConfirmDelete = async () => {
     if (!confirm) return;
 
     if (confirm.kind === 'project') {
-      setProjects((current) => current.filter((project) => project.id !== confirm.project.id));
-      if (selectedProjectId === confirm.project.id) {
-        setSelectedProjectId(null);
+      try {
+        await deleteProject(confirm.project.id, confirm.project.version);
+        setProjects((current) =>
+          current.filter((project) => project.id !== confirm.project.id),
+        );
+        if (selectedProjectId === confirm.project.id) {
+          setSelectedProjectId(null);
+        }
+        setConfirm(null);
+      } catch (error) {
+        handleMutationError(error, { close: () => setConfirm(null) });
       }
-      setConfirm(null);
       return;
     }
 
-    setProjects((current) =>
-      current.map((project) =>
-        project.id === confirm.projectId
-          ? { ...project, tasks: removeTask(project.tasks, confirm.task.id) }
-          : project,
-      ),
-    );
-    setTaskModal(null);
-    setConfirm(null);
+    const project = projects.find((item) => item.id === confirm.projectId);
+    if (!project) {
+      setConfirm(null);
+      return;
+    }
+    try {
+      const updated = await deleteTask(
+        confirm.projectId,
+        confirm.task.id,
+        project.version,
+      );
+      replaceProject(updated);
+      setTaskModal(null);
+      setConfirm(null);
+    } catch (error) {
+      handleMutationError(error, { close: () => setConfirm(null) });
+    }
   };
 
   const isEmpty = !selectedProject && projects.length === 0;

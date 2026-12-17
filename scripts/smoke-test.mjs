@@ -80,11 +80,11 @@ function cookieFrom(response) {
   return setCookie.split(';')[0];
 }
 
-async function login(login, password, remember = false) {
+async function login(loginName, password, remember = false) {
   const response = await fetch(`${baseUrl}/api/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ login, password, remember }),
+    body: JSON.stringify({ login: loginName, password, remember }),
   });
   return response;
 }
@@ -92,7 +92,20 @@ async function login(login, password, remember = false) {
 async function request(pathname, init = {}) {
   const response = await fetch(`${baseUrl}${pathname}`, init);
   const text = await response.text();
-  return { response, text };
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  return { response, text, data };
+}
+
+function jsonHeaders(cookie) {
+  return {
+    'Content-Type': 'application/json',
+    ...(cookie ? { Cookie: cookie } : {}),
+  };
 }
 
 let server = startServer();
@@ -113,16 +126,19 @@ try {
   assert.equal(asset.response.status, 200);
 
   // Unauthenticated API access is rejected.
-  const unauthState = await request('/api/state');
-  assert.equal(unauthState.response.status, 401);
-  const unauthUsers = await request('/api/users');
-  assert.equal(unauthUsers.response.status, 401);
-  const unauthStorage = await request('/api/storage/project-showcase%3Aprojects%3Av1', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ value: '[]' }),
-  });
-  assert.equal(unauthStorage.response.status, 401);
+  assert.equal((await request('/api/bootstrap')).response.status, 401);
+  assert.equal((await request('/api/projects')).response.status, 401);
+  assert.equal((await request('/api/users')).response.status, 401);
+  assert.equal(
+    (
+      await request('/api/projects', {
+        method: 'POST',
+        headers: jsonHeaders(),
+        body: JSON.stringify({ name: 'x' }),
+      })
+    ).response.status,
+    401,
+  );
 
   // Wrong credentials are rejected.
   const badLogin = await login('admin', 'wrong-password');
@@ -135,61 +151,144 @@ try {
   const adminCookie = cookieFrom(adminLogin);
   const adminPayload = await adminLogin.json();
   assert.equal(adminPayload.session.role, 'admin');
-  assert.equal(adminPayload.session.login, 'admin');
   assert.equal('password' in adminPayload.account, false);
 
   const me = await request('/api/auth/me', { headers: { Cookie: adminCookie } });
   assert.equal(me.response.status, 200);
-  assert.equal(JSON.parse(me.text).session.role, 'admin');
+  assert.equal(me.data.session.role, 'admin');
 
-  // Admin: empty state, validation, persistence.
-  const initial = await request('/api/state', { headers: { Cookie: adminCookie } });
-  assert.equal(initial.response.status, 200);
-  const initialValues = JSON.parse(initial.text).values;
-  assert.equal(initialValues['project-showcase:projects:v1'], null);
+  // Admin: bootstrap empty state, granular create/update + version conflict.
+  const bootstrap = await request('/api/bootstrap', { headers: { Cookie: adminCookie } });
+  assert.equal(bootstrap.response.status, 200);
+  assert.deepEqual(bootstrap.data.projects, []);
+  assert.deepEqual(bootstrap.data.directions, []);
+  assert.equal(bootstrap.data.revision.projects, 0);
 
-  const sampleProjects = JSON.stringify([
-    {
-      id: 'smoke-project',
+  const createdDirection = await request('/api/directions', {
+    method: 'POST',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({ name: 'Разработка', colorId: 'blue' }),
+  });
+  assert.equal(createdDirection.response.status, 201);
+  const direction = createdDirection.data.direction;
+  assert.equal(direction.version, 1);
+
+  const createdProject = await request('/api/projects', {
+    method: 'POST',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({
       name: 'Smoke test project',
-      categoryId: 'd1',
+      categoryId: direction.id,
       description: '',
       startDate: '2026-01-01',
       endDate: null,
       importance: 5,
       ownerId: 'admin',
-      completed: false,
       customer: '',
       memberIds: ['admin'],
-      createdAt: '2026-01-01T00:00:00.000Z',
-      tasks: [],
-    },
-  ]);
-  const put = await request('/api/storage/project-showcase%3Aprojects%3Av1', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-    body: JSON.stringify({ value: sampleProjects }),
+    }),
   });
-  assert.equal(put.response.status, 200);
+  assert.equal(createdProject.response.status, 201);
+  const project = createdProject.data.project;
+  assert.equal(project.version, 1);
+  assert.equal(project.tasks.length, 0);
 
-  const badKey = await request('/api/storage/project-showcase%3Ausers%3Av1', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-    body: JSON.stringify({ value: '[]' }),
-  });
-  assert.equal(badKey.response.status, 400);
-
-  const invalidProjects = await request('/api/storage/project-showcase%3Aprojects%3Av1', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-    body: JSON.stringify({ value: JSON.stringify([{ id: 'x', name: '' }]) }),
+  const invalidProjects = await request('/api/projects', {
+    method: 'POST',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({ name: '' }),
   });
   assert.equal(invalidProjects.response.status, 400);
+
+  const patchedProject = await request(`/api/projects/${encodeURIComponent(project.id)}`, {
+    method: 'PATCH',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({
+      expectedVersion: 1,
+      patch: {
+        name: 'Smoke test project (updated)',
+        categoryId: direction.id,
+        description: '',
+        startDate: '2026-01-01',
+        endDate: null,
+        importance: 5,
+        ownerId: 'admin',
+        customer: 'Заказчик',
+        memberIds: ['admin'],
+      },
+    }),
+  });
+  assert.equal(patchedProject.response.status, 200);
+  assert.equal(patchedProject.data.project.version, 2);
+  assert.equal(patchedProject.data.project.name, 'Smoke test project (updated)');
+
+  // Stale version is rejected with 409 and current project payload.
+  const conflict = await request(`/api/projects/${encodeURIComponent(project.id)}`, {
+    method: 'PATCH',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({
+      expectedVersion: 1,
+      patch: { name: 'Stale write' },
+    }),
+  });
+  assert.equal(conflict.response.status, 409);
+  assert.equal(conflict.data.code, 'VERSION_CONFLICT');
+  assert.equal(conflict.data.currentProject.version, 2);
+
+  // Granular task endpoint + atomic overdue reschedule task.
+  const createdTask = await request(
+    `/api/projects/${encodeURIComponent(project.id)}/tasks`,
+    {
+      method: 'POST',
+      headers: jsonHeaders(adminCookie),
+      body: JSON.stringify({
+        expectedVersion: 2,
+        parentTaskId: null,
+        task: {
+          title: 'Просроченная задача',
+          description: '',
+          baseCost: 3,
+          startDate: '2026-01-01',
+          endDate: '2026-01-10',
+          completed: false,
+          assigneeIds: ['admin'],
+        },
+      }),
+    },
+  );
+  assert.equal(createdTask.response.status, 201);
+  const taskProject = createdTask.data.project;
+  assert.equal(taskProject.version, 3);
+  const taskId = taskProject.tasks[0].id;
+  assert.equal(taskProject.tasks[0].creatorId, 'admin');
+
+  const movedTask = await request(
+    `/api/projects/${encodeURIComponent(project.id)}/tasks/${encodeURIComponent(taskId)}`,
+    {
+      method: 'PATCH',
+      headers: jsonHeaders(adminCookie),
+      body: JSON.stringify({
+        expectedVersion: 3,
+        patch: {
+          title: 'Просроченная задача',
+          description: '',
+          baseCost: 3,
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          completed: false,
+          assigneeIds: ['admin'],
+        },
+      }),
+    },
+  );
+  assert.equal(movedTask.response.status, 200);
+  assert.equal(movedTask.data.project.version, 4);
+  assert.ok(movedTask.data.project.tasks.some((task) => task.title === 'Перенос даты завершения'));
 
   // Admin creates a user; response and user list never include password fields.
   const createUser = await request('/api/users', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+    headers: jsonHeaders(adminCookie),
     body: JSON.stringify({
       login: 'smokeuser',
       password: 'smokepass',
@@ -201,65 +300,52 @@ try {
     }),
   });
   assert.equal(createUser.response.status, 201);
-  const createdPayload = JSON.parse(createUser.text);
-  assert.equal('password' in createdPayload.user, false);
-  assert.equal('password_hash' in createdPayload.user, false);
+  assert.equal('password' in createUser.data.user, false);
+  assert.equal('password_hash' in createUser.data.user, false);
 
   const usersList = await request('/api/users', { headers: { Cookie: adminCookie } });
   assert.equal(usersList.response.status, 200);
-  const usersPayload = JSON.parse(usersList.text);
-  assert.equal(usersPayload.users.length, 1);
-  assert.equal('password' in usersPayload.users[0], false);
+  assert.equal(usersList.data.users.length, 1);
+  assert.equal('password' in usersList.data.users[0], false);
 
-  // Regular user: cannot access admin endpoints, cannot assign self as owner of another's project or edit others' projects.
+  // Regular user: cannot access admin endpoints, cannot edit others' projects.
   const userLogin = await login('smokeuser', 'smokepass');
   assert.equal(userLogin.status, 200);
   const userCookie = cookieFrom(userLogin);
-  const userPayload = await userLogin.json();
-  assert.equal(userPayload.session.role, 'developer');
-  assert.equal(userPayload.account.id, createdPayload.user.id);
-
   const forbiddenUsers = await request('/api/users', { headers: { Cookie: userCookie } });
   assert.equal(forbiddenUsers.response.status, 403);
 
-  const hijackOwner = JSON.stringify([
+  const forbiddenWrite = await request(
+    `/api/projects/${encodeURIComponent(project.id)}`,
     {
-      id: 'smoke-project',
-      name: 'Hijacked project',
-      categoryId: 'd1',
-      description: '',
-      startDate: '2026-01-01',
-      endDate: null,
-      importance: 5,
-      ownerId: 'admin',
-      completed: false,
-      customer: '',
-      memberIds: ['admin'],
-      createdAt: '2026-01-01T00:00:00.000Z',
-      tasks: [],
+      method: 'PATCH',
+      headers: jsonHeaders(userCookie),
+      body: JSON.stringify({
+        expectedVersion: 4,
+        patch: { name: 'Hijacked project' },
+      }),
     },
-  ]);
-  const forbiddenWrite = await request('/api/storage/project-showcase%3Aprojects%3Av1', {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', Cookie: userCookie },
-    body: JSON.stringify({ value: hijackOwner }),
-  });
+  );
   assert.equal(forbiddenWrite.response.status, 403);
 
-  // Restart server: sessions and SQLite data survive.
+  // Restart server: sessions, versions and normalized SQLite data survive.
   await stopServer(server.child);
   server = startServer();
   await waitForHealth(server);
 
-  const persisted = await request('/api/state', { headers: { Cookie: adminCookie } });
+  const persisted = await request('/api/bootstrap', { headers: { Cookie: adminCookie } });
   assert.equal(persisted.response.status, 200);
-  const persistedValues = JSON.parse(persisted.text).values;
-  assert.equal(persistedValues['project-showcase:projects:v1'], sampleProjects);
+  const persistedProject = persisted.data.projects.find((item) => item.id === project.id);
+  assert.ok(persistedProject);
+  assert.equal(persistedProject.version, 4);
+  assert.equal(persistedProject.name, 'Smoke test project (updated)');
+  assert.ok(persistedProject.tasks.some((task) => task.title === 'Перенос даты завершения'));
+  assert.equal(persisted.data.directions.length, 1);
 
   const meAfterRestart = await request('/api/auth/me', { headers: { Cookie: adminCookie } });
   assert.equal(JSON.parse(meAfterRestart.text).session.role, 'admin');
 
-  console.log('Smoke test passed: auth, RBAC, validation, security headers and SQLite persistence across restart.');
+  console.log('Smoke test passed: auth, RBAC, granular API, version conflicts, validation, security headers and SQLite persistence.');
 } finally {
   await stopServer(server.child);
   for (const suffix of ['', '-wal', '-shm']) {

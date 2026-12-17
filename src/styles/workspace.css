@@ -4558,3 +4558,9 @@ button.app-header__user:focus-visible {
     grid-template-columns: 1fr;
   }
 }
+
+.db-banner--info {
+  border-color: rgba(139, 180, 255, 0.48);
+  background: rgba(15, 30, 70, 0.97);
+  color: #dbe8ff;
+}

@@ -171,14 +171,17 @@ try {
   assert.equal(userLogin.response.status, 200);
   assert.equal(JSON.parse(userLogin.text).session.role, 'developer');
 
-  const state = await fetch(`${baseUrl}/api/state`, { headers: { Cookie: adminCookie } });
-  assert.equal(state.status, 200);
-  const values = (await state.json()).values;
-  const projects = JSON.parse(values['project-showcase:projects:v1']);
-  assert.equal(projects.length, 1);
-  assert.equal(projects[0].name, 'Старый проект');
-  assert.equal(projects[0].ownerId, 'user-ivan');
-  assert.equal(JSON.parse(values['project-showcase:directions:v1'])[0].name, 'Разработка');
+  const bootstrap = await fetch(`${baseUrl}/api/bootstrap`, { headers: { Cookie: adminCookie } });
+  assert.equal(bootstrap.status, 200);
+  const data = await bootstrap.json();
+  assert.equal(data.projects.length, 1);
+  assert.equal(data.projects[0].name, 'Старый проект');
+  assert.equal(data.projects[0].ownerId, 'user-ivan');
+  assert.equal(data.projects[0].version, 1);
+  assert.equal(data.projects[0].tasks[0].title, 'Старая задача');
+  assert.equal(data.projects[0].tasks[0].assigneeIds[0], 'user-ivan');
+  assert.equal(data.directions[0].name, 'Разработка');
+  assert.equal(data.revision.projects, 1);
 
   // Rate limiting: sixth failed attempt is blocked.
   for (let i = 0; i < 5; i += 1) {
@@ -193,10 +196,12 @@ try {
 
   const db = new DatabaseSync(dbPath);
   const stateKeys = db.prepare('SELECT key FROM app_state ORDER BY key').all().map((row) => row.key);
-  assert.deepEqual(stateKeys, [
-    'project-showcase:directions:v1',
-    'project-showcase:projects:v1',
-  ]);
+  assert.deepEqual(stateKeys, []);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM projects').get().c, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM tasks').get().c, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM project_members').get().c, 2);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM task_assignees').get().c, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM directions').get().c, 1);
   const users = db.prepare('SELECT login, password_hash, is_admin FROM users ORDER BY is_admin DESC').all();
   assert.equal(users.length, 2);
   assert.equal(users[0].login, 'admin');

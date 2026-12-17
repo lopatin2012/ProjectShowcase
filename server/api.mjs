@@ -26,20 +26,12 @@ import {
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(SERVER_DIR, '..');
 
-/** Only projects and directions live in the generic app_state storage. */
-export const PERSISTENT_KEYS = [
-  'project-showcase:projects:v1',
-  'project-showcase:directions:v1',
-];
-
-const PERSISTENT_KEY_SET = new Set(PERSISTENT_KEYS);
-const PROJECTS_KEY = 'project-showcase:projects:v1';
-const DIRECTIONS_KEY = 'project-showcase:directions:v1';
-
 const LEGACY_KEYS = {
   credentials: 'project-showcase:credentials:v1',
   adminProfile: 'project-showcase:admin-profile:v1',
   users: 'project-showcase:users:v1',
+  projects: 'project-showcase:projects:v1',
+  directions: 'project-showcase:directions:v1',
 };
 
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
@@ -67,8 +59,15 @@ function resolveDbPath(explicitPath) {
   return path.join(PROJECT_ROOT, 'data', 'showcase.sqlite');
 }
 
-function httpError(status, message) {
-  return Object.assign(new Error(message), { status });
+function httpError(status, message, extra = null) {
+  return Object.assign(new Error(message), { status, extra });
+}
+
+function toLocalIsoDate(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 /* ── Server-side validation / sanitizing ───────────────────────── */
@@ -389,9 +388,65 @@ function openDatabase(dbPath) {
   const db = new DatabaseSync(dbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
+    PRAGMA foreign_keys = ON;
     CREATE TABLE IF NOT EXISTS app_state (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS app_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      category_id TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      start_date TEXT NOT NULL,
+      end_date TEXT,
+      importance REAL NOT NULL DEFAULT 5,
+      owner_id TEXT NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 0,
+      customer TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS project_members (
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (project_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS tasks (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      parent_id TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+      position INTEGER NOT NULL DEFAULT 0,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      base_cost INTEGER NOT NULL DEFAULT 5,
+      start_date TEXT NOT NULL,
+      end_date TEXT NOT NULL,
+      completed INTEGER NOT NULL DEFAULT 0,
+      creator_id TEXT,
+      created_at TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS task_assignees (
+      task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL,
+      position INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (task_id, user_id)
+    );
+    CREATE TABLE IF NOT EXISTS directions (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      color_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      version INTEGER NOT NULL DEFAULT 1,
       updated_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS users (
@@ -465,6 +520,74 @@ function openDatabase(dbPath) {
       ON CONFLICT(attempt_key) DO UPDATE SET attempts = excluded.attempts, reset_at = excluded.reset_at
     `),
     deleteAttempt: db.prepare('DELETE FROM login_attempts WHERE attempt_key = ?'),
+
+    getMeta: db.prepare('SELECT value FROM app_meta WHERE key = ?'),
+    setMeta: db.prepare(`
+      INSERT INTO app_meta (key, value) VALUES (?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value
+    `),
+
+    insertProject: db.prepare(`
+      INSERT INTO projects (id, name, category_id, description, start_date, end_date, importance, owner_id, completed, customer, created_at, version, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    updateProject: db.prepare(`
+      UPDATE projects
+      SET name = ?, category_id = ?, description = ?, start_date = ?, end_date = ?,
+          importance = ?, owner_id = ?, completed = ?, customer = ?, version = ?, updated_at = ?
+      WHERE id = ?
+    `),
+    deleteProject: db.prepare('DELETE FROM projects WHERE id = ?'),
+    getProjectRow: db.prepare('SELECT * FROM projects WHERE id = ?'),
+    listProjectRows: db.prepare('SELECT * FROM projects ORDER BY created_at DESC, id DESC'),
+    countProjectsByCategory: db.prepare('SELECT COUNT(*) AS count FROM projects WHERE category_id = ?'),
+    deleteProjectMembers: db.prepare('DELETE FROM project_members WHERE project_id = ?'),
+    insertProjectMember: db.prepare(
+      'INSERT INTO project_members (project_id, user_id, position) VALUES (?, ?, ?)',
+    ),
+    listAllProjectMembers: db.prepare(
+      'SELECT project_id, user_id FROM project_members ORDER BY project_id, position ASC',
+    ),
+
+    insertTaskRow: db.prepare(`
+      INSERT INTO tasks (id, project_id, parent_id, position, title, description, base_cost, start_date, end_date, completed, creator_id, created_at, version, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    updateTaskRow: db.prepare(`
+      UPDATE tasks
+      SET title = ?, description = ?, base_cost = ?, start_date = ?, end_date = ?,
+          completed = ?, creator_id = ?, version = ?, updated_at = ?
+      WHERE id = ? AND project_id = ?
+    `),
+    deleteTaskRow: db.prepare('DELETE FROM tasks WHERE id = ? AND project_id = ?'),
+    listAllTaskRows: db.prepare(
+      'SELECT * FROM tasks ORDER BY project_id, parent_id, position ASC, created_at ASC',
+    ),
+    listProjectTaskRows: db.prepare(
+      'SELECT * FROM tasks WHERE project_id = ? ORDER BY parent_id, position ASC, created_at ASC',
+    ),
+    getTaskRow: db.prepare('SELECT * FROM tasks WHERE id = ? AND project_id = ?'),
+    maxTaskPosition: db.prepare(
+      'SELECT COALESCE(MAX(position), -1) AS max_position FROM tasks WHERE project_id = ? AND parent_id IS ?',
+    ),
+    deleteTaskAssignees: db.prepare('DELETE FROM task_assignees WHERE task_id = ?'),
+    insertTaskAssignee: db.prepare(
+      'INSERT INTO task_assignees (task_id, user_id, position) VALUES (?, ?, ?)',
+    ),
+    listAllTaskAssignees: db.prepare(
+      'SELECT task_id, user_id FROM task_assignees ORDER BY task_id, position ASC',
+    ),
+
+    insertDirection: db.prepare(`
+      INSERT INTO directions (id, name, color_id, created_at, version, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `),
+    updateDirection: db.prepare(
+      'UPDATE directions SET name = ?, color_id = ?, version = ?, updated_at = ? WHERE id = ?',
+    ),
+    deleteDirection: db.prepare('DELETE FROM directions WHERE id = ?'),
+    getDirectionRow: db.prepare('SELECT * FROM directions WHERE id = ?'),
+    listDirectionRows: db.prepare('SELECT * FROM directions ORDER BY created_at ASC, id ASC'),
   };
 
   const nowIso = () => new Date().toISOString();
@@ -536,13 +659,134 @@ function openDatabase(dbPath) {
       }
     }
     // Never keep legacy plaintext credentials/users in app_state.
-    for (const key of Object.values(LEGACY_KEYS)) {
+    for (const key of [LEGACY_KEYS.credentials, LEGACY_KEYS.adminProfile, LEGACY_KEYS.users]) {
       statements.deleteState.run(key);
     }
     statements.deleteExpiredSessions.run(new Date().toISOString());
   }
 
+  function migrateNormalizedData() {
+    if (statements.getMeta.get('normalized_v1')) return;
+    const now = nowIso();
+    const projectsRow = statements.getState.get(LEGACY_KEYS.projects);
+    const directionsRow = statements.getState.get(LEGACY_KEYS.directions);
+    let projectsCount = 0;
+    let directionsCount = 0;
+
+    if (projectsRow) {
+      let projects = [];
+      try {
+        projects = sanitizeProjectsPayload(projectsRow.value);
+      } catch {
+        projects = [];
+      }
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        for (const project of projects) {
+          statements.insertProject.run(
+            project.id,
+            project.name,
+            project.categoryId,
+            project.description,
+            project.startDate,
+            project.endDate,
+            project.importance,
+            project.ownerId,
+            project.completed ? 1 : 0,
+            project.customer ?? '',
+            project.createdAt,
+            1,
+            now,
+          );
+          project.memberIds.forEach((userId, index) => {
+            statements.insertProjectMember.run(project.id, userId, index);
+          });
+          const insertTaskTree = (tasks, parentId) => {
+            tasks.forEach((task, index) => {
+              statements.insertTaskRow.run(
+                task.id,
+                project.id,
+                parentId,
+                index,
+                task.title,
+                task.description,
+                task.baseCost,
+                task.startDate,
+                task.endDate,
+                task.completed ? 1 : 0,
+                task.creatorId,
+                task.createdAt,
+                1,
+                now,
+              );
+              (task.assigneeIds ?? []).forEach((userId, position) => {
+                statements.insertTaskAssignee.run(task.id, userId, position);
+              });
+              insertTaskTree(task.children ?? [], task.id);
+            });
+          };
+          insertTaskTree(project.tasks ?? [], null);
+          projectsCount += 1;
+        }
+        if (directionsRow) {
+          let directions = [];
+          try {
+            directions = sanitizeDirectionsPayload(directionsRow.value);
+          } catch {
+            directions = [];
+          }
+          for (const direction of directions) {
+            statements.insertDirection.run(
+              direction.id,
+              direction.name,
+              direction.colorId,
+              direction.createdAt,
+              1,
+              now,
+            );
+            directionsCount += 1;
+          }
+        }
+        statements.setMeta.run('projects_revision', projectsCount > 0 ? '1' : '0');
+        statements.setMeta.run('directions_revision', directionsCount > 0 ? '1' : '0');
+        statements.setMeta.run('normalized_v1', '1');
+        statements.deleteState.run(LEGACY_KEYS.projects);
+        statements.deleteState.run(LEGACY_KEYS.directions);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    } else {
+      // Fresh database (or projects already empty): record migration and clean old keys.
+      if (directionsRow) {
+        try {
+          const directions = sanitizeDirectionsPayload(directionsRow.value);
+          for (const direction of directions) {
+            statements.insertDirection.run(
+              direction.id,
+              direction.name,
+              direction.colorId,
+              direction.createdAt,
+              1,
+              now,
+            );
+            directionsCount += 1;
+          }
+        } catch {
+          // ignore corrupt legacy directions
+        }
+      }
+      statements.setMeta.run('projects_revision', '0');
+      statements.setMeta.run('directions_revision', directionsCount > 0 ? '1' : '0');
+      statements.setMeta.run('normalized_v1', '1');
+      statements.deleteState.run(LEGACY_KEYS.projects);
+      statements.deleteState.run(LEGACY_KEYS.directions);
+    }
+  }
+
   migrateLegacyAuth();
+  migrateNormalizedData();
 
   return { db, statements, nowIso };
 }
@@ -641,61 +885,421 @@ function assertSameOrigin(req) {
 export function createApiMiddleware(options = {}) {
   const { db, statements, nowIso } = openDatabase(resolveDbPath(options.dbPath));
 
-  function cleanupProjectsForDeletedUser(userId) {
-    const row = statements.getState.get(PROJECTS_KEY);
-    if (!row) return [];
-    let projects;
+  const isAdmin = (user) => user.is_admin === 1 || user.role === 'admin';
+  const todayIso = () => toLocalIsoDate();
+
+  function withTransaction(fn) {
+    db.exec('BEGIN IMMEDIATE');
     try {
-      projects = sanitizeProjectsPayload(row.value);
-    } catch {
-      return [];
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
     }
-    const clearTasks = (tasks) =>
-      tasks.map((task) => {
-        const nextAssigneeIds = task.assigneeIds.filter((id) => id !== userId);
-        return {
-          ...task,
-          assigneeIds: nextAssigneeIds,
-          assigneeId: nextAssigneeIds[0] ?? null,
-          children: clearTasks(task.children),
-        };
-      });
-    const nextProjects = projects.map((project) => {
-      const wasMember = project.memberIds.includes(userId);
-      const nextMemberIds = wasMember
-        ? project.memberIds.filter((id) => id !== userId)
-        : project.memberIds;
-      const ownerChanged = project.ownerId === userId;
-      if (!wasMember && !ownerChanged) return project;
+  }
+
+  function getRevisionValue(key) {
+    const row = statements.getMeta.get(key);
+    return row ? Number(row.value) || 0 : 0;
+  }
+
+  function bumpRevision(key) {
+    const next = getRevisionValue(key) + 1;
+    statements.setMeta.run(key, String(next));
+    return next;
+  }
+
+  function getRevisions() {
+    return {
+      projects: getRevisionValue('projects_revision'),
+      directions: getRevisionValue('directions_revision'),
+    };
+  }
+
+  function loadDirections() {
+    return statements.listDirectionRows.all().map((row) => ({
+      id: row.id,
+      name: row.name,
+      colorId: row.color_id,
+      createdAt: row.created_at,
+      version: row.version,
+    }));
+  }
+
+  function loadAllProjects() {
+    const projectRows = statements.listProjectRows.all();
+    const memberRows = statements.listAllProjectMembers.all();
+    const taskRows = statements.listAllTaskRows.all();
+    const assigneeRows = statements.listAllTaskAssignees.all();
+
+    const membersByProject = new Map();
+    for (const row of memberRows) {
+      if (!membersByProject.has(row.project_id)) membersByProject.set(row.project_id, []);
+      membersByProject.get(row.project_id).push(row.user_id);
+    }
+    const assigneesByTask = new Map();
+    for (const row of assigneeRows) {
+      if (!assigneesByTask.has(row.task_id)) assigneesByTask.set(row.task_id, []);
+      assigneesByTask.get(row.task_id).push(row.user_id);
+    }
+    const tasksByProject = new Map();
+    for (const row of taskRows) {
+      if (!tasksByProject.has(row.project_id)) tasksByProject.set(row.project_id, []);
+      tasksByProject.get(row.project_id).push(row);
+    }
+
+    return projectRows.map((row) => {
+      const assigneeMap = new Map();
+      const rows = tasksByProject.get(row.id) ?? [];
+      for (const taskRow of rows) {
+        const assigneeIds = assigneesByTask.get(taskRow.id) ?? [];
+        assigneeMap.set(taskRow.id, {
+          node: {
+            id: taskRow.id,
+            title: taskRow.title,
+            description: taskRow.description,
+            baseCost: taskRow.base_cost,
+            startDate: taskRow.start_date,
+            endDate: taskRow.end_date,
+            completed: taskRow.completed === 1,
+            creatorId: taskRow.creator_id ?? null,
+            assigneeIds,
+            assigneeId: assigneeIds[0] ?? null,
+            createdAt: taskRow.created_at,
+            version: taskRow.version,
+            children: [],
+          },
+          parentId: taskRow.parent_id ?? null,
+        });
+      }
+      const roots = [];
+      for (const row of rows) {
+        const entry = assigneeMap.get(row.id);
+        if (entry.parentId && assigneeMap.has(entry.parentId)) {
+          assigneeMap.get(entry.parentId).node.children.push(entry.node);
+        } else {
+          roots.push(entry.node);
+        }
+      }
       return {
-        ...project,
-        ownerId: ownerChanged ? (nextMemberIds[0] ?? 'admin') : project.ownerId,
-        memberIds: nextMemberIds,
-        tasks: clearTasks(project.tasks),
+        id: row.id,
+        name: row.name,
+        categoryId: row.category_id,
+        description: row.description,
+        startDate: row.start_date,
+        endDate: row.end_date ?? null,
+        importance: row.importance,
+        ownerId: row.owner_id,
+        completed: row.completed === 1,
+        customer: row.customer ?? '',
+        memberIds: membersByProject.get(row.id) ?? [],
+        createdAt: row.created_at,
+        version: row.version,
+        tasks: roots,
       };
     });
-    statements.upsertState.run(PROJECTS_KEY, JSON.stringify(nextProjects), nowIso());
-    return nextProjects;
   }
 
-  function readProjectsSafe() {
-    const row = statements.getState.get(PROJECTS_KEY);
-    if (!row) return [];
-    try {
-      return sanitizeProjectsPayload(row.value);
-    } catch {
-      return [];
+  function getProject(projectId) {
+    return loadAllProjects().find((project) => project.id === projectId) ?? null;
+  }
+
+  function insertMembers(projectId, memberIds) {
+    statements.deleteProjectMembers.run(projectId);
+    memberIds.forEach((userId, index) => {
+      statements.insertProjectMember.run(projectId, userId, index);
+    });
+  }
+
+  function insertAssignees(taskId, assigneeIds) {
+    statements.deleteTaskAssignees.run(taskId);
+    assigneeIds.forEach((userId, index) => {
+      statements.insertTaskAssignee.run(taskId, userId, index);
+    });
+  }
+
+  function insertTaskTree(projectId, tasks, parentId = null, now = nowIso()) {
+    tasks.forEach((task, index) => {
+      statements.insertTaskRow.run(
+        task.id,
+        projectId,
+        parentId,
+        index,
+        task.title,
+        task.description,
+        task.baseCost,
+        task.startDate,
+        task.endDate,
+        task.completed ? 1 : 0,
+        task.creatorId,
+        task.createdAt,
+        1,
+        now,
+      );
+      insertAssignees(task.id, task.assigneeIds ?? []);
+      insertTaskTree(projectId, task.children ?? [], task.id, now);
+    });
+  }
+
+  function insertProjectRecord(project) {
+    const now = nowIso();
+    statements.insertProject.run(
+      project.id,
+      project.name,
+      project.categoryId,
+      project.description,
+      project.startDate,
+      project.endDate,
+      project.importance,
+      project.ownerId,
+      project.completed ? 1 : 0,
+      project.customer ?? '',
+      project.createdAt,
+      1,
+      now,
+    );
+    insertMembers(project.id, project.memberIds);
+    insertTaskTree(project.id, project.tasks ?? [], null, now);
+    return getProject(project.id);
+  }
+
+  function updateProjectRecord(
+    existing,
+    project,
+    { autoRescheduleTask = null, completedOverride = undefined } = {},
+  ) {
+    const now = nowIso();
+    const nextVersion = existing.version + 1;
+    const completed = completedOverride ?? existing.completed;
+    statements.updateProject.run(
+      project.name,
+      project.categoryId,
+      project.description,
+      project.startDate,
+      project.endDate,
+      project.importance,
+      project.ownerId,
+      completed ? 1 : 0,
+      project.customer ?? '',
+      nextVersion,
+      now,
+      existing.id,
+    );
+    if (JSON.stringify(existing.memberIds) !== JSON.stringify(project.memberIds)) {
+      insertMembers(existing.id, project.memberIds);
+      const removed = existing.memberIds.filter((id) => !project.memberIds.includes(id));
+      if (removed.length > 0) {
+        const removedSet = new Set(removed);
+        const flatten = (tasks) => {
+          for (const task of tasks) {
+            const nextAssignees = task.assigneeIds.filter((id) => !removedSet.has(id));
+            if (nextAssignees.length !== task.assigneeIds.length) {
+              insertAssignees(task.id, nextAssignees);
+            }
+            flatten(task.children);
+          }
+        };
+        flatten(loadAllProjects().find((p) => p.id === existing.id)?.tasks ?? []);
+      }
+    }
+    if (autoRescheduleTask) {
+      const maxRow = statements.maxTaskPosition.get(existing.id, null);
+      const position = (maxRow?.max_position ?? -1) + 1;
+      statements.insertTaskRow.run(
+        autoRescheduleTask.id,
+        existing.id,
+        null,
+        position,
+        autoRescheduleTask.title,
+        autoRescheduleTask.description,
+        autoRescheduleTask.baseCost,
+        autoRescheduleTask.startDate,
+        autoRescheduleTask.endDate,
+        0,
+        autoRescheduleTask.creatorId,
+        autoRescheduleTask.createdAt,
+        1,
+        now,
+      );
+      insertAssignees(autoRescheduleTask.id, autoRescheduleTask.assigneeIds);
+    }
+    return getProject(existing.id);
+  }
+
+  function deleteProjectRecord(projectId) {
+    statements.deleteProject.run(projectId);
+  }
+
+  function updateTaskRecord(projectId, existingTask, task, { autoRescheduleTask = null } = {}) {
+    const now = nowIso();
+    statements.updateTaskRow.run(
+      task.title,
+      task.description,
+      task.baseCost,
+      task.startDate,
+      task.endDate,
+      task.completed ? 1 : 0,
+      task.creatorId,
+      existingTask.version + 1,
+      now,
+      existingTask.id,
+      projectId,
+    );
+    insertAssignees(existingTask.id, task.assigneeIds ?? []);
+    const projectRow = statements.getProjectRow.get(projectId);
+    if (projectRow) {
+      statements.updateProject.run(
+        projectRow.name,
+        projectRow.category_id,
+        projectRow.description,
+        projectRow.start_date,
+        projectRow.end_date,
+        projectRow.importance,
+        projectRow.owner_id,
+        projectRow.completed,
+        projectRow.customer,
+        projectRow.version + 1,
+        now,
+        projectId,
+      );
+    }
+    if (autoRescheduleTask) {
+      const maxRow = statements.maxTaskPosition.get(projectId, null);
+      const position = (maxRow?.max_position ?? -1) + 1;
+      statements.insertTaskRow.run(
+        autoRescheduleTask.id,
+        projectId,
+        null,
+        position,
+        autoRescheduleTask.title,
+        autoRescheduleTask.description,
+        autoRescheduleTask.baseCost,
+        autoRescheduleTask.startDate,
+        autoRescheduleTask.endDate,
+        0,
+        autoRescheduleTask.creatorId,
+        autoRescheduleTask.createdAt,
+        1,
+        now,
+      );
+      insertAssignees(autoRescheduleTask.id, autoRescheduleTask.assigneeIds);
+    }
+    return getProject(projectId);
+  }
+
+  function bumpProjectVersion(projectId) {
+    const row = statements.getProjectRow.get(projectId);
+    if (!row) return;
+    statements.updateProject.run(
+      row.name,
+      row.category_id,
+      row.description,
+      row.start_date,
+      row.end_date,
+      row.importance,
+      row.owner_id,
+      row.completed,
+      row.customer,
+      row.version + 1,
+      nowIso(),
+      projectId,
+    );
+  }
+
+  function makeRescheduleTask(description, newEndDate, project, creatorId) {
+    const today = todayIso();
+    const assigneeId = project.memberIds.includes(project.ownerId)
+      ? project.ownerId
+      : project.memberIds.includes(creatorId)
+        ? creatorId
+        : null;
+    return {
+      id: `task-${randomUUID()}`,
+      title: 'Перенос даты завершения',
+      description,
+      baseCost: 5,
+      startDate: today,
+      endDate: newEndDate >= today ? newEndDate : today,
+      completed: false,
+      creatorId,
+      assigneeIds: assigneeId ? [assigneeId] : [],
+      assigneeId,
+      createdAt: nowIso(),
+      children: [],
+    };
+  }
+
+  function formatDateIso(isoDate) {
+    const [year, month, day] = isoDate.split('-');
+    return `${day}.${month}.${year}`;
+  }
+
+  function requireExpectedVersion(expectedVersion, actualVersion, conflictPayload) {
+    if (!Number.isInteger(Number(expectedVersion))) {
+      throw httpError(400, 'Не передана версия объекта');
+    }
+    if (Number(expectedVersion) !== actualVersion) {
+      throw httpError(
+        409,
+        'Данные уже изменены другим пользователем. Обновите страницу и повторите действие.',
+        { code: 'VERSION_CONFLICT', ...conflictPayload },
+      );
     }
   }
 
-  function readDirectionsSafe() {
-    const row = statements.getState.get(DIRECTIONS_KEY);
-    if (!row) return [];
-    try {
-      return sanitizeDirectionsPayload(row.value);
-    } catch {
-      return [];
+  function flattenProjectTasks(tasks, map = new Map(), parentId = null) {
+    for (const task of tasks) {
+      map.set(task.id, { task, parentId });
+      flattenProjectTasks(task.children ?? [], map, task.id);
     }
+    return map;
+  }
+
+  function cleanupProjectsForDeletedUser(userId) {
+    const projects = loadAllProjects();
+    let changed = false;
+    withTransaction(() => {
+      for (const project of projects) {
+        const wasMember = project.memberIds.includes(userId);
+        const ownerChanged = project.ownerId === userId;
+        const assignedTaskIds = [];
+        const visit = (tasks) => {
+          for (const task of tasks) {
+            if (task.assigneeIds.includes(userId)) assignedTaskIds.push(task);
+            visit(task.children);
+          }
+        };
+        visit(project.tasks);
+        if (!wasMember && !ownerChanged && assignedTaskIds.length === 0) continue;
+        changed = true;
+        const nextMemberIds = wasMember
+          ? project.memberIds.filter((id) => id !== userId)
+          : project.memberIds;
+        const nextOwnerId = ownerChanged ? (nextMemberIds[0] ?? 'admin') : project.ownerId;
+        if (wasMember) insertMembers(project.id, nextMemberIds);
+        for (const task of assignedTaskIds) {
+          insertAssignees(task.id, task.assigneeIds.filter((id) => id !== userId));
+        }
+        statements.updateProject.run(
+          project.name,
+          project.categoryId,
+          project.description,
+          project.startDate,
+          project.endDate,
+          project.importance,
+          nextOwnerId,
+          project.completed ? 1 : 0,
+          project.customer ?? '',
+          project.version + 1,
+          nowIso(),
+          project.id,
+        );
+      }
+      if (changed) bumpRevision('projects_revision');
+    });
+    return loadAllProjects();
   }
 
   function getAuth(req) {
@@ -971,102 +1575,414 @@ export function createApiMiddleware(options = {}) {
       return;
     }
 
-    /* ── Application collections ─────────────────────────────── */
-    if (pathname === '/api/state') {
-      const auth = requireAuth(req);
-      if (method === 'GET') {
-        const values = {};
-        for (const key of PERSISTENT_KEYS) {
-          const row = statements.getState.get(key);
-          values[key] = row ? row.value : null;
-        }
-        sendJson(res, 200, { values });
-        return;
-      }
-      if (method === 'PUT') {
-        const body = await readJsonBody(req);
-        const values = isPlainObject(body) ? body.values : null;
-        if (!isPlainObject(values)) throw httpError(400, 'Expected { values: object }');
-        const updates = {};
-        for (const [key, value] of Object.entries(values)) {
-          if (!PERSISTENT_KEY_SET.has(key)) throw httpError(400, `Unknown key: ${key}`);
-          if (value !== null && typeof value !== 'string') {
-            throw httpError(400, `Value of ${key} must be a string or null`);
-          }
-          updates[key] = value;
-        }
-        const oldProjects = readProjectsSafe();
-        const oldDirections = readDirectionsSafe();
-        if (Object.prototype.hasOwnProperty.call(updates, PROJECTS_KEY)) {
-          const newProjects = updates[PROJECTS_KEY] === null
-            ? []
-            : sanitizeProjectsPayload(updates[PROJECTS_KEY]);
-          authorizeProjectsChange(oldProjects, newProjects, auth.user);
-        }
-        if (Object.prototype.hasOwnProperty.call(updates, DIRECTIONS_KEY)) {
-          const newDirections = updates[DIRECTIONS_KEY] === null
-            ? []
-            : sanitizeDirectionsPayload(updates[DIRECTIONS_KEY]);
-          authorizeDirectionsChange(oldDirections, newDirections, auth.user);
-        }
-        db.exec('BEGIN IMMEDIATE');
-        try {
-          const now = nowIso();
-          for (const [key, value] of Object.entries(updates)) {
-            if (typeof value === 'string') {
-              const normalized = key === PROJECTS_KEY
-                ? JSON.stringify(sanitizeProjectsPayload(value))
-                : JSON.stringify(sanitizeDirectionsPayload(value));
-              statements.upsertState.run(key, normalized, now);
-            } else {
-              statements.deleteState.run(key);
-            }
-          }
-          db.exec('COMMIT');
-        } catch (error) {
-          db.exec('ROLLBACK');
-          throw error;
-        }
-        sendJson(res, 200, { ok: true });
-        return;
-      }
-      sendJson(res, 405, { error: 'Method not allowed' });
+    /* ── Projects, tasks & directions (normalized storage) ────── */
+    if (pathname === '/api/bootstrap' && method === 'GET') {
+      requireAuth(req);
+      sendJson(res, 200, {
+        projects: loadAllProjects(),
+        directions: loadDirections(),
+        revision: getRevisions(),
+      });
       return;
     }
 
-    if (pathname.startsWith('/api/storage/')) {
+    if (pathname === '/api/revision' && method === 'GET') {
+      requireAuth(req);
+      sendJson(res, 200, { revision: getRevisions() });
+      return;
+    }
+
+    if (pathname === '/api/projects' && method === 'GET') {
+      requireAuth(req);
+      sendJson(res, 200, { projects: loadAllProjects(), revision: getRevisions() });
+      return;
+    }
+
+    if (pathname === '/api/projects' && method === 'POST') {
       const auth = requireAuth(req);
-      const key = decodeURIComponent(pathname.slice('/api/storage/'.length));
-      if (!PERSISTENT_KEY_SET.has(key)) throw httpError(400, 'Unknown storage key');
-      if (method === 'PUT') {
-        const body = await readJsonBody(req);
-        if (typeof body.value !== 'string') throw httpError(400, 'Expected { value: string }');
-        if (key === PROJECTS_KEY) {
-          const oldProjects = readProjectsSafe();
-          const newProjects = sanitizeProjectsPayload(body.value);
-          authorizeProjectsChange(oldProjects, newProjects, auth.user);
-          statements.upsertState.run(key, JSON.stringify(newProjects), nowIso());
-        } else {
-          const oldDirections = readDirectionsSafe();
-          const newDirections = sanitizeDirectionsPayload(body.value);
-          authorizeDirectionsChange(oldDirections, newDirections, auth.user);
-          statements.upsertState.run(key, JSON.stringify(newDirections), nowIso());
+      const body = await readJsonBody(req);
+      const raw = {
+        ...body,
+        id: `project-${randomUUID()}`,
+        ownerId: body.ownerId || auth.user.id,
+        completed: false,
+        createdAt: nowIso(),
+        tasks: [],
+      };
+      const project = sanitizeProjectServer(raw);
+      if (!isAdmin(auth.user)) {
+        if (project.ownerId !== auth.user.id) {
+          throw httpError(403, 'Назначить владельцем проекта другого пользователя может только администратор');
         }
-        sendJson(res, 200, { ok: true });
+        if (!project.memberIds.includes(auth.user.id)) {
+          throw httpError(403, 'Создатель должен быть участником проекта');
+        }
+      }
+      if (!project.memberIds.includes(project.ownerId)) {
+        throw httpError(400, 'Владелец проекта должен быть его участником');
+      }
+      let created;
+      withTransaction(() => {
+        created = insertProjectRecord(project);
+        bumpRevision('projects_revision');
+      });
+      sendJson(res, 201, { project: created, revision: getRevisions() });
+      return;
+    }
+
+    const projectCompleteMatch = pathname.match(/^\/api\/projects\/([^/]+)\/complete$/);
+    if (projectCompleteMatch && method === 'POST') {
+      const auth = requireAuth(req);
+      const projectId = decodeURIComponent(projectCompleteMatch[1]);
+      const existing = getProject(projectId);
+      if (!existing) throw httpError(404, 'Проект не найден');
+      const body = await readJsonBody(req);
+      requireExpectedVersion(body.expectedVersion, existing.version, { currentProject: existing });
+      if (!isAdmin(auth.user) && existing.ownerId !== auth.user.id) {
+        throw httpError(403, 'Завершить проект может только владелец или администратор');
+      }
+      if (existing.completed) {
+        sendJson(res, 200, { project: existing, revision: getRevisions() });
         return;
       }
+      let updated;
+      withTransaction(() => {
+        updated = updateProjectRecord(
+          existing,
+          { ...existing, endDate: todayIso() },
+          { completedOverride: true },
+        );
+        bumpRevision('projects_revision');
+      });
+      sendJson(res, 200, { project: updated, revision: getRevisions() });
+      return;
+    }
+
+    const projectReopenMatch = pathname.match(/^\/api\/projects\/([^/]+)\/reopen$/);
+    if (projectReopenMatch && method === 'POST') {
+      const auth = requireAdmin(req);
+      const projectId = decodeURIComponent(projectReopenMatch[1]);
+      const existing = getProject(projectId);
+      if (!existing) throw httpError(404, 'Проект не найден');
+      const body = await readJsonBody(req);
+      requireExpectedVersion(body.expectedVersion, existing.version, { currentProject: existing });
+      if (!existing.completed) {
+        sendJson(res, 200, { project: existing, revision: getRevisions() });
+        return;
+      }
+      const today = todayIso();
+      const nextEndDate = existing.endDate && existing.endDate > today ? existing.endDate : today;
+      const assigneeId = existing.memberIds.includes(existing.ownerId)
+        ? existing.ownerId
+        : existing.memberIds.includes(auth.user.id)
+          ? auth.user.id
+          : null;
+      const adminName =
+        [auth.user.last_name, auth.user.first_name].filter(Boolean).join(' ') ||
+        auth.user.login;
+      const reopenTask = {
+        id: `task-${randomUUID()}`,
+        title: 'Возврат проекта в работу',
+        description: `Проект «${existing.name}» возвращён в работу администратором ${adminName} ${formatDateIso(today)}.`,
+        baseCost: 5,
+        startDate: today,
+        endDate: nextEndDate,
+        completed: false,
+        creatorId: auth.user.id,
+        assigneeIds: assigneeId ? [assigneeId] : [],
+        assigneeId,
+        createdAt: nowIso(),
+        children: [],
+      };
+      let updated;
+      withTransaction(() => {
+        updated = updateProjectRecord(
+          existing,
+          { ...existing, endDate: nextEndDate },
+          { completedOverride: false, autoRescheduleTask: reopenTask },
+        );
+        bumpRevision('projects_revision');
+      });
+      sendJson(res, 200, { project: updated, revision: getRevisions() });
+      return;
+    }
+
+    const projectTasksMatch = pathname.match(/^\/api\/projects\/([^/]+)\/tasks$/);
+    if (projectTasksMatch && method === 'POST') {
+      const auth = requireAuth(req);
+      const projectId = decodeURIComponent(projectTasksMatch[1]);
+      const project = getProject(projectId);
+      if (!project) throw httpError(404, 'Проект не найден');
+      const body = await readJsonBody(req);
+      requireExpectedVersion(body.expectedVersion, project.version, { currentProject: project });
+      if (
+        !isAdmin(auth.user) &&
+        project.ownerId !== auth.user.id &&
+        !project.memberIds.includes(auth.user.id)
+      ) {
+        throw httpError(403, 'Добавлять задачи могут участники проекта, владелец или администратор');
+      }
+      const rawTask = {
+        ...(body.task ?? {}),
+        id: `task-${randomUUID()}`,
+        creatorId: auth.user.id,
+        completed: Boolean(body.task?.completed),
+        createdAt: nowIso(),
+        children: [],
+      };
+      const task = sanitizeTaskServer(rawTask);
+      assertAssigneesInMembers(project, task);
+      const parentTaskId = body.parentTaskId ?? null;
+      if (parentTaskId) {
+        const tasksMap = flattenProjectTasks(project.tasks);
+        if (!tasksMap.has(parentTaskId)) throw httpError(400, 'Родительская задача не найдена');
+      }
+      let updated;
+      withTransaction(() => {
+        const maxRow = statements.maxTaskPosition.get(projectId, parentTaskId);
+        const position = (maxRow?.max_position ?? -1) + 1;
+        statements.insertTaskRow.run(
+          task.id,
+          projectId,
+          parentTaskId,
+          position,
+          task.title,
+          task.description,
+          task.baseCost,
+          task.startDate,
+          task.endDate,
+          task.completed ? 1 : 0,
+          task.creatorId,
+          task.createdAt,
+          1,
+          nowIso(),
+        );
+        insertAssignees(task.id, task.assigneeIds);
+        bumpProjectVersion(projectId);
+        bumpRevision('projects_revision');
+        updated = getProject(projectId);
+      });
+      sendJson(res, 201, { project: updated, revision: getRevisions() });
+      return;
+    }
+
+    const taskMatch = pathname.match(/^\/api\/projects\/([^/]+)\/tasks\/([^/]+)$/);
+    if (taskMatch && (method === 'PATCH' || method === 'DELETE')) {
+      const auth = requireAuth(req);
+      const projectId = decodeURIComponent(taskMatch[1]);
+      const taskId = decodeURIComponent(taskMatch[2]);
+      const project = getProject(projectId);
+      if (!project) throw httpError(404, 'Проект не найден');
+      const body = await readJsonBody(req);
+      requireExpectedVersion(body.expectedVersion, project.version, { currentProject: project });
+      const existingTask = flattenProjectTasks(project.tasks).get(taskId)?.task ?? null;
+      if (!existingTask) throw httpError(404, 'Задача не найдена');
+      const canEdit =
+        isAdmin(auth.user) ||
+        project.ownerId === auth.user.id ||
+        existingTask.creatorId === auth.user.id;
+      if (!canEdit) {
+        throw httpError(403, 'Редактировать задачу может её владелец, владелец проекта или администратор');
+      }
+
       if (method === 'DELETE') {
-        if (key === DIRECTIONS_KEY && auth.user.is_admin !== 1 && auth.user.role !== 'admin') {
-          throw httpError(403, 'Удалять направления может только администратор');
-        }
-        if (key === PROJECTS_KEY) {
-          authorizeProjectsChange(readProjectsSafe(), [], auth.user);
-        }
-        statements.deleteState.run(key);
-        sendJson(res, 200, { ok: true });
+        let updated;
+        withTransaction(() => {
+          statements.deleteTaskRow.run(taskId, projectId);
+          bumpProjectVersion(projectId);
+          bumpRevision('projects_revision');
+          updated = getProject(projectId);
+        });
+        sendJson(res, 200, { project: updated, revision: getRevisions() });
         return;
       }
-      sendJson(res, 405, { error: 'Method not allowed' });
+
+      const patch = isPlainObject(body.patch) ? body.patch : {};
+      const mergedRaw = {
+        ...existingTask,
+        ...patch,
+        id: existingTask.id,
+        creatorId: existingTask.creatorId,
+        children: [],
+      };
+      const task = sanitizeTaskServer(mergedRaw);
+      assertAssigneesInMembers(project, task);
+      if (!isAdmin(auth.user) && task.creatorId !== existingTask.creatorId) {
+        throw httpError(403, 'Сменить владельца задачи может только администратор');
+      }
+      const today = todayIso();
+      const wasOverdue =
+        !existingTask.completed && existingTask.endDate && existingTask.endDate < today;
+      let autoRescheduleTask = null;
+      if (wasOverdue && task.endDate !== existingTask.endDate) {
+        autoRescheduleTask = makeRescheduleTask(
+          `Задача «${existingTask.title}» в проекте «${project.name}»: срок перенесён с ${formatDateIso(existingTask.endDate)} на ${formatDateIso(task.endDate)}.`,
+          task.endDate,
+          project,
+          auth.user.id,
+        );
+      }
+      let updated;
+      withTransaction(() => {
+        updated = updateTaskRecord(projectId, existingTask, task, { autoRescheduleTask });
+        bumpRevision('projects_revision');
+      });
+      sendJson(res, 200, { project: updated, revision: getRevisions() });
+      return;
+    }
+
+    const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
+    if (projectMatch && (method === 'PATCH' || method === 'DELETE')) {
+      const auth = requireAuth(req);
+      const projectId = decodeURIComponent(projectMatch[1]);
+      const existing = getProject(projectId);
+      if (!existing) throw httpError(404, 'Проект не найден');
+      const body = await readJsonBody(req);
+      requireExpectedVersion(body.expectedVersion, existing.version, { currentProject: existing });
+      const isOwner = existing.ownerId === auth.user.id;
+      if (!isAdmin(auth.user) && !isOwner) {
+        throw httpError(403, 'Редактировать проект может только владелец или администратор');
+      }
+
+      if (method === 'DELETE') {
+        withTransaction(() => {
+          deleteProjectRecord(projectId);
+          bumpRevision('projects_revision');
+        });
+        sendJson(res, 200, { ok: true, revision: getRevisions() });
+        return;
+      }
+
+      const patch = isPlainObject(body.patch) ? body.patch : {};
+      const mergedRaw = {
+        ...existing,
+        ...patch,
+        id: existing.id,
+        completed: existing.completed,
+        createdAt: existing.createdAt,
+        tasks: existing.tasks,
+      };
+      const project = sanitizeProjectServer(mergedRaw);
+      if (!isAdmin(auth.user) && project.ownerId !== existing.ownerId) {
+        throw httpError(403, 'Сменить владельца проекта может только администратор');
+      }
+      if (!project.memberIds.includes(project.ownerId)) {
+        throw httpError(400, 'Владелец проекта должен быть его участником');
+      }
+      const today = todayIso();
+      const wasOverdue =
+        !existing.completed && existing.endDate && existing.endDate < today;
+      let autoRescheduleTask = null;
+      if (wasOverdue && project.endDate !== existing.endDate && project.endDate) {
+        autoRescheduleTask = makeRescheduleTask(
+          `Проект «${existing.name}»: дата завершения перенесена с ${formatDateIso(existing.endDate)} на ${formatDateIso(project.endDate)}.`,
+          project.endDate,
+          project,
+          auth.user.id,
+        );
+      }
+      let updated;
+      withTransaction(() => {
+        updated = updateProjectRecord(existing, project, { autoRescheduleTask });
+        bumpRevision('projects_revision');
+      });
+      sendJson(res, 200, { project: updated, revision: getRevisions() });
+      return;
+    }
+
+    if (pathname === '/api/directions' && method === 'GET') {
+      requireAuth(req);
+      sendJson(res, 200, { directions: loadDirections(), revision: getRevisions() });
+      return;
+    }
+
+    if (pathname === '/api/directions' && method === 'POST') {
+      requireAuth(req);
+      const body = await readJsonBody(req);
+      const direction = sanitizeDirectionServer({
+        id: `direction-${randomUUID()}`,
+        name: body.name,
+        colorId: body.colorId,
+        createdAt: nowIso(),
+      });
+      const duplicate = loadDirections().some(
+        (item) => item.name.toLowerCase() === direction.name.toLowerCase(),
+      );
+      if (duplicate) throw httpError(400, 'Такое направление уже есть');
+      let created;
+      withTransaction(() => {
+        statements.insertDirection.run(
+          direction.id,
+          direction.name,
+          direction.colorId,
+          direction.createdAt,
+          1,
+          nowIso(),
+        );
+        bumpRevision('directions_revision');
+        created = { ...direction, version: 1 };
+      });
+      sendJson(res, 201, { direction: created, revision: getRevisions() });
+      return;
+    }
+
+    const directionMatch = pathname.match(/^\/api\/directions\/([^/]+)$/);
+    if (directionMatch && (method === 'PATCH' || method === 'DELETE')) {
+      const auth = requireAdmin(req);
+      const directionId = decodeURIComponent(directionMatch[1]);
+      const row = statements.getDirectionRow.get(directionId);
+      if (!row) throw httpError(404, 'Направление не найдено');
+      const existing = {
+        id: row.id,
+        name: row.name,
+        colorId: row.color_id,
+        createdAt: row.created_at,
+        version: row.version,
+      };
+      const body = await readJsonBody(req);
+      requireExpectedVersion(body.expectedVersion, existing.version, {
+        currentDirection: existing,
+      });
+
+      if (method === 'DELETE') {
+        const usage = statements.countProjectsByCategory.get(directionId)?.count ?? 0;
+        if (usage > 0) {
+          throw httpError(409, 'Нельзя удалить направление, к которому привязаны проекты');
+        }
+        withTransaction(() => {
+          statements.deleteDirection.run(directionId);
+          bumpRevision('directions_revision');
+        });
+        sendJson(res, 200, { ok: true, revision: getRevisions() });
+        return;
+      }
+
+      const patch = isPlainObject(body.patch) ? body.patch : {};
+      const updatedData = sanitizeDirectionServer({
+        ...existing,
+        ...patch,
+        id: existing.id,
+        createdAt: existing.createdAt,
+      });
+      const duplicate = loadDirections().some(
+        (item) =>
+          item.id !== existing.id &&
+          item.name.toLowerCase() === updatedData.name.toLowerCase(),
+      );
+      if (duplicate) throw httpError(400, 'Такое направление уже есть');
+      let updated;
+      withTransaction(() => {
+        statements.updateDirection.run(
+          updatedData.name,
+          updatedData.colorId,
+          existing.version + 1,
+          nowIso(),
+          existing.id,
+        );
+        bumpRevision('directions_revision');
+        updated = { ...updatedData, version: existing.version + 1 };
+      });
+      sendJson(res, 200, { direction: updated, revision: getRevisions() });
       return;
     }
 
@@ -1096,6 +2012,7 @@ export function createApiMiddleware(options = {}) {
       if (status === 429 && error.retryAfter) headers['Retry-After'] = String(error.retryAfter);
       sendJson(res, status, {
         error: error instanceof Error ? error.message : 'Server error',
+        ...(error?.extra && typeof error.extra === 'object' ? error.extra : {}),
       }, headers);
     }
   };

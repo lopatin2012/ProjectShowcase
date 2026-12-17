@@ -7,8 +7,8 @@
 
 - React 19 + TypeScript 7 + Vite 8, без роутера и UI-библиотек. Весь state экранов
   (`login` / `workspace` / `admin`) — в `src/App.tsx`. Бэкенд — `server/` на встроенных модулях
-  Node (`http`, `node:sqlite`, внешних зависимостей нет); общая база `data/showcase.sqlite`,
-  `localStorage` — кэш/офлайн-режим. Нужен Node 24+.
+  Node (`http`, `node:sqlite`, внешних зависимостей нет); общая нормализованная база
+  `data/showcase.sqlite`, данные приложения в localStorage не хранятся. Нужен Node 24+.
 - Шрифты Manrope + Golos Text подключены локально через `@fontsource-variable/*` (`src/main.tsx`).
 - Команды: `npm run dev` (5173), `npm run build` (`tsc --noEmit && vite build`), `npm run preview`
   (4173, API встроен Vite-плагином), `npm run serve` (`node server/index.mjs`), `npm run typecheck`,
@@ -41,27 +41,35 @@
   `getProjectCalculatedSum`, `getProjectShowcaseWeight`, фильтр периода, `getProjectStatus` /
   `getTaskStatus` + `STATUS_LABELS` (`active|completed|overdue` → «В работе» / «Завершено» /
   «Просрочено»). Ключи: `project-showcase:projects:v1`, `project-showcase:directions:v1`.
-- Синхронизация с БД — `src/lib/persistence.ts`: патчит `Storage.prototype.setItem/removeItem/clear`
-  и синхронизирует ТОЛЬКО `projects`/`directions` через `/api/storage/:key` (cookie same-origin);
-  `hydratePersistenceFromServer()` — после логина/сессии, `deactivatePersistence()` +
-  `clearCachedCollections()` — при выходе; старые локальные auth-ключи удаляются при старте.
-  Компоненты по-прежнему пишут в localStorage через stores. Ответы fetch обязательно дочитывать
-  (`response.text()`), иначе `networkidle` зависает; при 401/403 очередь очищается и показывается
-  баннер `.db-banner`. Эффекты `App` сохраняют коллекции только при `session`.
-- `server/api.mjs` — SQLite (`app_state`, `users`, `sessions`, `login_attempts`), валидация и
-  проверка прав (diff по проектам/задачам/направлениям), API `/api/health`, `/api/auth/*`,
-  `/api/accounts`, `/api/users*`, `/api/state`, `/api/storage/:key`. Миграция старых plaintext
-  credentials/users из `app_state` в `users` с хешированием и удалением старых ключей. Rate limit
-  логина (5 ошибок/10 мин), same-origin проверка `Origin` для изменяющих запросов. `server/index.mjs`
-  добавляет security-заголовки (`CSP`, `X-Frame-Options`, `X-Content-Type-Options` и др.).
-- **Права на API**: не-админ создаёт проект только с собой владельцем и в `memberIds`; редактирует/
-  удаляет только свой проект; не меняет `ownerId`; reopen/completed→false и смена/удаление
-  направлений — только админ; задачи меняет владелец проекта или создатель задачи (новую задачу —
-  участник проекта с creatorId=self); исполнители только из участников. В UI кнопки скрыты по тем же
-  правилам (`ProjectDetail.canManageProject/canCreateTasks`, `ProjectFormModal #project-owner disabled`
-  для не-админа, `TaskTree` кнопки редактирования/удаления/завершения/подзадачи).
-- При добавлении полей в модели обязательно обновить `sanitizeProject` / `sanitizeTask` /
-  `sanitizeUser`: старые данные из localStorage должны получать безопасные значения по умолчанию.
+- Данные хранятся в нормализованных таблицах SQLite (`projects`, `project_members`, `tasks`,
+  `task_assignees`, `directions`, `app_meta` + `users`, `sessions`, `login_attempts`);
+  `app_state` — только для одноразовой миграции старых JSON/паролей, затем очищается. Клиент НЕ
+  использует localStorage для данных (только `remembered-login`); `persistence.ts` удалён.
+- `src/lib/dataApi.ts` — типизированный REST-клиент + `knownRevision` + `ApiError` (`status`, `code`,
+  `currentProject`); `src/lib/sync.ts` — баннер `.db-banner` (info/error/offline). `src/lib/bootstrap.ts`
+  до рендера грузит `/api/auth/me` → `/api/bootstrap` → `/api/accounts`. `main.tsx` ждёт bootstrap.
+- REST API (`server/api.mjs`): `/api/bootstrap`, `/api/revision`, `/api/projects` GET/POST,
+  `/api/projects/:id` PATCH/DELETE (`expectedVersion`), `/api/projects/:id/complete|reopen`,
+  `/api/projects/:id/tasks` POST, `/api/projects/:id/tasks/:taskId` PATCH/DELETE, `/api/directions`
+  GET/POST, `/api/directions/:id` PATCH/DELETE, `/api/accounts`, `/api/users*`, `/api/auth/*`.
+  Старых `/api/state`/`/api/storage/:key` нет. Все мутации проверяют `expectedVersion`; при
+  несовпадении `409 {code:'VERSION_CONFLICT', currentProject|currentDirection}`. Любая мутация
+  проекта/задачи поднимает `version` проекта и `projects_revision`; направления —
+  `directions_revision`. Автозадачи «Перенос даты завершения» и «Возврат проекта в работу» — на
+  сервере в транзакции. Валидация (`sanitizeProjectServer`/`sanitizeTaskServer`/
+  `sanitizeDirectionServer`), права, rate limit логина, same-origin `Origin`, security-заголовки.
+- **Совместная работа**: `App` опрашивает `/api/revision` каждые 7 с и по `focus`/
+  `visibilitychange`; при отличии ревизии делает `fetchBootstrap` и обновляет projects/directions
+  без перезагрузки (info-баннер). `Workspace` все мутации async через `dataApi`; при 409 заменяет
+  проект на `error.currentProject`, закрывает модалку и показывает баннер; при 401 — сессия
+  истекла. `ProjectRecord`/`DirectionRecord` имеют `version` (fallback 1 в sanitize).
+- **Права на API**: не-админ создаёт проект только с собой владельцем и в `memberIds`; изменяет/
+  удаляет только свой проект; не меняет `ownerId`; reopen и изменения/удаление направлений — только
+  админ; задачи меняет владелец проекта или создатель задачи (новую задачу — участник проекта,
+  creatorId ставит сервер); исполнители только из участников. В UI кнопки скрыты по тем же правилам.
+- При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
+  и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
+  из SQLite должны получать безопасные значения по умолчанию.
 - `src/lib/directionsStore.ts` — свои направления; предустановленных нет. Старые проекты с id
   `digital/people/innovation/efficiency/clients/infrastructure` мигрируют через
   `reconcileDirections()` только для реально используемых направлений.
@@ -143,10 +151,11 @@
 ## Тестирование
 
 - В репозитории нет unit/e2e-раннера: `npm run build`/`typecheck` — обязательная проверка,
-  `npm test` — `scripts/smoke-test.mjs` (server на временной БД и порту 4193: security-заголовки,
-  401 без сессии, вход admin/admin → HttpOnly cookie, RBAC, валидация, персист после рестарта) и
-  `scripts/migration-test.mjs` (миграция старых plaintext-пользователей в scrypt, удаление старых
-  ключей, rate limit 429). `dist/` — артефакт сборки.
+  `npm test` — `scripts/smoke-test.mjs` (auth, RBAC, granular API, 409 conflict, автозадача,
+  security-заголовки, персист после рестарта) и `scripts/migration-test.mjs` (plaintext-пароли +
+  JSON из app_state → scrypt + нормализованные таблицы, app_state пуст, rate limit 429). В temp
+  `visual-check`: `auth-security-test.mjs`, `sync-conflict-test.mjs` (focus-синк, 409, polling).
+  `dist/` — артефакт сборки.
 - CI/CD — `.github/workflows/ci-cd.yml`: `build-test` (npm ci → build → test), `docker` (публикация
   `ghcr.io/<owner>/projectshowcase` на push main/тегах, не на PR), `deploy` (SSH + `docker compose`
   только при variable `DEPLOY_ENABLED=true` и секретах `DEPLOY_*`). `Dockerfile` multi-stage,

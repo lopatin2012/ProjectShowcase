@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AdminPanel } from './components/AdminPanel';
 import { BrandMark } from './components/BrandMark';
 import { LoginCard } from './components/LoginCard';
@@ -15,29 +15,31 @@ import {
   type ProfileInput,
   type Session,
 } from './lib/auth';
-import { getBootstrapAccounts, getBootstrapSession } from './lib/bootstrap';
 import {
-  DEFAULT_DIRECTION_COLOR_ID,
-  isValidDirectionColorId,
-  loadDirections,
-  normalizeDirectionName,
-  reconcileDirections,
-  saveDirections,
-  type DirectionRecord,
-} from './lib/directionsStore';
+  getBootstrapAccounts,
+  getBootstrapDirections,
+  getBootstrapProjects,
+  getBootstrapSession,
+} from './lib/bootstrap';
+import type { DirectionRecord } from './lib/directionsStore';
+import type { ProjectRecord } from './lib/projectsStore';
 import {
-  createId,
-  loadProjects,
-  saveProjects,
-  type ProjectRecord,
-} from './lib/projectsStore';
+  ApiError,
+  createDirection,
+  deleteDirection,
+  deleteProject,
+  fetchBootstrap,
+  fetchRevision,
+  getKnownRevision,
+  updateDirection,
+} from './lib/dataApi';
 import {
-  clearCachedCollections,
-  deactivatePersistence,
-  getPersistenceStatus,
-  hydratePersistenceFromServer,
-  subscribePersistenceStatus,
-} from './lib/persistence';
+  clearSyncNotice,
+  getSyncNotice,
+  showSyncNotice,
+  subscribeSyncNotice,
+  type SyncNotice,
+} from './lib/sync';
 
 type AppView = 'workspace' | 'admin';
 
@@ -131,65 +133,141 @@ function LoginScreen({ onLogin }: LoginScreenProps) {
 export default function App() {
   const [session, setSession] = useState<Session | null>(() => getBootstrapSession());
   const [view, setView] = useState<AppView>('workspace');
-  const [initialData] = useState(() => {
-    if (!getBootstrapSession()) return { projects: [] as ProjectRecord[], directions: [] as DirectionRecord[] };
-    const initialProjects = loadProjects();
-    const reconciled = reconcileDirections(loadDirections(), initialProjects);
-    if (reconciled.changed) saveDirections(reconciled.directions);
-    return { projects: initialProjects, directions: reconciled.directions };
-  });
-  const [projects, setProjects] = useState<ProjectRecord[]>(initialData.projects);
-  const [directions, setDirections] = useState<DirectionRecord[]>(initialData.directions);
+  const [projects, setProjects] = useState<ProjectRecord[]>(() => getBootstrapProjects());
+  const [directions, setDirections] = useState<DirectionRecord[]>(() => getBootstrapDirections());
   const [accounts, setAccounts] = useState<AccountOption[]>(() => getBootstrapAccounts());
   const [profileOpen, setProfileOpen] = useState(false);
-  const [persistenceStatus, setPersistenceStatus] = useState(getPersistenceStatus);
+  const [notice, setNotice] = useState<SyncNotice | null>(() => getSyncNotice());
+  const pollBusyRef = useRef(false);
 
-  useEffect(() => subscribePersistenceStatus(setPersistenceStatus), []);
+  useEffect(() => subscribeSyncNotice(setNotice), []);
+
+  useEffect(() => {
+    if (notice?.kind !== 'info') return;
+    const timer = window.setTimeout(() => clearSyncNotice(), 5000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
 
   const refreshAccounts = async () => {
     const nextAccounts = await fetchAccounts();
     if (nextAccounts.length > 0) setAccounts(nextAccounts);
   };
 
-  useEffect(() => {
-    if (session) saveProjects(projects);
-  }, [projects, session]);
+  const expireSession = () => {
+    setSession(null);
+    setAccounts([]);
+    setProjects([]);
+    setDirections([]);
+    setProfileOpen(false);
+    setView('workspace');
+    showSyncNotice('Сессия истекла. Войдите снова.', 'error');
+  };
+
+  const syncFromServer = async (announce = false): Promise<void> => {
+    if (!session || pollBusyRef.current) return;
+    pollBusyRef.current = true;
+    try {
+      const revision = await fetchRevision();
+      const known = getKnownRevision();
+      if (revision.projects !== known.projects || revision.directions !== known.directions) {
+        const data = await fetchBootstrap();
+        setProjects(data.projects);
+        setDirections(data.directions);
+        if (announce) showSyncNotice('Данные обновлены с сервера.', 'info');
+      } else if (getSyncNotice()?.kind === 'offline') {
+        clearSyncNotice();
+      }
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) expireSession();
+    } finally {
+      pollBusyRef.current = false;
+    }
+  };
 
   useEffect(() => {
-    if (session) saveDirections(directions);
-  }, [directions, session]);
-
-  const handleAddDirection = (name: string, colorId: string): DirectionRecord => {
-    const record: DirectionRecord = {
-      id: createId('direction'),
-      name: normalizeDirectionName(name),
-      colorId: isValidDirectionColorId(colorId) ? colorId : DEFAULT_DIRECTION_COLOR_ID,
-      createdAt: new Date().toISOString(),
+    if (!session) return undefined;
+    const interval = window.setInterval(() => void syncFromServer(true), 7000);
+    const handleFocus = () => void syncFromServer(true);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') void syncFromServer(true);
     };
-    setDirections((current) => [...current, record]);
-    return record;
+    window.addEventListener('focus', handleFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', handleFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session]);
+
+  const handleAddDirection = async (name: string, colorId: string): Promise<DirectionRecord> => {
+    try {
+      const record = await createDirection(name, colorId);
+      setDirections((current) => [...current, record]);
+      return record;
+    } catch (error) {
+      showSyncNotice(error instanceof Error ? error.message : 'Не удалось добавить направление');
+      throw error;
+    }
   };
 
-  const handleUpdateDirection = (id: string, patch: { name: string; colorId: string }) => {
-    setDirections((current) =>
-      current.map((direction) =>
-        direction.id === id
-          ? {
-              ...direction,
-              name: normalizeDirectionName(patch.name) || direction.name,
-              colorId: isValidDirectionColorId(patch.colorId)
-                ? patch.colorId
-                : direction.colorId,
-            }
-          : direction,
-      ),
-    );
+  const handleUpdateDirection = async (
+    id: string,
+    patch: { name: string; colorId: string },
+  ): Promise<void> => {
+    const existing = directions.find((direction) => direction.id === id);
+    if (!existing) return;
+    try {
+      const updated = await updateDirection(id, existing.version, patch);
+      setDirections((current) =>
+        current.map((direction) => (direction.id === id ? updated : direction)),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && error.currentDirection) {
+        setDirections((current) =>
+          current.map((direction) =>
+            direction.id === id ? error.currentDirection! : direction,
+          ),
+        );
+        showSyncNotice('Направление изменено другим пользователем. Данные обновлены.', 'info');
+      } else {
+        showSyncNotice(error instanceof Error ? error.message : 'Не удалось сохранить направление');
+      }
+      throw error;
+    }
   };
 
-  const handleDeleteDirection = (id: string) => {
-    // Защита от удаления направления, на которое ещё ссылаются проекты.
-    if (projects.some((project) => project.categoryId === id)) return;
-    setDirections((current) => current.filter((direction) => direction.id !== id));
+  const handleDeleteDirection = async (id: string): Promise<void> => {
+    const existing = directions.find((direction) => direction.id === id);
+    if (!existing) return;
+    try {
+      await deleteDirection(id, existing.version);
+      setDirections((current) => current.filter((direction) => direction.id !== id));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && error.currentDirection) {
+        setDirections((current) =>
+          current.map((direction) =>
+            direction.id === id ? error.currentDirection! : direction,
+          ),
+        );
+      }
+      showSyncNotice(error instanceof Error ? error.message : 'Не удалось удалить направление');
+      throw error;
+    }
+  };
+
+  const handleClearProjects = async (): Promise<void> => {
+    try {
+      for (const project of projects) {
+        await deleteProject(project.id, project.version);
+      }
+      setProjects([]);
+    } catch (error) {
+      showSyncNotice(error instanceof Error ? error.message : 'Не удалось очистить проекты');
+      await syncFromServer(false);
+      throw error;
+    }
   };
 
   const handleDeleteUser = async (
@@ -220,23 +298,22 @@ export default function App() {
   ): Promise<string | null> => {
     const result = await authenticate(login, password, remember);
     if (!result.ok) return result.error;
+    let data;
     try {
-      await hydratePersistenceFromServer();
+      data = await fetchBootstrap();
     } catch {
       await logoutRequest();
       return 'Не удалось загрузить данные. Попробуйте ещё раз.';
     }
-    const nextProjects = loadProjects();
-    const reconciled = reconcileDirections(loadDirections(), nextProjects);
-    if (reconciled.changed) saveDirections(reconciled.directions);
-    setProjects(nextProjects);
-    setDirections(reconciled.directions);
+    setProjects(data.projects);
+    setDirections(data.directions);
     const nextAccounts = await fetchAccounts();
     setAccounts(
       nextAccounts.some((account) => account.id === result.account.id)
         ? nextAccounts
         : [result.account, ...nextAccounts],
     );
+    clearSyncNotice();
     setSession(result.session);
     setView('workspace');
     return null;
@@ -244,8 +321,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await logoutRequest();
-    deactivatePersistence();
-    clearCachedCollections();
+    clearSyncNotice();
     setSession(null);
     setAccounts([]);
     setProjects([]);
@@ -254,20 +330,14 @@ export default function App() {
     setView('workspace');
   };
 
-  const dbBanner =
-    persistenceStatus === 'offline' ? (
-      <div className="db-banner" role="status">
-        Нет связи с сервером. Проверьте подключение к сети.
-      </div>
-    ) : persistenceStatus === 'forbidden' ? (
-      <div className="db-banner" role="status">
-        Недостаточно прав для сохранения изменений.
-      </div>
-    ) : persistenceStatus === 'error' ? (
-      <div className="db-banner" role="status">
-        Не удалось сохранить изменения в базу данных. Повторяем попытку…
-      </div>
-    ) : null;
+  const dbBanner = notice ? (
+    <div
+      className={`db-banner${notice.kind === 'info' ? ' db-banner--info' : ''}`}
+      role="status"
+    >
+      {notice.message}
+    </div>
+  ) : null;
 
   if (!session) {
     return (
@@ -304,7 +374,7 @@ export default function App() {
         onDeleteUser={handleDeleteUser}
         onBack={() => setView('workspace')}
         onLogout={handleLogout}
-        onClearProjects={() => setProjects([])}
+        onClearProjects={handleClearProjects}
       />
     ) : (
       <Workspace

@@ -47,6 +47,8 @@ export interface ProjectRecord {
   /** Account ids linked to the project; only they can be assigned to its tasks. */
   memberIds: string[];
   createdAt: string;
+  /** Server optimistic-lock version; increments on every project/task change. */
+  version: number;
   tasks: TaskRecord[];
 }
 
@@ -240,6 +242,10 @@ function sanitizeProject(raw: unknown): ProjectRecord | null {
     memberIds,
     createdAt:
       typeof candidate.createdAt === 'string' ? candidate.createdAt : new Date().toISOString(),
+    version:
+      typeof candidate.version === 'number' && Number.isFinite(candidate.version)
+        ? Math.max(1, Math.round(candidate.version))
+        : 1,
     tasks,
   };
 }
