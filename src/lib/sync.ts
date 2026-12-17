@@ -12,9 +12,7 @@ export function getSyncNotice(): SyncNotice | null {
   return currentNotice;
 }
 
-export function subscribeSyncNotice(
-  listener: (notice: SyncNotice | null) => void,
-): () => void {
+export function subscribeSyncNotice(listener: (notice: SyncNotice | null) => void): () => void {
   listeners.add(listener);
   return () => {
     listeners.delete(listener);

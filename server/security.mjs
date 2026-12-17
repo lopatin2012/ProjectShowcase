@@ -1,9 +1,4 @@
-import {
-  createHash,
-  randomBytes,
-  scryptSync,
-  timingSafeEqual,
-} from 'node:crypto';
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 
 export const SESSION_COOKIE = 'showcase_session';
 export const DEFAULT_ADMIN_LOGIN = 'admin';
@@ -74,13 +69,7 @@ export function serializeSessionCookie(token, { remember, secure }) {
 }
 
 export function serializeLogoutCookie(secure) {
-  const parts = [
-    `${SESSION_COOKIE}=`,
-    'HttpOnly',
-    'Path=/',
-    'SameSite=Lax',
-    'Max-Age=0',
-  ];
+  const parts = [`${SESSION_COOKIE}=`, 'HttpOnly', 'Path=/', 'SameSite=Lax', 'Max-Age=0'];
   if (secure) parts.push('Secure');
   return parts.join('; ');
 }

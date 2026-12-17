@@ -1,34 +1,22 @@
 import {
-  useEffect,
-  useMemo,
-  useState,
   type CSSProperties,
   type FormEvent,
   type KeyboardEvent,
+  useEffect,
+  useMemo,
+  useState,
 } from 'react';
+import { formatDurationLabel, getDurationDays, getTodayAnchor } from '../data/projects';
+import { type AccountOption, getAccountDisplayName, ROLE_LABELS } from '../lib/auth';
 import {
-  formatDurationLabel,
-  getDurationDays,
-  getTodayAnchor,
-} from '../data/projects';
-import {
-  getAccountDisplayName,
-  ROLE_LABELS,
-  type AccountOption,
-} from '../lib/auth';
-import {
+  type DirectionRecord,
   getDirectionAccent,
   isDirectionNameTaken,
   MAX_DIRECTION_NAME_LENGTH,
   normalizeDirectionName,
   pickNextDirectionColorId,
-  type DirectionRecord,
 } from '../lib/directionsStore';
-import {
-  toLocalIsoDate,
-  type ProjectInput,
-  type ProjectRecord,
-} from '../lib/projectsStore';
+import { type ProjectInput, type ProjectRecord, toLocalIsoDate } from '../lib/projectsStore';
 import { DatePicker } from './DatePicker';
 import { DirectionColorPicker } from './DirectionColorPicker';
 import { AlertIcon, CheckIcon, PlusIcon } from './icons';
@@ -117,9 +105,7 @@ export function ProjectFormModal({
   const handleOwnerChange = (accountId: string) => {
     if (!viewerIsAdmin) return;
     setOwnerId(accountId);
-    setMemberIds((current) =>
-      current.includes(accountId) ? current : [...current, accountId],
-    );
+    setMemberIds((current) => (current.includes(accountId) ? current : [...current, accountId]));
   };
 
   const [addingDirection, setAddingDirection] = useState(directions.length === 0);
@@ -507,11 +493,7 @@ export function ProjectFormModal({
             ) : null}
           </div>
           {accounts.length > 0 ? (
-            <div
-              className="member-picker"
-              role="group"
-              aria-labelledby="project-members-label"
-            >
+            <div className="member-picker" role="group" aria-labelledby="project-members-label">
               {accounts.map((account) => {
                 const selected = memberIds.includes(account.id);
                 const lockedCreator = mode === 'create' && account.id === currentAccountId;
@@ -522,7 +504,11 @@ export function ProjectFormModal({
                     className={`member-chip${selected ? ' is-selected' : ''}${lockedCreator ? ' is-locked' : ''}`}
                     aria-pressed={selected}
                     data-role={account.role}
-                    title={lockedCreator ? 'Вы автоматически привязаны к создаваемому проекту' : undefined}
+                    title={
+                      lockedCreator
+                        ? 'Вы автоматически привязаны к создаваемому проекту'
+                        : undefined
+                    }
                     onClick={() => toggleMember(account.id)}
                   >
                     <span className="member-chip__avatar">

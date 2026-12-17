@@ -3,6 +3,7 @@
 Короткая память для следующих сессий: только устойчивые факты и решения. Обновлять в конце этапа, не раздувать.
 
 ## Статус
+
 - Готовы: страница входа, рабочее пространство, витрина реальных проектов по своим направлениям,
   задачи с неограниченной вложенностью, сроками и просрочкой, кастомный календарь, пользователи и
   роли, админка, аватары участников на плитках и несколько исполнителей на задачах, общая БД SQLite.
@@ -13,6 +14,7 @@
   `typecheck`. Требуется Node 24+ из-за `node:sqlite`.
 
 ## Авторизация и данные
+
 - **Авторизация теперь серверная**: `admin` / `admin` по умолчанию (пароль меняется в админке,
   хранится в таблице `users` как `scrypt$salt$hash`). `src/lib/auth.ts` — async API-клиент
   (`authenticate`, `fetchCurrentAuth`, `logoutRequest`, `changeAdminPassword`,
@@ -26,7 +28,7 @@
 - Пользователи (таблица `users`): id, login/login_lower, password_hash (scrypt), role, lastName,
   firstName, middleName, avatar, is_admin, created_at. Роли создаваемых — `developer` (Разработчик),
   `engineer` (Инженер), `shift` (Сменный). API: `GET /api/users` (админ; возвращает `{users, admin:
-  {login, isDefaultPassword}}`, без паролей), `POST /api/users`, `PATCH /api/users/:id`,
+{login, isDefaultPassword}}`, без паролей), `POST /api/users`, `PATCH /api/users/:id`,
   `DELETE /api/users/:id` (админ; удаляет сессии пользователя и чистит проекты/задачи, возвращает
   `projects`). Валидация на сервере: фамилия и имя обязательны, отчество необязательно, логин 3–32
   без пробелов, уникальность без учёта регистра, пароль ≥ 4 символов.
@@ -41,20 +43,20 @@
   направления можно, менять/удалять — только админ. Клиент прячет кнопки «Изменить/Удалить/
   Завершить/Добавить задачу/Подзадача/редактировать/удалить задачу» по тем же правилам:
   `ProjectDetail.canManageProject = viewerIsAdmin || viewerId === ownerId`, `canCreateTasks =
-  canManageProject || memberIds.includes(viewerId)`; `ProjectFormModal` select владельца
+canManageProject || memberIds.includes(viewerId)`; `ProjectFormModal` select владельца
   `disabled` для не-админа (create — текущий пользователь, edit — исходный владелец).
 - Ролевой доступ в UI: `App.tsx` рендерит `AdminPanel` только при `session.role === 'admin'`; кнопка
   «Админка» скрыта у остальных. `accounts` в `App` обновляется через `refreshAccounts()` (async
   `/api/accounts`) после CRUD пользователей и сохранения профиля; при удалении пользователя сервер
   возвращает обновлённые `projects`, `App` кладёт их в состояние.
 - Профиль: кнопка `.app-header__user` открывает `ProfileModal` — `AvatarEditor` (`#profile-avatar`)
-  + `PersonNameFields` + «Сохранить профиль» → `App.handleSaveProfile` (async) →
-  `updateAccountProfile` (PATCH `/api/auth/profile`) → `refreshAccounts()`. Пользователь сам меняет
-  ФИО/аватар; роль/логин не меняются. Вторая форма `ProfileModal` — «Смена пароля»:
-  `#profile-current-password`, `#profile-new-password`, `#profile-confirm-password` → prop
-  `onChangePassword` → `App.handleChangePassword` → `changePassword()` (POST
-  `/api/auth/change-password`), минимум **8 символов**, завершает остальные сессии пользователя;
-  после смены пароля админом `App` снимает предупреждение о пароле по умолчанию.
+  - `PersonNameFields` + «Сохранить профиль» → `App.handleSaveProfile` (async) →
+    `updateAccountProfile` (PATCH `/api/auth/profile`) → `refreshAccounts()`. Пользователь сам меняет
+    ФИО/аватар; роль/логин не меняются. Вторая форма `ProfileModal` — «Смена пароля»:
+    `#profile-current-password`, `#profile-new-password`, `#profile-confirm-password` → prop
+    `onChangePassword` → `App.handleChangePassword` → `changePassword()` (POST
+    `/api/auth/change-password`), минимум **8 символов**, завершает остальные сессии пользователя;
+    после смены пароля админом `App` снимает предупреждение о пароле по умолчанию.
 - **Пароли и восстановление доступа:** `MIN_PASSWORD_LENGTH = 8` в `server/security.mjs` для новых
   паролей (смена, создание, сброс); старые короткие пароли продолжают работать на входе.
   Админ сбрасывает пароль пользователю через `PATCH /api/users/:id` с необязательным полем
@@ -121,6 +123,7 @@
   `src/lib/projectsStore.ts`.
 
 ## Формулы
+
 - Дни: завершённые — end−start; идущие — сегодня−start.
 - `база задач = Σ baseCost всех задач и подзадач`.
 - `расчётная сумма проекта = importance × дни × база задач` (0, если задач нет).
@@ -128,6 +131,7 @@
 - Легаси-формулы с reward и демо-данные удалены вместе с `ProjectMosaic`.
 
 ## Свои направления и форма проекта
+
 - В форме проекта (создание/редактирование) вместо 6 предустановленных чипов — чипы только из
   `directions`: выбранное направление + пунктирный чип «+ Своё направление». Если направлений нет,
   блок создания открыт сразу с подсказкой. В инлайн-создании: название (до 40 символов, уникальное
@@ -150,6 +154,7 @@
   число задач (`.project-stats--detail`). Подсказка в форме говорит про окно «Изменить».
 
 ## Витрина реальных проектов
+
 - После входа без проектов в `<main>` ровно одна кнопка по центру «Добавить проект»; справа вверху
   «Админка» и «Выйти».
 - С проектами — `ProjectShowcase.tsx`: блоки в порядке списка `directions`, затем (при необходимости)
@@ -208,9 +213,9 @@
     `Просрочено: N дней`, для completed «Завершено», active «В работе»); тег владельца
     `.task-tag--owner` («Владелец: ФИО», avatar) показывается, если creator найден; тег исполнителей
     `.task-tag--assignee` содержит видимую подпись «Исполнитель:/Исполнители:» + `AvatarStack max=3`
-    + `.sr-only` полный список. Кнопка `.task-action--complete` «Завершить»/«Завершено» рендерится
-    только если `viewerIsAdmin || viewerId === projectOwnerId || viewerId === task.creatorId`;
-    `Workspace.handleToggleTask` повторяет guard. Завершение задачи не меняет её `endDate`.
+    - `.sr-only` полный список. Кнопка `.task-action--complete` «Завершить»/«Завершено» рендерится
+      только если `viewerIsAdmin || viewerId === projectOwnerId || viewerId === task.creatorId`;
+      `Workspace.handleToggleTask` повторяет guard. Завершение задачи не меняет её `endDate`.
   - `TaskFormModal`: проп `owner: AccountOption | null` (create — текущий пользователь, edit — по
     `task.creatorId`) показывается в `.task-owner-info` «Владелец задачи: …»; чекбокс переименован в
     «Задача завершена». `Workspace.handleSaveTask` при создании ставит `creatorId: currentAccount.id`.
@@ -240,6 +245,7 @@
   При отвязке участника от проекта его id убирается из `assigneeIds` задач (`clearTaskAssignees`).
 
 ## Календарь и анимации
+
 - `DatePicker.tsx` заменяет нативные `input[type=date]`: кнопка-триггер `#project-start`/`#project-end`
   с `ДД.ММ.ГГГГ`, поповер с месяцами (Пн–Вс), «Сегодня», «Очистить» (для необязательной даты),
   блокировкой дат < minDate, авто-открытием вверх при нехватке места, Escape закрывает только календарь.
@@ -249,6 +255,7 @@
   (Легаси-мозаика входа с её hover-правками больше не подключена.)
 
 ## Админка
+
 - Доступна только админу. Карточка «Пользователи» (`panel-card--wide`, `.users-admin`: список
   `.users-list` с строкой админа (`currentAccount`) и созданными пользователями — аватар, ФИО,
   `@login · создан дата`, бейдж роли, кнопки «Изменить» и «Удалить»). Форма создания:
@@ -263,6 +270,7 @@
   (направления остаются).
 
 ## Проверка
+
 - `npm run build` / `typecheck` проходят; production-сборка проверяется в Chrome (Playwright).
 - `directions-test.mjs` (актуальный): нет предустановленных направлений; создание своих направлений в
   форме (цвет, дубликаты, Enter/Escape), выбор и блоки на витрине, порядок блоков, read-only важность
@@ -348,6 +356,7 @@
 - `meta-check.mjs` и стресс-прогоны старой `ProjectMosaic` неактуальны — компонент не подключён к входу.
 
 ## Страница входа, производительность и доступ по сети
+
 - **Заставка перед входом** (`LoginScreen` в `App.tsx`, стили в `login-page.css`): `.login-intro`
   (z-index 60, role=status): логотип `BrandMark` с пружинным появлением, заголовок «Витрина проектов»,
   подзаголовок и полоса загрузки `introBarFill` 1.25 c; затем `.is-leaving` (0.42 c) и удаление из DOM.
@@ -379,6 +388,7 @@
   reduced-motion (calm fade + статичный фон) и вход end-to-end.
 
 ## UI-нюансы (правки после отзывов)
+
 - `Modal` принимает `className`; форма проекта — `.modal--project` + `.project-form` (компактные
   отступы, поля 42px, textarea 54px, убран нижний hint, короткий подзаголовок). Модалка проекта
   помещается целиком без прокрутки на 1440×900, 1366×768 (~722px) и 1536×864; у backdrop с
@@ -391,10 +401,11 @@
   скрывается на ≤1100px, роль и имя — на ≤900px, на ≤600px остаётся только кнопка-аватар 38px.
 
 ## База данных, безопасность и синхронизация
+
 - `server/api.mjs`: `createApiMiddleware()` открывает SQLite (`node:sqlite`, `DatabaseSync`, WAL,
   `foreign_keys=ON`) и создаёт НОРМАЛИЗОВАННЫЕ таблицы: `projects` (version, completed, customer,
   owner_id...), `project_members(project_id,user_id,position)`, `tasks(id, project_id, parent_id,
-  position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`, `directions`
+position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`, `directions`
   (version), `app_meta(key,value)` (ревизии `projects_revision`/`directions_revision`, маркер
   миграции), плюс auth-таблицы `users`, `sessions`, `login_attempts`; `app_state` остаётся только
   как источник для одноразовой миграции и очищается. `server/security.mjs` — scrypt-хеши,
@@ -480,6 +491,7 @@
 - Старые внешние Playwright-сценарии с сидом localStorage и старым `/api/state` неактуальны.
 
 ## Грабли
+
 - `backdrop-filter` убран из основных поверхностей ради производительности; если где-то понадобится
   снова — сначала `-webkit-backdrop-filter`, потом `backdrop-filter` (иначе Vite 8 минифицирует
   unprefixed-вариант и размытие в Chrome пропадает), и не вешать его над анимированным фоном.
@@ -491,7 +503,56 @@
   модули (watcher не подхватил правки) — убить listener на 5173 (`Get-NetTCPConnection`) и перезапустить.
 - В fullPage-скриншотах Playwright sticky-шапка может попадать в середину страницы — это артефакт съёмки.
 
+## Линтер, форматтер, CI/CD и эксплуатация
+
+- **Biome 2.6** (`biome.json`) линтит и форматирует `src/**/*.{ts,tsx}`, `server/**/*.{mjs,mts}`,
+  `scripts/**/*.mjs`, `tests/**/*.mjs`, `vite.config.ts`. Правила: `preset: recommended`,
+  отключены `style/noNonNullAssertion`, `suspicious/noExplicitAny`, `correctness/useExhaustiveDependencies`,
+  `a11y/useSemanticElements`, `a11y/noStaticElementInteractions` (кастомные ARIA-контролы и backdrop).
+  Организация импортов включена. **Prettier 3** (`singleQuote`, `trailingComma: all`, `printWidth: 100`)
+  форматирует `**/*.{css,md,yml,yaml,html}`; `.prettierignore` исключает код/тесты/локальные файлы.
+  Скрипты: `lint` (`biome lint .`), `format` (`biome format --write . && prettier --write ...`),
+  `format:check`; CI (`build-test`) запускает `lint`, `format:check`, `build`, `npm test`,
+  `npm run test:e2e`.
+- **Dependabot** (`.github/dependabot.yml`): еженедельные PR для `npm` (группы production/development),
+  `github-actions` и `docker`, лимит 5 PR.
+- **Docker/HTTPS:** `Dockerfile` runtime копирует `scripts/backup-db.mjs`, создаёт `/data` и
+  `/backups` (owned node), `VOLUME ["/data","/backups"]`. `docker-compose.yml` (`name: project-showcase`,
+  важно из-за кириллического пути проекта — иначе compose ругается на пустое имя): сервисы
+  `showcase` (порт только `127.0.0.1:${SHOWCASE_PORT:-4173}`, healthcheck `/api/health`),
+  `caddy` (`caddy:2-alpine`, порты 80/443, `Caddyfile`, `APP_DOMAIN`/`ACME_EMAIL`, volumes
+  caddy-data/caddy-config, HSTS), `backup` (тот же образ, `sh -c` цикл: `backup-db.mjs` каждые
+  `BACKUP_INTERVAL_SECONDS`, healthcheck отключён, volumes showcase-data/showcase-backups).
+  `Caddyfile`: reverse_proxy `showcase:4173`, encode zstd/gzip, HSTS, `-Server`.
+  `.env.example` (`APP_DOMAIN`, `ACME_EMAIL`, `SHOWCASE_PORT`, `BACKUP_*`), `.env` в gitignore.
+- **Автобэкапы:** `scripts/backup-db.mjs` (`npm run backup`) открывает SQLite, `PRAGMA busy_timeout=5000`,
+  `VACUUM INTO backup-<ISO>.sqlite`, chmod 600, удаляет копии старше `BACKUP_RETENTION_DAYS` (30).
+  В Docker работает сервис `backup` (volume `showcase-backups`); ручной запуск на хосте пишет в
+  `data/backups`. Восстановление — через админку (загрузка `.sqlite`) или заменой файла БД.
+- **Мониторинг:** healthcheck в Dockerfile/compose; `scripts/check-health.mjs` (`npm run healthcheck`,
+  `HEALTHCHECK_URL`, таймаут 5с, ненулевой exit code при ошибке); ошибки API `5xx` логируются в
+  `server/api.mjs` `console.error('[api] ...')`; deploy-host делает healthcheck через
+  `docker compose exec -T showcase node -e fetch(...)`. Для внешнего мониторинга — Uptime Kuma/
+  Healthchecks.io на `https://<APP_DOMAIN>/api/health`.
+- **Автодеплой и автозапуск:** `.github/workflows/ci-cd.yml` deploy job (при `DEPLOY_ENABLED=true`)
+  загружает по scp `docker-compose.yml`, `Caddyfile`, `scripts/deploy-host.sh`, `backup-db.mjs`,
+  `check-health.mjs`, логинится в GHCR и запускает `bash scripts/deploy-host.sh`; опционально
+  проверяет `vars.DEPLOY_HEALTH_URL`. `scripts/deploy-host.sh`: `docker compose pull` (при ошибке —
+  предупреждение и локальные образы), `docker compose up -d --remove-orphans`, ожидание healthcheck
+  до 60с. `deploy/project-showcase.service` (systemd, `Type=oneshot`, `RemainAfterExit=yes`,
+  `EnvironmentFile=.env`) при загрузке сервера запускает `deploy-host.sh` **автоматически**;
+  `deploy/install-host.sh` (запуск от root) копирует compose/Caddy/скрипты в `/opt/project-showcase`,
+  создаёт `.env` из примера, подставляет путь в unit, `systemctl enable/restart`.
+  Скрипты проверены `bash -n` через Git Bash. На сервере один раз выполнить
+  `sudo bash deploy/install-host.sh` и заполнить `.env`.
+- **Грабли форматирования:** Biome `complexity/useMathMinMax` предлагает заменить
+  `dateA < dateB ? dateA : dateB` на `Math.max`, но ISO-даты — строки (`Math.max` даёт `NaN`);
+  в `server/api.mjs` (`sanitizeTaskServer`, `makeRescheduleTask`) оставлены тернарники с
+  `// biome-ignore lint/complexity/useMathMinMax: ISO date strings compare lexicographically`.
+  Не применять unsafe-fix Biome к строкам дат.
+
 ## Подготовка к GitHub
+
 - `README.md` переписан под GitHub: возможности, стек, быстрый старт, скрипты, БД/API, структура,
   формулы, ограничения безопасности; скриншоты `docs/preview-board.png`, `docs/preview-project.png`,
   референс мозаики перенесён в `docs/design-reference.jpeg`.
@@ -509,6 +570,7 @@
   (volume `showcase-data` → `/data`).
 
 ## Дальше
+
 1. Серверная авторизация: хеширование паролей, серверная проверка ролей на API (сейчас ограничение
    админки и API-ключи — клиентские/без авторизации, что допустимо для внутренней LAN-сети).
 2. При необходимости — сброс пароля пользователя админом, самостоятельная смена пароля

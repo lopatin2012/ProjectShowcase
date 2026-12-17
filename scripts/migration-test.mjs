@@ -3,8 +3,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const port = Number(process.env.MIGRATION_TEST_PORT || 4194);
@@ -155,7 +155,7 @@ async function post(pathname, body, headers = {}) {
 }
 
 seedLegacyDatabase();
-let server = startServer();
+const server = startServer();
 
 try {
   await waitForHealth(server);
@@ -195,14 +195,19 @@ try {
   await stopServer(server.child);
 
   const db = new DatabaseSync(dbPath);
-  const stateKeys = db.prepare('SELECT key FROM app_state ORDER BY key').all().map((row) => row.key);
+  const stateKeys = db
+    .prepare('SELECT key FROM app_state ORDER BY key')
+    .all()
+    .map((row) => row.key);
   assert.deepEqual(stateKeys, []);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM projects').get().c, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM tasks').get().c, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM project_members').get().c, 2);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM task_assignees').get().c, 1);
   assert.equal(db.prepare('SELECT COUNT(*) AS c FROM directions').get().c, 1);
-  const users = db.prepare('SELECT login, password_hash, is_admin FROM users ORDER BY is_admin DESC').all();
+  const users = db
+    .prepare('SELECT login, password_hash, is_admin FROM users ORDER BY is_admin DESC')
+    .all();
   assert.equal(users.length, 2);
   assert.equal(users[0].login, 'admin');
   assert.equal(users[0].is_admin, 1);
@@ -213,7 +218,9 @@ try {
   }
   db.close();
 
-  console.log('Migration test passed: legacy plaintext users/credentials migrated, legacy keys removed, rate limit works.');
+  console.log(
+    'Migration test passed: legacy plaintext users/credentials migrated, legacy keys removed, rate limit works.',
+  );
 } finally {
   await stopServer(server.child);
   for (const suffix of ['', '-wal', '-shm']) {

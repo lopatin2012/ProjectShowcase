@@ -1,6 +1,6 @@
-import { useRef, useState, type ChangeEvent } from 'react';
-import { AVATAR_ACCEPT, fileToAvatarDataUrl } from '../lib/avatar';
+import { type ChangeEvent, useRef, useState } from 'react';
 import type { UserRole } from '../lib/auth';
+import { AVATAR_ACCEPT, fileToAvatarDataUrl } from '../lib/avatar';
 import { AlertIcon } from './icons';
 import { UserAvatar } from './UserAvatar';
 

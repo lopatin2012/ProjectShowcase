@@ -5,6 +5,7 @@ import { LoginCard } from './components/LoginCard';
 import { ProfileModal } from './components/ProfileModal';
 import { Workspace } from './components/Workspace';
 import {
+  type AccountOption,
   ADMIN_ACCOUNT_ID,
   authenticate,
   changePassword,
@@ -12,10 +13,9 @@ import {
   fetchAccounts,
   fetchCurrentAuth,
   logoutRequest,
-  updateAccountProfile,
-  type AccountOption,
   type ProfileInput,
   type Session,
+  updateAccountProfile,
 } from './lib/auth';
 import {
   getBootstrapAccounts,
@@ -24,10 +24,9 @@ import {
   getBootstrapProjects,
   getBootstrapSession,
 } from './lib/bootstrap';
-import type { DirectionRecord } from './lib/directionsStore';
-import type { ProjectRecord } from './lib/projectsStore';
 import {
   ApiError,
+  type BootstrapData,
   createDirection,
   deleteDirection,
   deleteProject,
@@ -37,12 +36,14 @@ import {
   restoreDatabaseBackup,
   updateDirection,
 } from './lib/dataApi';
+import type { DirectionRecord } from './lib/directionsStore';
+import type { ProjectRecord } from './lib/projectsStore';
 import {
   clearSyncNotice,
   getSyncNotice,
+  type SyncNotice,
   showSyncNotice,
   subscribeSyncNotice,
-  type SyncNotice,
 } from './lib/sync';
 
 type AppView = 'workspace' | 'admin';
@@ -234,9 +235,7 @@ export default function App() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409 && error.currentDirection) {
         setDirections((current) =>
-          current.map((direction) =>
-            direction.id === id ? error.currentDirection! : direction,
-          ),
+          current.map((direction) => (direction.id === id ? error.currentDirection! : direction)),
         );
         showSyncNotice('Направление изменено другим пользователем. Данные обновлены.', 'info');
       } else {
@@ -255,9 +254,7 @@ export default function App() {
     } catch (error) {
       if (error instanceof ApiError && error.status === 409 && error.currentDirection) {
         setDirections((current) =>
-          current.map((direction) =>
-            direction.id === id ? error.currentDirection! : direction,
-          ),
+          current.map((direction) => (direction.id === id ? error.currentDirection! : direction)),
         );
       }
       showSyncNotice(error instanceof Error ? error.message : 'Не удалось удалить направление');
@@ -278,9 +275,7 @@ export default function App() {
     }
   };
 
-  const handleDeleteUser = async (
-    userId: string,
-  ): Promise<{ ok: boolean; error?: string }> => {
+  const handleDeleteUser = async (userId: string): Promise<{ ok: boolean; error?: string }> => {
     const result = await deleteUser(userId);
     if (!result.ok) return { ok: false, error: result.error };
     if (Array.isArray(result.projects)) {
@@ -309,9 +304,7 @@ export default function App() {
     return null;
   };
 
-  const handleRestoreBackup = async (
-    file: File,
-  ): Promise<{ ok: boolean; error?: string }> => {
+  const handleRestoreBackup = async (file: File): Promise<{ ok: boolean; error?: string }> => {
     const result = await restoreDatabaseBackup(file);
     if (!result.ok) return result;
     try {
@@ -331,7 +324,10 @@ export default function App() {
     } catch (error) {
       return {
         ok: false,
-        error: error instanceof Error ? error.message : 'Не удалось обновить данные после восстановления',
+        error:
+          error instanceof Error
+            ? error.message
+            : 'Не удалось обновить данные после восстановления',
       };
     }
   };
@@ -343,7 +339,7 @@ export default function App() {
   ): Promise<string | null> => {
     const result = await authenticate(login, password, remember);
     if (!result.ok) return result.error;
-    let data;
+    let data: BootstrapData;
     try {
       data = await fetchBootstrap();
     } catch {
@@ -378,10 +374,7 @@ export default function App() {
   };
 
   const dbBanner = notice ? (
-    <div
-      className={`db-banner${notice.kind === 'info' ? ' db-banner--info' : ''}`}
-      role="status"
-    >
+    <div className={`db-banner${notice.kind === 'info' ? ' db-banner--info' : ''}`} role="status">
       {notice.message}
     </div>
   ) : session?.role === 'admin' && adminDefaultPassword && view !== 'admin' ? (

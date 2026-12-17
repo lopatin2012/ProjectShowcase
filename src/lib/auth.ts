@@ -115,7 +115,9 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
   }
   if (!response.ok) {
     const message =
-      payload && typeof payload === 'object' && typeof (payload as { error?: unknown }).error === 'string'
+      payload &&
+      typeof payload === 'object' &&
+      typeof (payload as { error?: unknown }).error === 'string'
         ? (payload as { error: string }).error
         : `?????? ??????? (${response.status})`;
     throw new ApiError(message, response.status);
@@ -219,7 +221,10 @@ export async function changePassword(
     });
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : '?? ??????? ???????? ??????' };
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : '?? ??????? ???????? ??????',
+    };
   }
 }
 
@@ -231,13 +236,18 @@ export async function updateAccountProfile(profile: ProfileInput): Promise<Profi
     });
     return { ok: true, account: data.account };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : '?? ??????? ????????? ???????' };
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : '?? ??????? ????????? ???????',
+    };
   }
 }
 
 export async function fetchAccounts(): Promise<AccountOption[]> {
   try {
-    const data = await apiRequest<{ accounts: AccountOption[] }>('/api/accounts', { cache: 'no-store' });
+    const data = await apiRequest<{ accounts: AccountOption[] }>('/api/accounts', {
+      cache: 'no-store',
+    });
     return data.accounts;
   } catch {
     return [];
@@ -271,7 +281,10 @@ export async function createUser(input: CreateUserInput): Promise<UserMutationRe
     });
     return { ok: true, user: data.user };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : '?? ??????? ??????? ????????????' };
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : '?? ??????? ??????? ????????????',
+    };
   }
 }
 
@@ -280,13 +293,19 @@ export async function updateUserByAdmin(
   input: UpdateUserInput,
 ): Promise<UserMutationResult> {
   try {
-    const data = await apiRequest<{ user: UserRecord }>(`/api/users/${encodeURIComponent(userId)}`, {
-      method: 'PATCH',
-      body: JSON.stringify(input),
-    });
+    const data = await apiRequest<{ user: UserRecord }>(
+      `/api/users/${encodeURIComponent(userId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      },
+    );
     return { ok: true, user: data.user };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : '?? ??????? ????????? ????????????' };
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : '?? ??????? ????????? ????????????',
+    };
   }
 }
 
@@ -298,7 +317,10 @@ export async function deleteUser(userId: string): Promise<UserDeleteResult> {
     );
     return { ok: true, projects: data.projects };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : '?? ??????? ??????? ????????????' };
+    return {
+      ok: false,
+      error: error instanceof Error ? error.message : '?? ??????? ??????? ????????????',
+    };
   }
 }
 

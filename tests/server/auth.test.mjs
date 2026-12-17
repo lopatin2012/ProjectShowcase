@@ -75,10 +75,7 @@ test('admin creates user, resets password and user changes own password', async 
     });
     assert.equal(reset.status, 200);
     assert.equal(reset.data.passwordChanged, true);
-    assert.equal(
-      (await api.request('/api/auth/me', { cookie: user.cookie })).data.session,
-      null,
-    );
+    assert.equal((await api.request('/api/auth/me', { cookie: user.cookie })).data.session, null);
     assert.equal(
       (await api.request('/api/auth/me', { cookie: otherSession.cookie })).data.session,
       null,

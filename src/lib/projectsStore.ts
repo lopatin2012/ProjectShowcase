@@ -51,7 +51,15 @@ export interface ProjectRecord {
 
 export type ProjectInput = Pick<
   ProjectRecord,
-  'name' | 'categoryId' | 'description' | 'startDate' | 'endDate' | 'importance' | 'ownerId' | 'customer' | 'memberIds'
+  | 'name'
+  | 'categoryId'
+  | 'description'
+  | 'startDate'
+  | 'endDate'
+  | 'importance'
+  | 'ownerId'
+  | 'customer'
+  | 'memberIds'
 >;
 
 export type WorkStatus = 'active' | 'completed' | 'overdue';
@@ -123,9 +131,7 @@ export function getProjectCalculatedSum(
  * Relative size weight for real project tiles on the showcase board:
  * the importance coefficient alone (1–10).
  */
-export function getProjectShowcaseWeight(
-  project: Pick<ProjectRecord, 'importance'>,
-): number {
+export function getProjectShowcaseWeight(project: Pick<ProjectRecord, 'importance'>): number {
   return Math.max(0.1, project.importance);
 }
 
@@ -156,9 +162,7 @@ export function filterProjectsByPeriod(
 ): ProjectRecord[] {
   const startIso = getPeriodStartIso(period, todayAnchor);
   if (!startIso) return [...projects];
-  return projects.filter(
-    (project) => project.endDate === null || project.endDate >= startIso,
-  );
+  return projects.filter((project) => project.endDate === null || project.endDate >= startIso);
 }
 
 export function getMaxTaskDepth(tasks: readonly TaskRecord[]): number {
@@ -194,5 +198,5 @@ export function getTaskOverdueDays(
 ): number {
   if (task.completed || !isIsoDate(task.endDate) || !isIsoDate(todayIso)) return 0;
   const diff = Math.round((isoDateToUtc(todayIso) - isoDateToUtc(task.endDate)) / 86_400_000);
-  return diff > 0 ? diff : 0;
+  return Math.max(diff, 0);
 }

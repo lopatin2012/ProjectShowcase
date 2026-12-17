@@ -168,10 +168,27 @@
   `sync-conflict-test.mjs`, `password-backup-test.mjs`. `dist/` — артефакт сборки.
 - CSP standalone-сервера: `font-src 'self' data:` — Vite инлайнит часть шрифтов как `data:`; не
   сужать обратно до `'self'` (иначе консоль/E2E ловят CSP-ошибки).
-- CI/CD — `.github/workflows/ci-cd.yml`: `build-test` (npm ci → build → test), `docker` (публикация
-  `ghcr.io/<owner>/projectshowcase` на push main/тегах, не на PR), `deploy` (SSH + `docker compose`
-  только при variable `DEPLOY_ENABLED=true` и секретах `DEPLOY_*`). `Dockerfile` multi-stage,
-  runtime без `node_modules`; БД в volume `/data` (`SHOWCASE_DB_PATH=/data/showcase.sqlite`).
+- Линтер/форматтер: Biome (`biome.json`, `npm run lint/format/format:check`) для TS/TSX/JS/MJS,
+  Prettier для CSS/MD/YAML/HTML; `.prettierignore` исключает код. В `biome.json` отключены
+  `useExhaustiveDependencies`, `useSemanticElements`, `noStaticElementInteractions`,
+  `noNonNullAssertion`, `noExplicitAny`. Dependabot — `.github/dependabot.yml` (npm, actions,
+  docker). CI `build-test`: `npm ci` → `lint` → `format:check` → `build` → `npm test` →
+  `npm run test:e2e`.
+- CI/CD — `.github/workflows/ci-cd.yml`: `build-test`, `docker` (публикация
+  `ghcr.io/<owner>/projectshowcase` на push main/тегах, не PR), `deploy` (SSH: scp compose/Caddy/
+  скриптов → GHCR login → `scripts/deploy-host.sh`; только при `DEPLOY_ENABLED=true` и секретах
+  `DEPLOY_*`; опционально проверка `vars.DEPLOY_HEALTH_URL`). `Dockerfile` multi-stage, runtime без
+  `node_modules`, копирует `scripts/backup-db.mjs`, создаёт `/data` и `/backups`; БД в volume
+  `/data` (`SHOWCASE_DB_PATH=/data/showcase.sqlite`).
+- Docker/HTTPS/автобэкапы/мониторинг: `docker-compose.yml` (`name: project-showcase` — обязателен
+  из-за кириллического пути; сервисы `showcase`, `caddy` с `Caddyfile` и `APP_DOMAIN`/`ACME_EMAIL`
+  на 80/443, `backup` с `backup-db.mjs` каждые `BACKUP_INTERVAL_SECONDS` в volume
+  `showcase-backups`), `.env.example` → `.env`; healthcheck в Dockerfile/compose, `npm run backup`,
+  `npm run healthcheck` (`HEALTHCHECK_URL`), `scripts/deploy-host.sh`, systemd-юнит
+  `deploy/project-showcase.service` + `deploy/install-host.sh` (автозапуск/авторазворачивание стека
+  при загрузке сервера). Ошибки API 5xx логируются в `server/api.mjs`.
+- **Грабли:** не заменять сравнение ISO-дат тернарником на `Math.max` (Biome `useMathMinMax`
+  ошибочно предлагает это для строк; в `server/api.mjs` стоят `biome-ignore`).
 - Внешние Playwright-сценарии (папка `visual-check` вне репозитория, `playwright-core` + локальный
   Chrome): `profiles-test`, `assignments-test`, `creator-link-test`, `board-filter-size-test`,
   `tasks-users-test`, `directions-test`, `layout-fix-test`, `perf-test`, `people-db-test`,

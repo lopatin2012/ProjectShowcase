@@ -34,6 +34,12 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
       - name: Build
         run: npm run build
 
@@ -92,25 +98,70 @@ jobs:
     timeout-minutes: 15
 
     steps:
-      - name: Pull image and restart compose service
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Prepare SSH
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           mkdir -p ~/.ssh
           chmod 700 ~/.ssh
           printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-
           SSH_PORT="${DEPLOY_PORT:-22}"
           ssh-keyscan -p "$SSH_PORT" -H "$DEPLOY_HOST" >> ~/.ssh/known_hosts
 
+      - name: Upload compose/HTTPS/backup files
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+        run: |
+          set -euo pipefail
+          SSH_PORT="${DEPLOY_PORT:-22}"
+          APP_DIR="${DEPLOY_PATH:-/opt/project-showcase}"
           ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
-            "docker login ghcr.io -u '$GHCR_USER' --password-stdin && cd '${DEPLOY_PATH:-/opt/project-showcase}' && docker compose pull && docker compose up -d --remove-orphans" \
+            "mkdir -p '$APP_DIR/scripts' '$APP_DIR/deploy'"
+          scp -i ~/.ssh/deploy_key -P "$SSH_PORT" \
+            docker-compose.yml Caddyfile \
+            "$DEPLOY_USER@$DEPLOY_HOST:$APP_DIR/"
+          scp -i ~/.ssh/deploy_key -P "$SSH_PORT" \
+            scripts/deploy-host.sh scripts/backup-db.mjs scripts/check-health.mjs \
+            "$DEPLOY_USER@$DEPLOY_HOST:$APP_DIR/scripts/"
+
+      - name: Pull image and restart compose stack
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SSH_PORT="${DEPLOY_PORT:-22}"
+          APP_DIR="${DEPLOY_PATH:-/opt/project-showcase}"
+          ssh -i ~/.ssh/deploy_key -p "$SSH_PORT" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "docker login ghcr.io -u '$GHCR_USER' --password-stdin >/dev/null && cd '$APP_DIR' && chmod +x scripts/deploy-host.sh && bash scripts/deploy-host.sh" \
             <<< "$GHCR_TOKEN"
+
+      - name: Check public health URL
+        if: vars.DEPLOY_HEALTH_URL != ''
+        env:
+          DEPLOY_HEALTH_URL: ${{ vars.DEPLOY_HEALTH_URL }}
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 15); do
+            if curl -fsS --max-time 10 "$DEPLOY_HEALTH_URL" >/dev/null; then
+              echo "Health OK: $DEPLOY_HEALTH_URL"
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Health check failed: $DEPLOY_HEALTH_URL" >&2
+          exit 1

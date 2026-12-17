@@ -1,0 +1,11 @@
+node_modules
+dist
+data
+docs
+package-lock.json
+src
+server
+scripts
+tests
+vite.config.ts
+biome.json

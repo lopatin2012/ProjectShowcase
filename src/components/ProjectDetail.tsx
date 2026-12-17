@@ -4,32 +4,18 @@ import {
   getDurationDays,
   getPeriodLabel,
 } from '../data/projects';
-import {
-  getAccountDisplayName,
-  ROLE_LABELS,
-  type AccountOption,
-} from '../lib/auth';
-import {
-  getDirectionAccent,
-  type DirectionRecord,
-} from '../lib/directionsStore';
+import { type AccountOption, getAccountDisplayName, ROLE_LABELS } from '../lib/auth';
+import { type DirectionRecord, getDirectionAccent } from '../lib/directionsStore';
 import {
   countTasks,
   getProjectCalculatedSum,
   getProjectStatus,
-  STATUS_LABELS,
-  toLocalIsoDate,
   type ProjectRecord,
+  STATUS_LABELS,
   type TaskRecord,
+  toLocalIsoDate,
 } from '../lib/projectsStore';
-import {
-  ArrowLeftIcon,
-  CheckIcon,
-  PencilIcon,
-  PlusIcon,
-  TaskIcon,
-  TrashIcon,
-} from './icons';
+import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, TaskIcon, TrashIcon } from './icons';
 import { TaskTree } from './TaskTree';
 import { UserAvatar } from './UserAvatar';
 
@@ -102,9 +88,7 @@ export function ProjectDetail({
                 className="project-hero__dot"
                 aria-hidden="true"
                 style={
-                  dotColor
-                    ? { background: dotColor, boxShadow: `0 0 10px ${dotColor}` }
-                    : undefined
+                  dotColor ? { background: dotColor, boxShadow: `0 0 10px ${dotColor}` } : undefined
                 }
               />
               Проект · {categoryName}
@@ -187,9 +171,7 @@ export function ProjectDetail({
               <span className="member-pill__role">{ROLE_LABELS[owner.role]}</span>
             </span>
           ) : (
-            <span className="project-members__empty">
-              не назначен — выберите в окне «Изменить»
-            </span>
+            <span className="project-members__empty">не назначен — выберите в окне «Изменить»</span>
           )}
         </div>
 
@@ -212,7 +194,9 @@ export function ProjectDetail({
             </span>
           ) : (
             <span className="project-members__empty">
-              {owner ? 'других участников нет — добавьте в окне «Изменить»' : 'не привязаны — добавьте в окне «Изменить»'}
+              {owner
+                ? 'других участников нет — добавьте в окне «Изменить»'
+                : 'не привязаны — добавьте в окне «Изменить»'}
             </span>
           )}
         </div>
@@ -267,8 +251,8 @@ export function ProjectDetail({
             </span>
             <h3 className="tasks-empty__title">Задач пока нет</h3>
             <p className="tasks-empty__text">
-              Нажмите «Добавить задачу», чтобы создать первую задачу и указать её базовую
-              стоимость. Внутри неё можно будет добавлять подзадачи, а внутри них — ещё задачи.
+              Нажмите «Добавить задачу», чтобы создать первую задачу и указать её базовую стоимость.
+              Внутри неё можно будет добавлять подзадачи, а внутри них — ещё задачи.
             </p>
           </div>
         ) : (

@@ -1,16 +1,75 @@
+name: project-showcase
+
 services:
   showcase:
     image: ghcr.io/lopatin2012/projectshowcase:latest
     build: .
     restart: unless-stopped
-    ports:
-      - "4173:4173"
     environment:
       PORT: 4173
       HOST: 0.0.0.0
       SHOWCASE_DB_PATH: /data/showcase.sqlite
+    ports:
+      - '127.0.0.1:${SHOWCASE_PORT:-4173}:4173'
     volumes:
       - showcase-data:/data
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:4173/api/health').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+      retries: 3
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      showcase:
+        condition: service_healthy
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-admin@example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  backup:
+    image: ghcr.io/lopatin2012/projectshowcase:latest
+    build: .
+    restart: unless-stopped
+    depends_on:
+      showcase:
+        condition: service_healthy
+    environment:
+      SHOWCASE_DB_PATH: /data/showcase.sqlite
+      SHOWCASE_BACKUP_DIR: /backups
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+    volumes:
+      - showcase-data:/data
+      - showcase-backups:/backups
+    entrypoint: ['sh', '-c']
+    command:
+      - |
+        while true; do
+          node scripts/backup-db.mjs || echo "backup failed" >&2
+          sleep "$$BACKUP_INTERVAL_SECONDS"
+        done
+    healthcheck:
+      disable: true
 
 volumes:
   showcase-data:
+  showcase-backups:
+  caddy-data:
+  caddy-config:

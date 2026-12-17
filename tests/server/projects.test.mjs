@@ -229,14 +229,11 @@ test('permissions, version conflicts, statuses and automatic tasks', async () =>
     const overdueTaskId = overdueTask.data.project.tasks.find(
       (task) => task.title === 'Просроченная задача',
     ).id;
-    const movedTask = await api.request(
-      `/api/projects/${project.id}/tasks/${overdueTaskId}`,
-      {
-        method: 'PATCH',
-        cookie: ivan.cookie,
-        body: { expectedVersion: 9, patch: { endDate: today } },
-      },
-    );
+    const movedTask = await api.request(`/api/projects/${project.id}/tasks/${overdueTaskId}`, {
+      method: 'PATCH',
+      cookie: ivan.cookie,
+      body: { expectedVersion: 9, patch: { endDate: today } },
+    });
     assert.equal(movedTask.status, 200);
     assert.equal(
       movedTask.data.project.tasks.filter((task) => task.title === 'Перенос даты завершения')

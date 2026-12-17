@@ -1,10 +1,6 @@
-import { useState, type CSSProperties, type FormEvent } from 'react';
-import {
-  getAccountDisplayName,
-  ROLE_LABELS,
-  type AccountOption,
-} from '../lib/auth';
-import { toLocalIsoDate, type TaskInput, type TaskRecord } from '../lib/projectsStore';
+import { type CSSProperties, type FormEvent, useState } from 'react';
+import { type AccountOption, getAccountDisplayName, ROLE_LABELS } from '../lib/auth';
+import { type TaskInput, type TaskRecord, toLocalIsoDate } from '../lib/projectsStore';
 import { DatePicker } from './DatePicker';
 import { AlertIcon, CheckIcon, XIcon } from './icons';
 import { Modal } from './Modal';
@@ -47,7 +43,8 @@ export function TaskFormModal({
 }: TaskFormModalProps) {
   const todayIso = toLocalIsoDate();
   const fallbackStart = defaultStartDate || todayIso;
-  const fallbackEnd = defaultEndDate && defaultEndDate >= fallbackStart ? defaultEndDate : fallbackStart;
+  const fallbackEnd =
+    defaultEndDate && defaultEndDate >= fallbackStart ? defaultEndDate : fallbackStart;
 
   const [taskTitle, setTaskTitle] = useState(initial?.title ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -56,8 +53,7 @@ export function TaskFormModal({
   const [endDate, setEndDate] = useState(initial?.endDate ?? fallbackEnd);
   const [completed, setCompleted] = useState(initial?.completed ?? false);
   const [assigneeIds, setAssigneeIds] = useState<string[]>(() => {
-    const initialIds =
-      initial?.assigneeIds ?? (initial?.assigneeId ? [initial.assigneeId] : []);
+    const initialIds = initial?.assigneeIds ?? (initial?.assigneeId ? [initial.assigneeId] : []);
     const allowedIds = new Set(assignees.map((account) => account.id));
     return [...new Set(initialIds.filter((id) => allowedIds.has(id)))];
   });
@@ -293,8 +289,8 @@ export function TaskFormModal({
           </select>
           {assignees.length === 0 ? (
             <p className="form-hint" id="task-assignee-hint">
-              В проекте нет привязанных пользователей. Добавьте их в окне «Изменить» проекта —
-              после этого их можно будет назначить на задачу.
+              В проекте нет привязанных пользователей. Добавьте их в окне «Изменить» проекта — после
+              этого их можно будет назначить на задачу.
             </p>
           ) : (
             <p className="form-hint" id="task-assignee-hint">

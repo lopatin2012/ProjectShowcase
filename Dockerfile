@@ -23,12 +23,13 @@ WORKDIR /app
 
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
+COPY scripts/backup-db.mjs ./scripts/backup-db.mjs
 
-RUN mkdir -p /data && chown -R node:node /data /app
+RUN mkdir -p /data /backups && chown -R node:node /data /backups /app
 
 USER node
 
-VOLUME ["/data"]
+VOLUME ["/data", "/backups"]
 EXPOSE 4173
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

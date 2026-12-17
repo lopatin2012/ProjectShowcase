@@ -236,26 +236,23 @@ try {
   assert.equal(conflict.data.currentProject.version, 2);
 
   // Granular task endpoint + atomic overdue reschedule task.
-  const createdTask = await request(
-    `/api/projects/${encodeURIComponent(project.id)}/tasks`,
-    {
-      method: 'POST',
-      headers: jsonHeaders(adminCookie),
-      body: JSON.stringify({
-        expectedVersion: 2,
-        parentTaskId: null,
-        task: {
-          title: 'Просроченная задача',
-          description: '',
-          baseCost: 3,
-          startDate: '2026-01-01',
-          endDate: '2026-01-10',
-          completed: false,
-          assigneeIds: ['admin'],
-        },
-      }),
-    },
-  );
+  const createdTask = await request(`/api/projects/${encodeURIComponent(project.id)}/tasks`, {
+    method: 'POST',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({
+      expectedVersion: 2,
+      parentTaskId: null,
+      task: {
+        title: 'Просроченная задача',
+        description: '',
+        baseCost: 3,
+        startDate: '2026-01-01',
+        endDate: '2026-01-10',
+        completed: false,
+        assigneeIds: ['admin'],
+      },
+    }),
+  });
   assert.equal(createdTask.response.status, 201);
   const taskProject = createdTask.data.project;
   assert.equal(taskProject.version, 3);
@@ -331,17 +328,14 @@ try {
   const forbiddenUsers = await request('/api/users', { headers: { Cookie: userCookie } });
   assert.equal(forbiddenUsers.response.status, 403);
 
-  const forbiddenWrite = await request(
-    `/api/projects/${encodeURIComponent(project.id)}`,
-    {
-      method: 'PATCH',
-      headers: jsonHeaders(userCookie),
-      body: JSON.stringify({
-        expectedVersion: 4,
-        patch: { name: 'Hijacked project' },
-      }),
-    },
-  );
+  const forbiddenWrite = await request(`/api/projects/${encodeURIComponent(project.id)}`, {
+    method: 'PATCH',
+    headers: jsonHeaders(userCookie),
+    body: JSON.stringify({
+      expectedVersion: 4,
+      patch: { name: 'Hijacked project' },
+    }),
+  });
   assert.equal(forbiddenWrite.response.status, 403);
 
   // Full backup is admin-only; ordinary users get 403.
@@ -360,24 +354,24 @@ try {
   assert.equal(backupBuffer.subarray(0, 16).toString('latin1'), 'SQLite format 3\u0000');
 
   // Admin reset user password (min 8 chars), old sessions revoked.
-  const resetPassword = await request(
-    `/api/users/${encodeURIComponent(createdUserId)}`,
-    {
-      method: 'PATCH',
-      headers: jsonHeaders(adminCookie),
-      body: JSON.stringify({
-        lastName: 'Тестов',
-        firstName: 'Пользователь',
-        middleName: '',
-        avatar: null,
-        role: 'developer',
-        password: 'resetpass1',
-      }),
-    },
-  );
+  const resetPassword = await request(`/api/users/${encodeURIComponent(createdUserId)}`, {
+    method: 'PATCH',
+    headers: jsonHeaders(adminCookie),
+    body: JSON.stringify({
+      lastName: 'Тестов',
+      firstName: 'Пользователь',
+      middleName: '',
+      avatar: null,
+      role: 'developer',
+      password: 'resetpass1',
+    }),
+  });
   assert.equal(resetPassword.response.status, 200);
   assert.equal(resetPassword.data.passwordChanged, true);
-  assert.equal((await request('/api/accounts', { headers: { Cookie: userCookie } })).response.status, 401);
+  assert.equal(
+    (await request('/api/accounts', { headers: { Cookie: userCookie } })).response.status,
+    401,
+  );
   assert.equal((await login('smokeuser', 'smokepass')).status, 401);
 
   const afterReset = await login('smokeuser', 'resetpass1');
@@ -462,7 +456,9 @@ try {
   const meAfterRestart = await request('/api/auth/me', { headers: { Cookie: adminCookie } });
   assert.equal(JSON.parse(meAfterRestart.text).session.role, 'admin');
 
-  console.log('Smoke test passed: auth, RBAC, granular API, version conflicts, validation, security headers and SQLite persistence.');
+  console.log(
+    'Smoke test passed: auth, RBAC, granular API, version conflicts, validation, security headers and SQLite persistence.',
+  );
 } finally {
   await stopServer(server.child);
   for (const suffix of ['', '-wal', '-shm']) {

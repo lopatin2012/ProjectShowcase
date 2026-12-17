@@ -1,17 +1,13 @@
 import { useState } from 'react';
 import { formatDate, formatDurationLabel } from '../data/projects';
-import {
-  getAccountDisplayName,
-  ROLE_LABELS,
-  type AccountOption,
-} from '../lib/auth';
+import { type AccountOption, getAccountDisplayName, ROLE_LABELS } from '../lib/auth';
 import {
   countTasks,
   getTaskOverdueDays,
   getTaskStatus,
   STATUS_LABELS,
-  toLocalIsoDate,
   type TaskRecord,
+  toLocalIsoDate,
 } from '../lib/projectsStore';
 import {
   CalendarIcon,
@@ -184,10 +180,7 @@ function TaskNode({
                 </span>
               ) : null}
               {assignees.length > 0 ? (
-                <span
-                  className="task-tag task-tag--assignee"
-                  title={`${assigneeLabel}`}
-                >
+                <span className="task-tag task-tag--assignee" title={`${assigneeLabel}`}>
                   <span className="task-tag__label" aria-hidden="true">
                     {assignees.length === 1 ? 'Исполнитель:' : 'Исполнители:'}
                   </span>

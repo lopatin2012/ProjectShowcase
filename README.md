@@ -9,6 +9,7 @@
 ## Возможности
 
 ### Витрина проектов
+
 - Проекты группируются в блоки по пользовательским направлениям; предустановленных направлений нет.
 - **Размер плитки зависит только от коэффициента важности** (1–10): более важные проекты шире в паре
   плиток, а ряды с важностью ≥ 6 выше.
@@ -18,6 +19,7 @@
 - Расчётная сумма проекта = `важность × дни × Σ базовых стоимостей задач`.
 
 ### Проекты и задачи
+
 - Создание, редактирование и удаление проектов; у проекта есть направление, описание, даты, важность,
   **владелец проекта**, необязательный **заказчик**, команда и **статус**. Создатель автоматически
   привязывается к проекту, владелец выбирается в форме (по умолчанию — создатель) и также добавляется
@@ -41,6 +43,7 @@
 - Кастомный календарь для выбора дат вместо нативного `input[type=date]`.
 
 ### Пользователи и админка
+
 - Роли: администратор, разработчик, инженер, сменный.
 - Только администратор может создавать, редактировать и удалять пользователей (ФИО, логин, пароль,
   роль, аватар) и управлять направлениями (создавать новые направления в форме проекта может любой
@@ -64,6 +67,7 @@
   проектов.
 
 ### Хранение, синхронизация и сеть
+
 - Общая **нормализованная база SQLite** (`data/showcase.sqlite`): отдельные таблицы проектов,
   участников, задач, исполнителей и направлений + HTTP API на встроенных модулях Node.js.
 - **Совместная работа:** изменения сохраняются точечными REST-запросами (создание/изменение
@@ -120,17 +124,21 @@ npm run lan
 
 ## Скрипты
 
-| Команда | Что делает |
-| --- | --- |
-| `npm run dev` | Dev-сервер Vite с API и SQLite на порту 5173 |
-| `npm run build` | Проверка TypeScript и production-сборка в `dist/` |
-| `npm run preview` | Просмотр production-сборки с API и SQLite на порту 4173 |
-| `npm run start` / `npm run serve` | Node-сервер `server/index.mjs`: раздача `dist/` + API/SQLite (порт 4173) |
-| `npm run lan` | Сборка и запуск Node-сервера на `0.0.0.0:4173` для коллег |
-| `npm test` | Серверные тесты (`node --test`) + smoke и migration-скрипты: права, версии, автозадачи, пароли, backup/restore, миграция |
-| `npm run test:server` | Только серверные unit/integration-тесты (`tests/server`) |
-| `npm run test:e2e` | E2E-тесты Playwright (`tests/e2e`, нужен собранный `dist/` и Chrome/Chromium) |
-| `npm run typecheck` | Только проверка типов TypeScript |
+| Команда                           | Что делает                                                                                                               |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `npm run dev`                     | Dev-сервер Vite с API и SQLite на порту 5173                                                                             |
+| `npm run build`                   | Проверка TypeScript и production-сборка в `dist/`                                                                        |
+| `npm run preview`                 | Просмотр production-сборки с API и SQLite на порту 4173                                                                  |
+| `npm run start` / `npm run serve` | Node-сервер `server/index.mjs`: раздача `dist/` + API/SQLite (порт 4173)                                                 |
+| `npm run lan`                     | Сборка и запуск Node-сервера на `0.0.0.0:4173` для коллег                                                                |
+| `npm test`                        | Серверные тесты (`node --test`) + smoke и migration-скрипты: права, версии, автозадачи, пароли, backup/restore, миграция |
+| `npm run test:server`             | Только серверные unit/integration-тесты (`tests/server`)                                                                 |
+| `npm run test:e2e`                | E2E-тесты Playwright (`tests/e2e`, нужен собранный `dist/` и Chrome/Chromium)                                            |
+| `npm run lint`                    | Линтер Biome (TS/TSX/JS/MJS)                                                                                             |
+| `npm run format` / `format:check` | Форматирование Biome (код) + Prettier (CSS/MD/YAML/HTML)                                                                 |
+| `npm run backup`                  | Ручная резервная копия SQLite (`SHOWCASE_DB_PATH`, `SHOWCASE_BACKUP_DIR`)                                                |
+| `npm run healthcheck`             | Проверка `/api/health` (`HEALTHCHECK_URL`, по умолчанию localhost:4173)                                                  |
+| `npm run typecheck`               | Только проверка типов TypeScript                                                                                         |
 
 ## База данных и API
 
@@ -207,11 +215,19 @@ npm run lan
 │  └─ helpers/                запуск тестового API-сервера на временной БД
 ├─ scripts/smoke-test.mjs     smoke-тест авторизации, RBAC, REST, конфликтов версий и SQLite
 ├─ scripts/migration-test.mjs тест миграции старых паролей/JSON в нормализованные таблицы и rate limit
+├─ scripts/backup-db.mjs      автоматическая резервная копия SQLite (VACUUM INTO) с ротацией
+├─ scripts/check-health.mjs   проверка /api/health для cron/мониторинга
+├─ scripts/deploy-host.sh     pull + docker compose up + health-check (используется systemd и CI)
+├─ deploy/                    systemd-юнит автозапуска и install-host.sh для сервера
+├─ Caddyfile                  reverse proxy с автоматическим HTTPS
+├─ .env.example               пример настроек домена/HTTPS/бэкапов
+├─ biome.json, .prettierrc.json  настройки линтера и форматтера
 ├─ public/                    favicon и статические файлы
 ├─ docs/                      скриншоты для README и референсы
-├─ Dockerfile                 multi-stage сборка production-образа
-├─ docker-compose.yml         запуск контейнера с volume для SQLite
-├─ .github/workflows/ci-cd.yml  CI (сборка + smoke-тест) и CD (GHCR + опциональный SSH-деплой)
+├─ Dockerfile                 multi-stage сборка production-образа (+ backup-скрипт)
+├─ docker-compose.yml         app + Caddy HTTPS + автоматические backup-контейнеры
+├─ .github/workflows/ci-cd.yml  CI (lint/format/build/tests/E2E) и CD (GHCR + SSH-деплой)
+├─ .github/dependabot.yml     автообновление npm, actions и Docker
 ├─ vite.config.ts             Vite + встроенное API для dev/preview
 └─ package.json
 ```
@@ -262,54 +278,105 @@ npm run lan
 
 В репозитории настроен GitHub Actions workflow [`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml):
 
-1. **Build and test** — на каждый push и pull request: `npm ci`, `npm run build`, `npm test`
-   (серверные тесты, smoke и migration-скрипты) и `npm run test:e2e` (критические UI-сценарии
-   Playwright на Chromium). Тесты поднимают production-сервер на временных базах SQLite.
+1. **Build and test** — на каждый push и pull request: `npm ci`, `npm run lint`,
+   `npm run format:check`, `npm run build`, `npm test` (серверные тесты, smoke и migration-скрипты)
+   и `npm run test:e2e` (критические UI-сценарии Playwright на Chromium). Тесты поднимают
+   production-сервер на временных базах SQLite.
 2. **Docker image** — на push в `main`, теги `v*` и ручной запуск (`workflow_dispatch`): образ
    собирается из `Dockerfile` и публикуется в GitHub Container Registry как
    `ghcr.io/<владелец>/projectshowcase` с тегами `latest` (для основной ветки), `sha-<коммит>` и
    тегом релиза.
-3. **Deploy to server over SSH** — опциональный шаг после публикации образа на push в `main`.
+3. **Deploy to server over SSH** — опциональный шаг после публикации образа на push в `main`:
+   загружает на сервер `docker-compose.yml`, `Caddyfile` и скрипты деплоя/бэкапа, логинится в GHCR,
+   запускает `scripts/deploy-host.sh` (pull, `docker compose up -d`, health-check) и при заданной
+   переменной `DEPLOY_HEALTH_URL` проверяет публичный HTTPS health URL.
 
 > GitHub Pages для этого проекта не подойдёт: приложению нужен Node-сервер с общей базой SQLite.
 
-### Запуск через Docker локально или на сервере
+### Запуск через Docker: приложение + HTTPS + автобэкапы
+
+Стек в `docker-compose.yml` состоит из трёх сервисов:
+
+- `showcase` — приложение (локальный HTTP на `127.0.0.1:4173`, база в volume `showcase-data`);
+- `caddy` — reverse proxy с автоматическим HTTPS-сертификатом Let's Encrypt (порты 80/443,
+  `Caddyfile`, HSTS); домен задаётся в `.env`: `APP_DOMAIN` и `ACME_EMAIL`;
+- `backup` — ежедневно (интервал `BACKUP_INTERVAL_SECONDS`) снимает копию SQLite через
+  `scripts/backup-db.mjs` в volume `showcase-backups` и удаляет копии старше
+  `BACKUP_RETENTION_DAYS` дней.
 
 ```bash
+cp .env.example .env
+# отредактируйте APP_DOMAIN (DNS должен указывать на сервер) и ACME_EMAIL
 docker compose up -d --build
 ```
 
-Приложение будет доступно на `http://localhost:4173`, а база SQLite сохраняется в именованном
-volume `showcase-data` (внутри контейнера — `/data/showcase.sqlite`). Файл `docker-compose.yml`
-можно скопировать на сервер и запускать `docker compose pull && docker compose up -d` для
-обновлений из GHCR.
+После запуска приложение доступно по `https://<APP_DOMAIN>/` (и локально по
+`http://localhost:4173`). Если домен ещё не настроен, можно временно указать `APP_DOMAIN=localhost`
+— Caddy выпустит локальный сертификат; наружу порт 4173 не публикуется (только `127.0.0.1`).
+Логи: `docker compose logs -f showcase caddy backup`.
 
-### Автодеплой на VPS по SSH
+Ручной бэкап на хосте без Docker: `npm run backup` (пишет в `data/backups`, учитывает
+`SHOWCASE_DB_PATH`, `SHOWCASE_BACKUP_DIR`, `BACKUP_RETENTION_DAYS`). Копии из Docker-сервиса
+лежат в volume `showcase-backups`; восстановить базу можно через «Админка → Данные и резервные
+копии» или заменив файл `data/showcase.sqlite`.
 
-На сервере должны быть установлены Docker и `docker compose`, а в каталоге деплоя (по умолчанию
-`/opt/project-showcase`) лежать `docker-compose.yml` из репозитория.
+### Автодеплой на VPS и автозапуск при загрузке сервера
+
+На сервере должны быть установлены Docker, `docker compose` и systemd. Первичная установка
+выполняется один раз из папки с проектом (или после копирования файлов `docker-compose.yml`,
+`Caddyfile`, `scripts/`, `deploy/` на сервер):
+
+```bash
+sudo bash deploy/install-host.sh
+```
+
+Скрипт копирует конфиги в `/opt/project-showcase`, создаёт `.env` из `.env.example`, устанавливает
+и включает systemd-юнит `project-showcase.service`. Юнит при каждой загрузке сервера запускает
+`scripts/deploy-host.sh`: подтягивает образы, поднимает стек (`docker compose up -d`) и проверяет
+health-check. Таким образом стек **автоматически разворачивается и запускается при старте
+сервера**; контейнеры также имеют `restart: unless-stopped`.
 
 Добавьте в GitHub → **Settings → Secrets and variables → Actions**:
 
-| Тип | Имя | Назначение |
-| --- | --- | --- |
-| Secret | `DEPLOY_HOST` | IP или домен сервера |
-| Secret | `DEPLOY_USER` | SSH-пользователь с доступом к Docker |
-| Secret | `DEPLOY_SSH_KEY` | Приватный SSH-ключ для входа на сервер |
-| Secret | `DEPLOY_PORT` | SSH-порт (необязательно, по умолчанию `22`) |
-| Secret | `DEPLOY_PATH` | Каталог с `docker-compose.yml` (необязательно, по умолчанию `/opt/project-showcase`) |
-| Variable | `DEPLOY_ENABLED` | Значение `true`, чтобы включить шаг деплоя |
+| Тип      | Имя                 | Назначение                                                                           |
+| -------- | ------------------- | ------------------------------------------------------------------------------------ |
+| Secret   | `DEPLOY_HOST`       | IP или домен сервера                                                                 |
+| Secret   | `DEPLOY_USER`       | SSH-пользователь с доступом к Docker                                                 |
+| Secret   | `DEPLOY_SSH_KEY`    | Приватный SSH-ключ для входа на сервер                                               |
+| Secret   | `DEPLOY_PORT`       | SSH-порт (необязательно, по умолчанию `22`)                                          |
+| Secret   | `DEPLOY_PATH`       | Каталог с `docker-compose.yml` (необязательно, по умолчанию `/opt/project-showcase`) |
+| Variable | `DEPLOY_ENABLED`    | Значение `true`, чтобы включить шаг деплоя                                           |
+| Variable | `DEPLOY_HEALTH_URL` | Необязательно: публичный URL, например `https://showcase.example.com/api/health`     |
 
-После push в `main` workflow публикует новый образ, заходит на сервер по SSH, выполняет
-`docker login ghcr.io`, `docker compose pull` и `docker compose up -d --remove-orphans`.
-Если переменная `DEPLOY_ENABLED` не задана, деплой пропускается и публикуется только образ.
+После push в `main` workflow публикует образ в GHCR, загружает на сервер compose/Caddy/скрипты,
+выполняет `docker compose pull` и перезапускает стек через `deploy-host.sh`, затем (если задан
+`DEPLOY_HEALTH_URL`) проверяет публичный health-check. Если `DEPLOY_ENABLED` не задана, деплой
+пропускается и публикуется только образ.
 
-Образ также можно использовать на любых платформах, поддерживающих Docker (Render, Railway,
-Fly.io и др.) — главное, подключить постоянный volume к каталогу `/data`.
+### Мониторинг
+
+- Docker healthcheck встроен в `Dockerfile` и `docker-compose.yml` (`/api/health`), статус виден в
+  `docker compose ps`; Caddy стартует только после healthy-состояния приложения.
+- `npm run healthcheck` (или `HEALTHCHECK_URL=https://<домен>/api/health npm run healthcheck`)
+  проверяет `/api/health` и возвращает ненулевой код при ошибке — удобно для cron, systemd timer
+  или внешнего монитора (Uptime Kuma, Healthchecks.io и т.п.).
+- Health URL `https://<APP_DOMAIN>/api/health` можно указать во внешнем uptime-мониторе.
+- Логи приложения: `docker compose logs -f showcase`, системного автозапуска:
+  `journalctl -u project-showcase -f`.
+- Ошибки `5xx` API логируются в stdout/stderr контейнера.
+
+### Линтер, форматтер и зависимости
+
+- **Biome** проверяет и форматирует TypeScript/TSX/JS/MJS (`npm run lint`, `npm run format`).
+- **Prettier** форматирует CSS, Markdown, YAML и HTML (`format:check` проверяет всё вместе).
+- **Dependabot** (`.github/dependabot.yml`) еженедельно создаёт PR для обновления npm-зависимостей,
+  GitHub Actions и базового Docker-образа.
 
 ## Разработка и тестирование
 
-- Перед коммитом: `npm run build && npm test && npm run test:e2e`.
+- Перед коммитом: `npm run lint && npm run format:check && npm run build && npm test && npm run test:e2e`.
+- Автоформатирование: `npm run format`.
+- Для локального мониторинга: `npm run healthcheck` (сервер должен быть запущен).
 - Серверные тесты (`tests/server/*.test.mjs`) используют встроенный `node --test` и не требуют
   браузера; E2E (`tests/e2e/*.test.mjs`) используют `playwright-core` и системный Chrome/Chromium
   (путь можно задать переменной `CHROME_PATH`).

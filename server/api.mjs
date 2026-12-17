@@ -1,11 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
 import {
-  ASSIGNABLE_ROLES,
   DEFAULT_ADMIN_LOGIN,
   DEFAULT_ADMIN_PASSWORD,
   generateSessionToken,
@@ -16,10 +15,10 @@ import {
   normalizeLogin,
   normalizeProfileInput,
   parseCookies,
+  SESSION_COOKIE,
   sanitizeAvatar,
   serializeLogoutCookie,
   serializeSessionCookie,
-  SESSION_COOKIE,
   validateLoginValue,
   validateProfile,
   verifyPassword,
@@ -131,6 +130,7 @@ function sanitizeTaskServer(raw, depth = 0) {
     description: optionalString(raw.description, 2000),
     baseCost: Math.min(10, Math.max(1, Math.round(baseCost))),
     startDate,
+    // biome-ignore lint/complexity/useMathMinMax: ISO date strings compare lexicographically
     endDate: endDate < startDate ? startDate : endDate,
     completed: Boolean(raw.completed),
     creatorId:
@@ -150,11 +150,12 @@ function sanitizeProjectServer(raw) {
   const name = requiredString(raw.name, 200, 'project.name');
   const categoryId = typeof raw.categoryId === 'string' ? raw.categoryId.trim().slice(0, 120) : '';
   const startDate = isValidIsoDate(raw.startDate) ? raw.startDate : null;
-  const endDate = raw.endDate === null || raw.endDate === undefined
-    ? null
-    : isValidIsoDate(raw.endDate)
-      ? raw.endDate
-      : null;
+  const endDate =
+    raw.endDate === null || raw.endDate === undefined
+      ? null
+      : isValidIsoDate(raw.endDate)
+        ? raw.endDate
+        : null;
   if (!startDate) throw httpError(400, 'Некорректная дата начала проекта');
   const importance = Number(raw.importance);
   if (!Number.isFinite(importance) || importance < 1 || importance > 10) {
@@ -378,7 +379,9 @@ function openDatabase(dbPath) {
     getSession: db.prepare('SELECT * FROM sessions WHERE token_hash = ?'),
     deleteSession: db.prepare('DELETE FROM sessions WHERE token_hash = ?'),
     deleteUserSessions: db.prepare('DELETE FROM sessions WHERE user_id = ?'),
-    deleteOtherUserSessions: db.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash != ?'),
+    deleteOtherUserSessions: db.prepare(
+      'DELETE FROM sessions WHERE user_id = ? AND token_hash != ?',
+    ),
     deleteExpiredSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
 
     getAttempt: db.prepare('SELECT * FROM login_attempts WHERE attempt_key = ?'),
@@ -408,7 +411,9 @@ function openDatabase(dbPath) {
     deleteProject: db.prepare('DELETE FROM projects WHERE id = ?'),
     getProjectRow: db.prepare('SELECT * FROM projects WHERE id = ?'),
     listProjectRows: db.prepare('SELECT * FROM projects ORDER BY created_at DESC, id DESC'),
-    countProjectsByCategory: db.prepare('SELECT COUNT(*) AS count FROM projects WHERE category_id = ?'),
+    countProjectsByCategory: db.prepare(
+      'SELECT COUNT(*) AS count FROM projects WHERE category_id = ?',
+    ),
     deleteProjectMembers: db.prepare('DELETE FROM project_members WHERE project_id = ?'),
     insertProjectMember: db.prepare(
       'INSERT INTO project_members (project_id, user_id, position) VALUES (?, ?, ?)',
@@ -1102,6 +1107,7 @@ export function createApiMiddleware(options = {}) {
       description,
       baseCost: 5,
       startDate: today,
+      // biome-ignore lint/complexity/useMathMinMax: ISO date strings compare lexicographically
       endDate: newEndDate >= today ? newEndDate : today,
       completed: false,
       creatorId,
@@ -1161,7 +1167,10 @@ export function createApiMiddleware(options = {}) {
         const nextOwnerId = ownerChanged ? (nextMemberIds[0] ?? 'admin') : project.ownerId;
         if (wasMember) insertMembers(project.id, nextMemberIds);
         for (const task of assignedTaskIds) {
-          insertAssignees(task.id, task.assigneeIds.filter((id) => id !== userId));
+          insertAssignees(
+            task.id,
+            task.assigneeIds.filter((id) => id !== userId),
+          );
         }
         statements.updateProject.run(
           project.name,
@@ -1228,7 +1237,10 @@ export function createApiMiddleware(options = {}) {
     if (row.attempts >= MAX_LOGIN_ATTEMPTS) {
       const retryAfter = Math.max(1, Math.ceil((new Date(row.reset_at).getTime() - now) / 1000));
       throw Object.assign(
-        httpError(429, `Слишком много попыток входа. Попробуйте через ${Math.ceil(retryAfter / 60)} мин.`),
+        httpError(
+          429,
+          `Слишком много попыток входа. Попробуйте через ${Math.ceil(retryAfter / 60)} мин.`,
+        ),
         { retryAfter },
       );
     }
@@ -1237,9 +1249,7 @@ export function createApiMiddleware(options = {}) {
 
   function registerFailedLogin(key, row) {
     const attempts = (row?.attempts ?? 0) + 1;
-    const resetAt = row
-      ? row.reset_at
-      : new Date(Date.now() + LOGIN_WINDOW_MS).toISOString();
+    const resetAt = row ? row.reset_at : new Date(Date.now() + LOGIN_WINDOW_MS).toISOString();
     statements.upsertAttempt.run(key, attempts, resetAt);
   }
 
@@ -1430,7 +1440,8 @@ export function createApiMiddleware(options = {}) {
     if (userMatch && method === 'PATCH') {
       requireAdmin(req);
       const userId = decodeURIComponent(userMatch[1]);
-      if (userId === 'admin') throw httpError(400, 'Профиль администратора меняется в личном профиле');
+      if (userId === 'admin')
+        throw httpError(400, 'Профиль администратора меняется в личном профиле');
       const existing = statements.getUserById.get(userId);
       if (!existing || existing.is_admin === 1) throw httpError(404, 'Пользователь не найден');
       const body = await readJsonBody(req);
@@ -1522,10 +1533,51 @@ export function createApiMiddleware(options = {}) {
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-restore-'));
       const tmpFile = path.join(tmpDir, 'restore.sqlite');
       const requiredColumns = {
-        users: ['id', 'login', 'login_lower', 'password_hash', 'role', 'last_name', 'first_name', 'middle_name', 'avatar', 'is_admin', 'created_at'],
-        projects: ['id', 'name', 'category_id', 'description', 'start_date', 'end_date', 'importance', 'owner_id', 'completed', 'customer', 'created_at', 'version', 'updated_at'],
+        users: [
+          'id',
+          'login',
+          'login_lower',
+          'password_hash',
+          'role',
+          'last_name',
+          'first_name',
+          'middle_name',
+          'avatar',
+          'is_admin',
+          'created_at',
+        ],
+        projects: [
+          'id',
+          'name',
+          'category_id',
+          'description',
+          'start_date',
+          'end_date',
+          'importance',
+          'owner_id',
+          'completed',
+          'customer',
+          'created_at',
+          'version',
+          'updated_at',
+        ],
         project_members: ['project_id', 'user_id', 'position'],
-        tasks: ['id', 'project_id', 'parent_id', 'position', 'title', 'description', 'base_cost', 'start_date', 'end_date', 'completed', 'creator_id', 'created_at', 'version', 'updated_at'],
+        tasks: [
+          'id',
+          'project_id',
+          'parent_id',
+          'position',
+          'title',
+          'description',
+          'base_cost',
+          'start_date',
+          'end_date',
+          'completed',
+          'creator_id',
+          'created_at',
+          'version',
+          'updated_at',
+        ],
         task_assignees: ['task_id', 'user_id', 'position'],
         directions: ['id', 'name', 'color_id', 'created_at', 'version', 'updated_at'],
         app_meta: ['key', 'value'],
@@ -1548,7 +1600,10 @@ export function createApiMiddleware(options = {}) {
           }
           for (const [table, columns] of Object.entries(requiredColumns)) {
             const present = new Set(
-              probe.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name),
+              probe
+                .prepare(`PRAGMA table_info(${table})`)
+                .all()
+                .map((row) => row.name),
             );
             if (present.size === 0 || columns.some((column) => !present.has(column))) {
               throw httpError(400, 'Файл не является резервной копией этой версии приложения');
@@ -1557,7 +1612,8 @@ export function createApiMiddleware(options = {}) {
           const adminRow = probe
             .prepare("SELECT id FROM users WHERE id = 'admin' AND is_admin = 1")
             .get();
-          if (!adminRow) throw httpError(400, 'В резервной копии нет учётной записи администратора');
+          if (!adminRow)
+            throw httpError(400, 'В резервной копии нет учётной записи администратора');
         } catch (error) {
           if (error?.status) throw error;
           throw httpError(400, 'Файл не является базой данных SQLite или повреждён');
@@ -1661,7 +1717,10 @@ export function createApiMiddleware(options = {}) {
       const project = sanitizeProjectServer(raw);
       if (!isAdmin(auth.user)) {
         if (project.ownerId !== auth.user.id) {
-          throw httpError(403, 'Назначить владельцем проекта другого пользователя может только администратор');
+          throw httpError(
+            403,
+            'Назначить владельцем проекта другого пользователя может только администратор',
+          );
         }
         if (!project.memberIds.includes(auth.user.id)) {
           throw httpError(403, 'Создатель должен быть участником проекта');
@@ -1727,8 +1786,7 @@ export function createApiMiddleware(options = {}) {
           ? auth.user.id
           : null;
       const adminName =
-        [auth.user.last_name, auth.user.first_name].filter(Boolean).join(' ') ||
-        auth.user.login;
+        [auth.user.last_name, auth.user.first_name].filter(Boolean).join(' ') || auth.user.login;
       const reopenTask = {
         id: `task-${randomUUID()}`,
         title: 'Возврат проекта в работу',
@@ -1769,7 +1827,10 @@ export function createApiMiddleware(options = {}) {
         project.ownerId !== auth.user.id &&
         !project.memberIds.includes(auth.user.id)
       ) {
-        throw httpError(403, 'Добавлять задачи могут участники проекта, владелец или администратор');
+        throw httpError(
+          403,
+          'Добавлять задачи могут участники проекта, владелец или администратор',
+        );
       }
       const rawTask = {
         ...(body.task ?? {}),
@@ -1831,7 +1892,10 @@ export function createApiMiddleware(options = {}) {
         project.ownerId === auth.user.id ||
         existingTask.creatorId === auth.user.id;
       if (!canEdit) {
-        throw httpError(403, 'Редактировать задачу может её владелец, владелец проекта или администратор');
+        throw httpError(
+          403,
+          'Редактировать задачу может её владелец, владелец проекта или администратор',
+        );
       }
 
       if (method === 'DELETE') {
@@ -1919,8 +1983,7 @@ export function createApiMiddleware(options = {}) {
         throw httpError(400, 'Владелец проекта должен быть его участником');
       }
       const today = todayIso();
-      const wasOverdue =
-        !existing.completed && existing.endDate && existing.endDate < today;
+      const wasOverdue = !existing.completed && existing.endDate && existing.endDate < today;
       let autoRescheduleTask = null;
       if (wasOverdue && project.endDate !== existing.endDate && project.endDate) {
         autoRescheduleTask = makeRescheduleTask(
@@ -1977,7 +2040,7 @@ export function createApiMiddleware(options = {}) {
 
     const directionMatch = pathname.match(/^\/api\/directions\/([^/]+)$/);
     if (directionMatch && (method === 'PATCH' || method === 'DELETE')) {
-      const auth = requireAdmin(req);
+      requireAdmin(req);
       const directionId = decodeURIComponent(directionMatch[1]);
       const row = statements.getDirectionRow.get(directionId);
       if (!row) throw httpError(404, 'Направление не найдено');
@@ -2015,8 +2078,7 @@ export function createApiMiddleware(options = {}) {
       });
       const duplicate = loadDirections().some(
         (item) =>
-          item.id !== existing.id &&
-          item.name.toLowerCase() === updatedData.name.toLowerCase(),
+          item.id !== existing.id && item.name.toLowerCase() === updatedData.name.toLowerCase(),
       );
       if (duplicate) throw httpError(400, 'Такое направление уже есть');
       let updated;
@@ -2057,12 +2119,20 @@ export function createApiMiddleware(options = {}) {
       await handleApi(req, res, url);
     } catch (error) {
       const status = typeof error?.status === 'number' ? error.status : 500;
+      if (status >= 500) {
+        console.error(`[api] ${req.method} ${req.url}:`, error);
+      }
       const headers = {};
       if (status === 429 && error.retryAfter) headers['Retry-After'] = String(error.retryAfter);
-      sendJson(res, status, {
-        error: error instanceof Error ? error.message : 'Server error',
-        ...(error?.extra && typeof error.extra === 'object' ? error.extra : {}),
-      }, headers);
+      sendJson(
+        res,
+        status,
+        {
+          error: error instanceof Error ? error.message : 'Server error',
+          ...(error?.extra && typeof error.extra === 'object' ? error.extra : {}),
+        },
+        headers,
+      );
     }
   };
 

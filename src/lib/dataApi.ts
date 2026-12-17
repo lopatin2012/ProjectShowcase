@@ -177,10 +177,7 @@ export async function reopenProject(
   return result.project;
 }
 
-export async function deleteProject(
-  projectId: string,
-  expectedVersion: number,
-): Promise<void> {
+export async function deleteProject(projectId: string, expectedVersion: number): Promise<void> {
   await apiRequest(`/api/projects/${encodeURIComponent(projectId)}`, {
     method: 'DELETE',
     body: JSON.stringify({ expectedVersion }),
@@ -232,10 +229,7 @@ export async function deleteTask(
   return result.project;
 }
 
-export async function createDirection(
-  name: string,
-  colorId: string,
-): Promise<DirectionRecord> {
+export async function createDirection(name: string, colorId: string): Promise<DirectionRecord> {
   const result = await apiRequest<{ direction: DirectionRecord }>('/api/directions', {
     method: 'POST',
     body: JSON.stringify({ name, colorId }),
@@ -257,10 +251,7 @@ export async function updateDirection(
   return result.direction;
 }
 
-export async function deleteDirection(
-  directionId: string,
-  expectedVersion: number,
-): Promise<void> {
+export async function deleteDirection(directionId: string, expectedVersion: number): Promise<void> {
   await apiRequest(`/api/directions/${encodeURIComponent(directionId)}`, {
     method: 'DELETE',
     body: JSON.stringify({ expectedVersion }),
@@ -292,9 +283,7 @@ export async function downloadDatabaseBackup(): Promise<Blob> {
   return response.blob();
 }
 
-export async function restoreDatabaseBackup(
-  file: File,
-): Promise<{ ok: boolean; error?: string }> {
+export async function restoreDatabaseBackup(file: File): Promise<{ ok: boolean; error?: string }> {
   let buffer: ArrayBuffer;
   try {
     buffer = await file.arrayBuffer();

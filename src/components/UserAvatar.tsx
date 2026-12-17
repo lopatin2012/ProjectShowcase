@@ -1,8 +1,4 @@
-import {
-  getAccountDisplayName,
-  getAccountInitials,
-  type AccountOption,
-} from '../lib/auth';
+import { type AccountOption, getAccountDisplayName, getAccountInitials } from '../lib/auth';
 
 export type AvatarAccount = Pick<
   AccountOption,

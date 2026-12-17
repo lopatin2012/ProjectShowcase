@@ -1,23 +1,23 @@
-import { useMemo, type CSSProperties } from 'react';
+import { type CSSProperties, useMemo } from 'react';
 import {
+  type Category,
   formatDurationLabel,
   formatInteger,
   getDurationDays,
   getPeriodLabel,
-  type Category,
 } from '../data/projects';
 import type { AccountOption } from '../lib/auth';
-import { directionToCategory, type DirectionRecord } from '../lib/directionsStore';
+import { type DirectionRecord, directionToCategory } from '../lib/directionsStore';
 import {
   countTasks,
   getProjectCalculatedSum,
   getProjectShowcaseWeight,
   getProjectStatus,
+  type ProjectDateSort,
+  type ProjectRecord,
   STATUS_LABELS,
   sumTaskBaseCosts,
   toLocalIsoDate,
-  type ProjectDateSort,
-  type ProjectRecord,
 } from '../lib/projectsStore';
 import { AvatarStack } from './UserAvatar';
 

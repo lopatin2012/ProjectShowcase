@@ -76,8 +76,7 @@ export function isDirectionNameTaken(
   if (!normalized) return false;
   return directions.some(
     (direction) =>
-      direction.id !== excludeId &&
-      direction.name.toLocaleLowerCase('ru-RU') === normalized,
+      direction.id !== excludeId && direction.name.toLocaleLowerCase('ru-RU') === normalized,
   );
 }
 

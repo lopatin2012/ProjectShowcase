@@ -1,42 +1,36 @@
-import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { type CSSProperties, type FormEvent, useEffect, useMemo, useState } from 'react';
 import { formatDate, formatInteger, getTodayAnchor } from '../data/projects';
 import {
+  type AccountOption,
   ADMIN_LOGIN,
+  type AdminInfo,
+  type AssignableRole,
   changePassword,
   createUser,
   fetchUsers,
   getAccountDisplayName,
   ROLE_LABELS,
-  type AccountOption,
-  type AdminInfo,
-  type AssignableRole,
   type UserRecord,
 } from '../lib/auth';
 import { downloadDatabaseBackup } from '../lib/dataApi';
 import {
+  type DirectionRecord,
   getDirectionAccent,
   isDirectionNameTaken,
   MAX_DIRECTION_NAME_LENGTH,
   normalizeDirectionName,
   pickNextDirectionColorId,
-  type DirectionRecord,
 } from '../lib/directionsStore';
 import {
   countTasks,
   getMaxTaskDepth,
   getProjectCalculatedSum,
-  toLocalIsoDate,
   type ProjectRecord,
+  toLocalIsoDate,
 } from '../lib/projectsStore';
 import { AppHeader } from './AppHeader';
 import { AvatarEditor } from './AvatarEditor';
 import { DirectionColorPicker } from './DirectionColorPicker';
-import { UserEditModal } from './UserEditModal';
-import {
-  PersonNameFields,
-  type PersonNameErrors,
-} from './PersonNameFields';
-import { UserAvatar } from './UserAvatar';
 import {
   AlertIcon,
   DownloadIcon,
@@ -50,6 +44,9 @@ import {
   UserIcon,
 } from './icons';
 import { ConfirmDialog } from './Modal';
+import { type PersonNameErrors, PersonNameFields } from './PersonNameFields';
+import { UserAvatar } from './UserAvatar';
+import { UserEditModal } from './UserEditModal';
 
 interface AdminPanelProps {
   currentAccount: AccountOption;
@@ -311,9 +308,7 @@ export function AdminPanel({
       setNewDirectionColorId(pickNextDirectionColorId([...directions, created]));
       setDirectionSuccess(`Направление «${trimmed}» добавлено.`);
     } catch (error) {
-      setDirectionError(
-        error instanceof Error ? error.message : 'Не удалось добавить направление',
-      );
+      setDirectionError(error instanceof Error ? error.message : 'Не удалось добавить направление');
     }
   };
 
@@ -375,10 +370,7 @@ export function AdminPanel({
     }
   };
 
-  const handleUserNameChange = (
-    field: 'lastName' | 'firstName' | 'middleName',
-    value: string,
-  ) => {
+  const handleUserNameChange = (field: 'lastName' | 'firstName' | 'middleName', value: string) => {
     if (field === 'lastName') setNewUserLastName(value);
     else if (field === 'firstName') setNewUserFirstName(value);
     else setNewUserMiddleName(value);
@@ -533,7 +525,11 @@ export function AdminPanel({
               </div>
             </div>
 
-            <form className="entity-form entity-form--compact" onSubmit={handlePasswordSubmit} noValidate>
+            <form
+              className="entity-form entity-form--compact"
+              onSubmit={handlePasswordSubmit}
+              noValidate
+            >
               <div className="form-field">
                 <label className="form-label" htmlFor="admin-current-password">
                   Текущий пароль
@@ -943,19 +939,14 @@ export function AdminPanel({
             </div>
           </section>
 
-          <section
-            className="panel-card panel-card--wide"
-            aria-labelledby="admin-directions-title"
-          >
+          <section className="panel-card panel-card--wide" aria-labelledby="admin-directions-title">
             <div className="panel-card__head">
               <span className="panel-card__icon" aria-hidden="true">
                 <TagIcon />
               </span>
               <div>
                 <h2 id="admin-directions-title">Направления</h2>
-                <p>
-                  Собственные направления проектов: название и цвет будущего блока на витрине.
-                </p>
+                <p>Собственные направления проектов: название и цвет будущего блока на витрине.</p>
               </div>
             </div>
 
@@ -988,9 +979,7 @@ export function AdminPanel({
                                   aria-hidden="true"
                                   style={
                                     {
-                                      '--direction-color': getDirectionAccent(
-                                        editDirectionColorId,
-                                      ),
+                                      '--direction-color': getDirectionAccent(editDirectionColorId),
                                     } as CSSProperties
                                   }
                                 />
@@ -1152,8 +1141,8 @@ export function AdminPanel({
           message={
             <>
               Вся текущая база (проекты, задачи, направления, пользователи и пароли) будет заменена
-              содержимым файла «<strong>{restoreFile.name}</strong>». Сессии остальных
-              пользователей будут завершены. Это действие нельзя отменить.
+              содержимым файла «<strong>{restoreFile.name}</strong>». Сессии остальных пользователей
+              будут завершены. Это действие нельзя отменить.
             </>
           }
           confirmLabel="Восстановить базу"
@@ -1199,8 +1188,8 @@ export function AdminPanel({
           title="Удалить направление?"
           message={
             <>
-              Направление «<strong>{confirmDeleteDirection.name}</strong>» будет удалено. Проектов
-              в нём нет, поэтому витрина не изменится.
+              Направление «<strong>{confirmDeleteDirection.name}</strong>» будет удалено. Проектов в
+              нём нет, поэтому витрина не изменится.
             </>
           }
           confirmLabel="Удалить направление"

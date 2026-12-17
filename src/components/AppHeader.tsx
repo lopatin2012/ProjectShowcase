@@ -1,8 +1,4 @@
-import {
-  getAccountDisplayName,
-  ROLE_LABELS,
-  type AccountOption,
-} from '../lib/auth';
+import { type AccountOption, getAccountDisplayName, ROLE_LABELS } from '../lib/auth';
 import { BrandMark } from './BrandMark';
 import { ArrowLeftIcon, LogoutIcon, SettingsIcon } from './icons';
 import { UserAvatar } from './UserAvatar';

@@ -1,35 +1,23 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import {
-  normalizePersonName,
-  ROLE_LABELS,
   type AccountOption,
+  normalizePersonName,
   type ProfileInput,
+  ROLE_LABELS,
 } from '../lib/auth';
-import { AlertIcon } from './icons';
 import { AvatarEditor } from './AvatarEditor';
+import { AlertIcon } from './icons';
 import { Modal } from './Modal';
-import {
-  PersonNameFields,
-  type PersonNameErrors,
-  type PersonNameValues,
-} from './PersonNameFields';
+import { type PersonNameErrors, PersonNameFields, type PersonNameValues } from './PersonNameFields';
 
 interface ProfileModalProps {
   account: AccountOption;
   onSave: (profile: ProfileInput) => Promise<string | null>;
-  onChangePassword: (
-    currentPassword: string,
-    newPassword: string,
-  ) => Promise<string | null>;
+  onChangePassword: (currentPassword: string, newPassword: string) => Promise<string | null>;
   onClose: () => void;
 }
 
-export function ProfileModal({
-  account,
-  onSave,
-  onChangePassword,
-  onClose,
-}: ProfileModalProps) {
+export function ProfileModal({ account, onSave, onChangePassword, onClose }: ProfileModalProps) {
   const [avatar, setAvatar] = useState<string | null>(account.avatar);
   const [names, setNames] = useState<PersonNameValues>({
     lastName: account.lastName,
@@ -155,7 +143,8 @@ export function ProfileModal({
         ) : null}
 
         <p className="form-hint">
-          Имя, фамилия и аватар видны в команде проекта, на карточках задач и в списке пользователей.
+          Имя, фамилия и аватар видны в команде проекта, на карточках задач и в списке
+          пользователей.
         </p>
 
         <div className="modal__actions">

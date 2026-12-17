@@ -1,20 +1,16 @@
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import {
   ASSIGNABLE_ROLES,
+  type AssignableRole,
   normalizePersonName,
   ROLE_LABELS,
-  updateUserByAdmin,
-  type AssignableRole,
   type UserRecord,
+  updateUserByAdmin,
 } from '../lib/auth';
-import { AlertIcon } from './icons';
 import { AvatarEditor } from './AvatarEditor';
+import { AlertIcon } from './icons';
 import { Modal } from './Modal';
-import {
-  PersonNameFields,
-  type PersonNameErrors,
-  type PersonNameValues,
-} from './PersonNameFields';
+import { type PersonNameErrors, PersonNameFields, type PersonNameValues } from './PersonNameFields';
 
 interface UserEditModalProps {
   user: UserRecord;

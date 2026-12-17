@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { type ReactNode, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { XIcon } from './icons';
 
@@ -14,14 +14,7 @@ interface ModalProps {
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
-export function Modal({
-  title,
-  subtitle,
-  size = 'md',
-  className,
-  onClose,
-  children,
-}: ModalProps) {
+export function Modal({ title, subtitle, size = 'md', className, onClose, children }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;

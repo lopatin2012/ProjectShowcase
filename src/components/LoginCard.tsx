@@ -1,16 +1,12 @@
 import {
-  useEffect,
-  useRef,
-  useState,
   type ChangeEvent,
   type FormEvent,
   type KeyboardEvent,
+  useEffect,
+  useRef,
+  useState,
 } from 'react';
-import {
-  clearRememberedLogin,
-  readRememberedLogin,
-  writeRememberedLogin,
-} from '../lib/auth';
+import { clearRememberedLogin, readRememberedLogin, writeRememberedLogin } from '../lib/auth';
 import {
   AlertIcon,
   ArrowRightIcon,
@@ -306,10 +302,10 @@ export function LoginCard({ onLogin }: LoginCardProps) {
               Забыли пароль?
             </h1>
             <p className="login-card__lead">
-              Если доступ утерян, обратитесь к администратору: он может сбросить пароль
-              пользователя в разделе «Админка» → «Пользователи» → «Изменить пользователя».
-              Собственный пароль можно сменить в профиле в шапке приложения. Восстановление по
-              почте пока не подключено.
+              Если доступ утерян, обратитесь к администратору: он может сбросить пароль пользователя
+              в разделе «Админка» → «Пользователи» → «Изменить пользователя». Собственный пароль
+              можно сменить в профиле в шапке приложения. Восстановление по почте пока не
+              подключено.
             </p>
             <button
               type="button"

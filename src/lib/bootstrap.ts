@@ -1,9 +1,4 @@
-import {
-  fetchAccounts,
-  fetchCurrentAuth,
-  type AccountOption,
-  type Session,
-} from './auth';
+import { type AccountOption, fetchAccounts, fetchCurrentAuth, type Session } from './auth';
 import { fetchBootstrap } from './dataApi';
 import type { DirectionRecord } from './directionsStore';
 import type { ProjectRecord } from './projectsStore';

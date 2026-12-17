@@ -1,0 +1,12 @@
+{
+    email {$ACME_EMAIL}
+}
+
+{$APP_DOMAIN:localhost} {
+    encode zstd gzip
+    reverse_proxy showcase:4173
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        -Server
+    }
+}

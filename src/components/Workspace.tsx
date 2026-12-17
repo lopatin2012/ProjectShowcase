@@ -1,13 +1,6 @@
-import {
-  useEffect,
-  useMemo,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-} from 'react';
+import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
 import { formatInteger, getTodayAnchor } from '../data/projects';
 import type { AccountOption, Session } from '../lib/auth';
-import type { DirectionRecord } from '../lib/directionsStore';
 import {
   ApiError,
   completeProject,
@@ -19,6 +12,7 @@ import {
   updateProject,
   updateTask,
 } from '../lib/dataApi';
+import type { DirectionRecord } from '../lib/directionsStore';
 import {
   countTasks,
   filterProjectsByPeriod,
@@ -56,9 +50,7 @@ interface WorkspaceProps {
 type ProjectModalState = { mode: 'create' } | { mode: 'edit' } | null;
 
 type TaskModalState =
-  | { mode: 'create'; parentTask: TaskRecord | null }
-  | { mode: 'edit'; task: TaskRecord }
-  | null;
+  { mode: 'create'; parentTask: TaskRecord | null } | { mode: 'edit'; task: TaskRecord } | null;
 
 type ConfirmState =
   | { kind: 'project'; project: ProjectRecord }
@@ -205,12 +197,7 @@ export function Workspace({
               taskModal.parentTask?.id ?? null,
               data,
             )
-          : await updateTask(
-              selectedProject.id,
-              taskModal.task.id,
-              selectedProject.version,
-              data,
-            );
+          : await updateTask(selectedProject.id, taskModal.task.id, selectedProject.version, data);
       replaceProject(updated);
       setTaskModal(null);
     } catch (error) {
@@ -253,9 +240,7 @@ export function Workspace({
     if (confirm.kind === 'project') {
       try {
         await deleteProject(confirm.project.id, confirm.project.version);
-        setProjects((current) =>
-          current.filter((project) => project.id !== confirm.project.id),
-        );
+        setProjects((current) => current.filter((project) => project.id !== confirm.project.id));
         if (selectedProjectId === confirm.project.id) {
           setSelectedProjectId(null);
         }
@@ -272,11 +257,7 @@ export function Workspace({
       return;
     }
     try {
-      const updated = await deleteTask(
-        confirm.projectId,
-        confirm.task.id,
-        project.version,
-      );
+      const updated = await deleteTask(confirm.projectId, confirm.task.id, project.version);
       replaceProject(updated);
       setTaskModal(null);
       setConfirm(null);
@@ -362,11 +343,7 @@ export function Workspace({
               </button>
             </div>
 
-            <div
-              className="board-controls"
-              role="group"
-              aria-label="Период и сортировка проектов"
-            >
+            <div className="board-controls" role="group" aria-label="Период и сортировка проектов">
               <div className="board-controls__group">
                 <label className="board-controls__label" htmlFor="board-period">
                   Период
@@ -419,14 +396,10 @@ export function Workspace({
               <div className="showcase-empty">
                 <h2 className="showcase-empty__title">За выбранный период проектов нет</h2>
                 <p className="showcase-empty__text">
-                  Проекты есть, но они завершились раньше выбранного периода. Увеличьте период
-                  или покажите все проекты.
+                  Проекты есть, но они завершились раньше выбранного периода. Увеличьте период или
+                  покажите все проекты.
                 </p>
-                <button
-                  type="button"
-                  className="btn btn--ghost"
-                  onClick={() => setPeriod('all')}
-                >
+                <button type="button" className="btn btn--ghost" onClick={() => setPeriod('all')}>
                   Показать за всё время
                 </button>
               </div>
@@ -438,7 +411,7 @@ export function Workspace({
       {projectModal ? (
         <ProjectFormModal
           mode={projectModal.mode}
-          initial={projectModal.mode === 'edit' ? selectedProject ?? undefined : undefined}
+          initial={projectModal.mode === 'edit' ? (selectedProject ?? undefined) : undefined}
           directions={directions}
           accounts={accounts}
           currentAccountId={currentAccount.id}
@@ -476,9 +449,9 @@ export function Workspace({
           initial={taskModal.mode === 'edit' ? taskModal.task : undefined}
           owner={
             taskModal.mode === 'edit'
-              ? (taskModal.task.creatorId
-                  ? (accounts.find((account) => account.id === taskModal.task.creatorId) ?? null)
-                  : null)
+              ? taskModal.task.creatorId
+                ? (accounts.find((account) => account.id === taskModal.task.creatorId) ?? null)
+                : null
               : currentAccount
           }
           assignees={projectAssignees}

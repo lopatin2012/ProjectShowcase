@@ -1,5 +1,5 @@
-import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
+import { defineConfig, type Plugin } from 'vite';
 import { createApiMiddleware } from './server/api.mjs';
 
 /**

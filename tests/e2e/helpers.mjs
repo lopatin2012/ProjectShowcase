@@ -1,8 +1,8 @@
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 
@@ -82,8 +82,10 @@ export function findBrowserExecutable() {
   const candidates = [
     process.env.CHROME_PATH,
     process.platform === 'win32' && 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
-    process.platform === 'win32' && 'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
-    process.platform === 'win32' && 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+    process.platform === 'win32' &&
+      'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+    process.platform === 'win32' &&
+      'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
     '/usr/bin/google-chrome',
     '/usr/bin/google-chrome-stable',
     '/usr/bin/chromium',
@@ -111,7 +113,11 @@ export function watchPageErrors(page, errors) {
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   page.on('console', (message) => {
     if (message.type() !== 'error') return;
-    if (/Failed to load resource: the server responded with a status of (400|401|403|409)/.test(message.text())) {
+    if (
+      /Failed to load resource: the server responded with a status of (400|401|403|409)/.test(
+        message.text(),
+      )
+    ) {
       return;
     }
     errors.push(`console: ${message.text()}`);
@@ -129,7 +135,10 @@ export async function logout(page) {
   await page.locator('.login-card').waitFor({ timeout: 15_000 });
 }
 
-export async function createUserInAdmin(page, { login: loginName, password, lastName, firstName, role = 'developer' }) {
+export async function createUserInAdmin(
+  page,
+  { login: loginName, password, lastName, firstName, role = 'developer' },
+) {
   await page.locator('#admin-user-last-name').fill(lastName);
   await page.locator('#admin-user-first-name').fill(firstName);
   await page.locator('#admin-user-login').fill(loginName);
@@ -143,7 +152,10 @@ export async function createUserInAdmin(page, { login: loginName, password, last
   );
 }
 
-export async function createProject(page, { name, customer = '', ownerLabel = '', newDirectionName = '' }) {
+export async function createProject(
+  page,
+  { name, customer = '', ownerLabel = '', newDirectionName = '' },
+) {
   await page.getByRole('button', { name: 'Добавить проект', exact: true }).first().click();
   const dialog = page.locator('.modal');
   await dialog.waitFor();
@@ -151,7 +163,10 @@ export async function createProject(page, { name, customer = '', ownerLabel = ''
   if (customer) await dialog.locator('#project-customer').fill(customer);
   if (await dialog.locator('.direction-creator').count()) {
     await dialog.locator('#new-direction-name').fill(newDirectionName || 'Разработка');
-    await dialog.locator('.direction-creator').getByRole('button', { name: 'Добавить', exact: true }).click();
+    await dialog
+      .locator('.direction-creator')
+      .getByRole('button', { name: 'Добавить', exact: true })
+      .click();
     await dialog.locator('.direction-creator').waitFor({ state: 'detached', timeout: 10_000 });
   } else {
     await dialog.locator('.category-chip').first().click();
