@@ -322,6 +322,7 @@
   `.github/workflows/ci.yml` (`npm ci` + `npm run build` на Node 24).
 - `.gitignore` расширен: `data/`, `*.sqlite*`, `dist/`, `node_modules/`, `.env*`, логи, IDE/OS-файлы.
   Рабочую БД `data/showcase.sqlite` не коммитить; локальные `.env` не нужны (только `SHOWCASE_DB_PATH`).
+- Лицензия: MIT (`LICENSE`, поле `license` в `package.json`), раздел «Лицензия» в README.
 
 ## Дальше
 1. Серверная авторизация: хеширование паролей, серверная проверка ролей на API (сейчас ограничение
