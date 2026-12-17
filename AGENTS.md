@@ -175,11 +175,12 @@
   docker). CI `build-test`: `npm ci` → `lint` → `format:check` → `build` → `npm test` →
   `npm run test:e2e`.
 - CI/CD — `.github/workflows/ci-cd.yml`: `build-test`, `docker` (публикация
-  `ghcr.io/<owner>/projectshowcase` на push main/тегах, не PR), `deploy` (SSH: scp compose/Caddy/
-  скриптов → GHCR login → `scripts/deploy-host.sh`; только при `DEPLOY_ENABLED=true` и секретах
-  `DEPLOY_*`; опционально проверка `vars.DEPLOY_HEALTH_URL`). `Dockerfile` multi-stage, runtime без
-  `node_modules`, копирует `scripts/backup-db.mjs`, создаёт `/data` и `/backups`; БД в volume
-  `/data` (`SHOWCASE_DB_PATH=/data/showcase.sqlite`).
+  `ghcr.io/<owner>/projectshowcase` на push main/тегах; на PR собирает образ без push), `deploy`
+  (SSH: scp compose/Caddy/скриптов → GHCR login → `scripts/deploy-host.sh`; только при
+  `DEPLOY_ENABLED=true` и секретах `DEPLOY_*`; опционально проверка `vars.DEPLOY_HEALTH_URL`).
+  `Dockerfile` multi-stage, runtime без `node_modules`, копирует `scripts/backup-db.mjs`, создаёт
+  `/data` и `/backups`; БД в volume `/data` (`SHOWCASE_DB_PATH=/data/showcase.sqlite`). **Не
+  исключать `scripts/` в `.dockerignore`** (иначе Docker build падает на `COPY scripts/backup-db.mjs`).
 - Docker/HTTPS/автобэкапы/мониторинг: `docker-compose.yml` (`name: project-showcase` — обязателен
   из-за кириллического пути; сервисы `showcase`, `caddy` с `Caddyfile` и `APP_DOMAIN`/`ACME_EMAIL`
   на 80/443, `backup` с `backup-db.mjs` каждые `BACKUP_INTERVAL_SECONDS` в volume

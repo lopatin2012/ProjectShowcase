@@ -517,12 +517,16 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
 - **Dependabot** (`.github/dependabot.yml`): еженедельные PR для `npm` (группы production/development),
   `github-actions` и `docker`, лимит 5 PR.
 - **Docker/HTTPS:** `Dockerfile` runtime копирует `scripts/backup-db.mjs`, создаёт `/data` и
-  `/backups` (owned node), `VOLUME ["/data","/backups"]`. `docker-compose.yml` (`name: project-showcase`,
+  `/backups` (owned node), `VOLUME ["/data","/backups"]`. Важно: `.dockerignore` НЕ должен исключать
+  `scripts/` — иначе `COPY scripts/backup-db.mjs` падает (`failed to compute cache key ... not found`).
+  Docker job в CI запускается и на PR (сборка без push), поэтому ошибки контекста/Dockerfile видны до
+  merge; `push` только вне PR. `docker-compose.yml` (`name: project-showcase`,
   важно из-за кириллического пути проекта — иначе compose ругается на пустое имя): сервисы
   `showcase` (порт только `127.0.0.1:${SHOWCASE_PORT:-4173}`, healthcheck `/api/health`),
   `caddy` (`caddy:2-alpine`, порты 80/443, `Caddyfile`, `APP_DOMAIN`/`ACME_EMAIL`, volumes
   caddy-data/caddy-config, HSTS), `backup` (тот же образ, `sh -c` цикл: `backup-db.mjs` каждые
-  `BACKUP_INTERVAL_SECONDS`, healthcheck отключён, volumes showcase-data/showcase-backups).
+  `BACKUP_INTERVAL_SECONDS`, healthcheck отключён, volumes showcase-data/showcase-backups). У всех
+  сервисов logging `json-file` с ротацией (`max-size: 10m`, `max-file: '3'`).
   `Caddyfile`: reverse_proxy `showcase:4173`, encode zstd/gzip, HSTS, `-Server`.
   `.env.example` (`APP_DOMAIN`, `ACME_EMAIL`, `SHOWCASE_PORT`, `BACKUP_*`), `.env` в gitignore.
 - **Автобэкапы:** `scripts/backup-db.mjs` (`npm run backup`) открывает SQLite, `PRAGMA busy_timeout=5000`,
@@ -540,7 +544,10 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
   проверяет `vars.DEPLOY_HEALTH_URL`. `scripts/deploy-host.sh`: `docker compose pull` (при ошибке —
   предупреждение и локальные образы), `docker compose up -d --remove-orphans`, ожидание healthcheck
   до 60с. `deploy/project-showcase.service` (systemd, `Type=oneshot`, `RemainAfterExit=yes`,
-  `EnvironmentFile=.env`) при загрузке сервера запускает `deploy-host.sh` **автоматически**;
+  `EnvironmentFile=.env`, `ExecStop=/usr/bin/env docker compose down`) при загрузке сервера
+  запускает `deploy-host.sh` **автоматически**; для приватного GHCR под root нужен
+  `sudo docker login ghcr.io` или `GHCR_USER`/`GHCR_TOKEN` в `.env` (deploy-host логинится сам,
+  если они заданы; при неудачном pull поднимается локальный образ);
   `deploy/install-host.sh` (запуск от root) копирует compose/Caddy/скрипты в `/opt/project-showcase`,
   создаёт `.env` из примера, подставляет путь в unit, `systemctl enable/restart`.
   Скрипты проверены `bash -n` через Git Bash. На сервере один раз выполнить

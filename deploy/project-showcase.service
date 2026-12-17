@@ -10,7 +10,7 @@ RemainAfterExit=yes
 WorkingDirectory=__APP_DIR__
 EnvironmentFile=-__APP_DIR__/.env
 ExecStart=/usr/bin/env bash __APP_DIR__/scripts/deploy-host.sh
-ExecStop=/usr/bin/docker compose down
+ExecStop=/usr/bin/env docker compose down
 TimeoutStartSec=300
 
 [Install]

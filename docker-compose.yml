@@ -25,6 +25,11 @@ services:
       timeout: 5s
       start_period: 5s
       retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
 
   caddy:
     image: caddy:2-alpine
@@ -42,6 +47,11 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
 
   backup:
     image: ghcr.io/lopatin2012/projectshowcase:latest
@@ -67,6 +77,11 @@ services:
         done
     healthcheck:
       disable: true
+    logging:
+      driver: json-file
+      options:
+        max-size: '10m'
+        max-file: '3'
 
 volumes:
   showcase-data:

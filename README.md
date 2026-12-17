@@ -282,10 +282,10 @@ npm run lan
    `npm run format:check`, `npm run build`, `npm test` (серверные тесты, smoke и migration-скрипты)
    и `npm run test:e2e` (критические UI-сценарии Playwright на Chromium). Тесты поднимают
    production-сервер на временных базах SQLite.
-2. **Docker image** — на push в `main`, теги `v*` и ручной запуск (`workflow_dispatch`): образ
-   собирается из `Dockerfile` и публикуется в GitHub Container Registry как
-   `ghcr.io/<владелец>/projectshowcase` с тегами `latest` (для основной ветки), `sha-<коммит>` и
-   тегом релиза.
+2. **Docker image** — образ собирается из `Dockerfile` на каждый push/PR (на PR — только сборка,
+   без публикации), а на push в `main`, теги `v*` и ручной запуск (`workflow_dispatch`)
+   публикуется в GitHub Container Registry как `ghcr.io/<владелец>/projectshowcase` с тегами
+   `latest` (для основной ветки), `sha-<коммит>` и тегом релиза.
 3. **Deploy to server over SSH** — опциональный шаг после публикации образа на push в `main`:
    загружает на сервер `docker-compose.yml`, `Caddyfile` и скрипты деплоя/бэкапа, логинится в GHCR,
    запускает `scripts/deploy-host.sh` (pull, `docker compose up -d`, health-check) и при заданной
@@ -367,6 +367,12 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
 `DEPLOY_HEALTH_URL`) проверяет публичный health-check. Если `DEPLOY_ENABLED` не задана, деплой
 пропускается и публикуется только образ.
 
+> Если пакет GHCR приватный, при загрузке сервера systemd (от `root`) не сможет сделать
+> `docker compose pull` без своих учётных данных. Либо сделайте пакет публичным, либо выполните
+> один раз `sudo docker login ghcr.io`, либо пропишите `GHCR_USER` и `GHCR_TOKEN` (PAT с правом
+> `read:packages`) в `/opt/project-showcase/.env` — `deploy-host.sh` выполнит вход сам. Даже если
+> pull при загрузке не удался, стек поднимется из уже скачанного образа (`WARN` в журнале).
+
 ### Мониторинг
 
 - Docker healthcheck встроен в `Dockerfile` и `docker-compose.yml` (`/api/health`), статус виден в
@@ -376,7 +382,8 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
   или внешнего монитора (Uptime Kuma, Healthchecks.io и т.п.).
 - Health URL `https://<APP_DOMAIN>/api/health` можно указать во внешнем uptime-мониторе.
 - Логи приложения: `docker compose logs -f showcase`, системного автозапуска:
-  `journalctl -u project-showcase -f`.
+  `journalctl -u project-showcase -f`. Для всех сервисов настроена ротация Docker-логов
+  (`json-file`, 10 МБ × 3 файла).
 - Ошибки `5xx` API логируются в stdout/stderr контейнера.
 
 ### Линтер, форматтер и зависимости
