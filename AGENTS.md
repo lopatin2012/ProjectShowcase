@@ -86,8 +86,16 @@
   `users.email` необязателен (миграция `ALTER TABLE`); `server/mailer.mjs` — SMTP на `net`/`tls` без
   зависимостей, `server/alerting.mjs` — алерты/кулдаун; `scripts/check-health.mjs` и
   `scripts/backup-db.mjs` шлют письма при сбоях (`SMTP_*`, `ALERT_EMAIL_TO`, `ALERT_COOLDOWN_SECONDS`,
-  `ALERT_STATE_FILE`, `APP_URL`); в compose сервис `monitor`. Новые поля/таблицы не забывать в
-  `restore` (уведомления/outbox чистятся, аудит сохраняется) и в `publicAccount/publicUser`.
+  `ALERT_STATE_FILE`, `APP_URL`); в compose сервис `monitor` (volume `showcase-monitor` для состояния
+  алертов, read-only volume бэкапов, `check-backup-age.mjs` с `BACKUP_MAX_AGE_HOURS`).
+  `cleanupHistory()` (старт + `HISTORY_CLEANUP_INTERVAL_MS`) чистит сессии/login_attempts/старые
+  notifications/outbox/audit (`NOTIFICATION_RETENTION_DAYS`, `EMAIL_OUTBOX_RETENTION_DAYS`,
+  `AUDIT_RETENTION_DAYS`); `TRUST_PROXY` (`true` или список IP/CIDR) управляет доверием
+  `X-Forwarded-Proto`/`X-Forwarded-For` в `isSecureRequest`/`clientIp`; в compose
+  `TRUST_PROXY=${TRUST_PROXY:-true}`. Admin-only диагностика почты: `GET /api/admin/mail/status`,
+  `POST /api/admin/mail/test`, `POST /api/admin/mail/retry`, UI-секция «Диагностика почты» в
+  `AdminPanel`. Новые поля/таблицы не забывать в `restore` (уведомления/outbox чистятся, аудит
+  сохраняется) и в `publicAccount/publicUser`.
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.

@@ -32,6 +32,16 @@ test('UI: notifications bell, audit log and role matrix in admin', {
     await page.getByRole('heading', { name: 'Админка', level: 1 }).waitFor();
     await page.locator('.users-list .user-row').first().waitFor({ timeout: 10_000 });
 
+    // Mail diagnostics panel is available (SMTP is not configured in tests).
+    await page.getByRole('heading', { name: 'Диагностика почты', level: 2 }).waitFor();
+    await page.locator('.mail-facts').waitFor({ timeout: 10_000 });
+    assert.match(await page.locator('.mail-facts').textContent(), /Не настроен/);
+    assert.equal(await page.locator('#admin-mail-test-to').count(), 1);
+    assert.equal(
+      await page.getByRole('button', { name: 'Отправить тестовое письмо' }).isDisabled(),
+      true,
+    );
+
     // Role matrix is available in the users panel.
     await page.locator('.role-matrix summary').click();
     await page.locator('.role-matrix__table').waitFor();

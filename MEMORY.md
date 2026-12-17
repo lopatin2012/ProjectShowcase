@@ -623,22 +623,58 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
   сервис `monitor` (цикл `check-health.mjs`), SMTP-переменные проброшены в `showcase`, `backup`,
   `monitor`; `Dockerfile` копирует `scripts/check-health.mjs` (и `server/` с mailer/alerting).
   Outbox-воркер в API чистит очередь каждые 10с (`EMAIL_OUTBOX_MAX_ATTEMPTS=5`), таймер `.unref()`.
+- **Монитор/бэкапы/прокси/диагностика (итерация 2):**
+  - `docker-compose.yml`: `monitor` хранит состояние алертов в volume `showcase-monitor`
+    (`ALERT_STATE_FILE=/state/alert-state.json`), видит бэкапы read-only (`showcase-backups:/backups:ro`),
+    перед циклом `sleep 5`, затем `check-health.mjs` и `check-backup-age.mjs`; `Dockerfile` создаёт
+    `/state` (node) и копирует `check-backup-age.mjs`. `scripts/check-backup-age.mjs`
+    (`npm run check-backup-age`) ищет свежий `backup-*.sqlite` в `BACKUP_DIR`/`SHOWCASE_BACKUP_DIR`
+    и шлёт алерт при отсутствии или возрасте > `BACKUP_MAX_AGE_HOURS` (36), с кулдауном и письмом
+    о восстановлении; ключ состояния `backup-age:<dir>`.
+  - **Очистка истории:** `cleanupHistory()` в `server/api.mjs` вызывается при старте и раз в
+    `HISTORY_CLEANUP_INTERVAL_MS` (по умолчанию 6 ч): удаляет истёкшие `sessions` и `login_attempts`,
+    осиротевшие `notifications`, уведомления старше `NOTIFICATION_RETENTION_DAYS` (90), отправленные
+    и окончательно неудачные (`attempts >= 5`) `email_outbox` старше `EMAIL_OUTBOX_RETENTION_DAYS`
+    (30), `audit_log` старше `AUDIT_RETENTION_DAYS` (365; 0 — не удалять по возрасту, лимит 10000
+    остаётся). Экспортируется `middleware.cleanupHistory` для тестов; таймер `.unref()`, чистится в
+    `middleware.close()`.
+  - **TRUST_PROXY:** `parseTrustProxyConfig(process.env.TRUST_PROXY)`: пусто/false — не доверять
+    `X-Forwarded-*`; `true/1/yes/all/*` — доверять; иначе список IP/CIDR через запятую (IPv4 CIDR и
+    точные IPv6). `clientIp(req, proxyConfig)` берёт первый валидный IP из `X-Forwarded-For` только
+    от доверенного прокси (нормализует `::ffff:`), `isSecureRequest(req, proxyConfig)` учитывает
+    `X-Forwarded-Proto: https` только от доверенного прокси. В compose `showcase`:
+    `TRUST_PROXY=${TRUST_PROXY:-true}` (порт только 127.0.0.1, снаружи Caddy); в `.env.example`
+    описано; для standalone за локальным прокси — `127.0.0.1,::1`.
+  - **Диагностика почты:** admin-only API `GET /api/admin/mail/status` (конфиг SMTP без пароля,
+    `alertRecipients`, `outbox` counts + последние 15 писем со статусами sent/pending/failed,
+    `lastError`, `attempts`), `POST /api/admin/mail/test` (`{to}`, по умолчанию email админа или
+    первый `ALERT_EMAIL_TO`; прямая отправка `sendMail`, ошибка → 502, аудит `mail.test_sent`/
+    `mail.test_failed`), `POST /api/admin/mail/retry` (сброс `attempts=0/last_error=''` у
+    неотправленных, фоновый запуск `processEmailOutbox`, аудит `mail.outbox_retried`). UI в
+    `AdminPanel` — секция «Диагностика почты» (`mail-facts`, `mail-outbox-list`, тестовая отправка,
+    «Повторить очередь»). В `dataApi.ts` — `fetchMailStatus`, `sendTestMail`, `retryMailOutbox` и
+    подписи действий аудита `mail.*`.
 - **Тесты:** `tests/server/roles-audit-notifications.test.mjs` (матрица ролей, аудит/фильтры,
   уведомления/прочтение/ревизии), `tests/server/mailer.test.mjs` (фейковый SMTP, AUTH PLAIN, UTF-8),
-  `tests/e2e/features.test.mjs` (колокольчик, переход к проекту, журнал аудита, матрица ролей).
+  `tests/server/ops.test.mjs` (очистка истории, `check-backup-age.mjs`, `TRUST_PROXY` и forwarded
+  IP/протокол, диагностика почты и тестовая отправка), `tests/e2e/features.test.mjs` (колокольчик,
+  переход к проекту, журнал аудита, матрица ролей, панель диагностики почты). `tests/helpers/api-server.mjs`
+  возвращает `middleware`/`db` для тестов; `tests/helpers/fake-smtp.mjs` — общий фейковый SMTP.
 
 ## Что ещё остаётся (актуальный бэклог)
 
-Серверная авторизация/RBAC, права ролей, журнал аудита, уведомления в интерфейсе, email-алертинг,
-HTTPS/Caddy, автобэкапы, мониторинг, линтер/форматтер, Dependabot и автозапуск Linux сделаны.
+Сделано: роли/права, аудит, in-app уведомления, email-уведомления и алерты, монитор с сохраняемым
+состоянием, алерт устаревания бэкапов, очистка истории, TRUST_PROXY, диагностика почты в админке,
+HTTPS/Caddy, автобэкапы, линтер/форматтер, Dependabot, автозапуск Linux.
 
 1. **Эксплуатация:** настроить на сервере домен/DNS, `DEPLOY_*`/`DEPLOY_ENABLED=true`,
    `DEPLOY_HEALTH_URL`, внешний uptime-монитор; при приватном GHCR — `sudo docker login ghcr.io`
    или `GHCR_USER`/`GHCR_TOKEN` в `.env`; проверить живой HTTPS/ACME на реальном домене; заполнить
-   SMTP/`ALERT_EMAIL_TO`/`APP_URL` в `.env` и проверить доставку писем.
+   SMTP/`ALERT_EMAIL_TO`/`APP_URL`/`TRUST_PROXY` в `.env` и проверить доставку писем.
 2. **Windows-автозапуск:** отложен пользователем; скрипты `deploy/windows/*` готовы, нужно один раз
    запустить `install-autostart.ps1` от администратора на целевом ПК. Для Windows без Docker
-   автобэкап можно повесить отдельной задачей планировщика на `npm run backup`.
-3. **Тесты (опционально):** нет автотестов на `scripts/backup-db.mjs` (алерт при ошибке),
-   `scripts/check-health.mjs` (состояние/восстановление), Caddy/HTTPS и визуальную регрессию; ручные
-   сценарии лежат вне репозитория в `visual-check`. E2E теперь 3 сценария.
+   автобэкап можно повесить отдельной задачей планировщика на `npm run backup` + `check-backup-age`.
+3. **Опциональные улучшения:** настройки уведомлений по типам в профиле, экспорт аудита CSV/JSON и
+   фильтр по датам, единый декларативный источник матрицы ролей для UI, HTML-шаблоны писем,
+   автотесты `backup-db.mjs`/`check-health.mjs` с фейковым SMTP и состоянием, визуальная регрессия,
+   `docker compose` smoke в CI. Ручные сценарии — вне репозитория в `visual-check`.

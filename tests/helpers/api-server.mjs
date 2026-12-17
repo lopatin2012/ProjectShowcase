@@ -67,7 +67,7 @@ export async function startApiServer() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
-  return { baseUrl, dbPath, request, login, close };
+  return { baseUrl, dbPath, middleware, db: middleware.db, request, login, close };
 }
 
 export async function createUser(api, adminCookie, overrides = {}) {

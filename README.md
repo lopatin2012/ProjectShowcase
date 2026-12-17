@@ -149,6 +149,7 @@ npm run lan
 | `npm run format` / `format:check` | Форматирование Biome (код) + Prettier (CSS/MD/YAML/HTML)                                                                 |
 | `npm run backup`                  | Ручная резервная копия SQLite (`SHOWCASE_DB_PATH`, `SHOWCASE_BACKUP_DIR`)                                                |
 | `npm run healthcheck`             | Проверка `/api/health` (`HEALTHCHECK_URL`, по умолчанию localhost:4173)                                                  |
+| `npm run check-backup-age`        | Проверка свежести резервных копий (`BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS`, по умолчанию 36 ч)                              |
 | `npm run typecheck`               | Только проверка типов TypeScript                                                                                         |
 
 ## База данных и API
@@ -156,7 +157,8 @@ npm run lan
 - Файл базы: **`data/showcase.sqlite`** (создаётся автоматически при первом запуске, в git не
   попадает). Нормализованные таблицы: `projects` и `project_members`, `tasks` (с `parent_id`,
   `position`, `version`) и `task_assignees`, `directions`, а также `users` (с `scrypt`-хешами
-  паролей), `sessions`, `login_attempts` и служебная `app_meta` (ревизии и флаги миграции).
+  паролей и `email`), `sessions`, `login_attempts`, `audit_log`, `notifications`, `email_outbox` и
+  служебная `app_meta` (ревизии и флаги миграции).
 - При первом запуске новой версии данные автоматически переносятся:
   - старые `credentials`/`admin-profile`/`users` из `app_state` → в таблицу `users` с хешированием
     паролей;
@@ -190,6 +192,9 @@ npm run lan
     SQLite (`VACUUM INTO`), `POST /api/admin/restore` — восстановить базу из загруженного файла
     (заменяет все данные, завершает сессии других пользователей, текущая сессия администратора
     сохраняется);
+  - диагностика почты (только администратор): `GET /api/admin/mail/status`,
+    `POST /api/admin/mail/test` (`{to}` — отправить тестовое письмо), `POST /api/admin/mail/retry`
+    (сбросить счётчик попыток для неотправленных писем);
   - чтение: `GET /api/bootstrap` (проекты, направления и ревизии), `GET /api/projects`,
     `GET /api/directions`, `GET /api/revision` (лёгкий опрос изменений);
   - проекты: `POST /api/projects`, `PATCH /api/projects/:id` (`expectedVersion`), `DELETE`,
@@ -231,6 +236,7 @@ npm run lan
 ├─ scripts/migration-test.mjs тест миграции старых паролей/JSON в нормализованные таблицы и rate limit
 ├─ scripts/backup-db.mjs      автоматическая резервная копия SQLite (VACUUM INTO) с ротацией
 ├─ scripts/check-health.mjs   проверка /api/health с алертом по почте (cron/мониторинг)
+├─ scripts/check-backup-age.mjs проверка свежести резервных копий с алертом по почте
 ├─ scripts/deploy-host.sh     pull + docker compose up + health-check (используется systemd и CI)
 ├─ server/mailer.mjs          SMTP-клиент на встроенных модулях Node (письма и алерты)
 ├─ server/alerting.mjs        состояние алертов и отправка алертов по почте
@@ -289,6 +295,13 @@ npm run lan
   неудачные и заблокированные), выходы, смена/сброс пароля, профиль, пользователи, проекты, задачи,
   направления, скачивание и восстановление резервной копии; фиксируются автор, действие, объект,
   краткое описание, детали и IP. Доступен только администратору в админке и через `GET /api/audit`.
+- **Диагностика почты в админке:** статус SMTP (без пароля), получатели алертов, счётчики очереди
+  `email_outbox`, последние письма/ошибки доставки, кнопки «Обновить статус», «Повторить очередь»
+  и отправка тестового письма на указанный адрес.
+- **Доверие прокси:** заголовки `X-Forwarded-Proto` и `X-Forwarded-For` учитываются только если
+  запрос пришёл от доверенного прокси (`TRUST_PROXY`: `true` для Docker/Caddy или список IP/CIDR,
+  например `127.0.0.1,::1`). Без настройки заголовки клиента игнорируются, `Secure`-cookie и rate
+  limit работают по реальному сокету/адресу клиента.
 - **Что остаётся на стороне эксплуатации:** используйте HTTPS/reverse proxy (Caddy/Nginx) при
   доступе из интернета, смените пароль администратора по умолчанию, настройте SMTP/`ALERT_EMAIL_TO`
   для писем и алертов, не публикуйте файл базы и делайте его резервные копии (вручную через
@@ -325,8 +338,11 @@ npm run lan
   `scripts/backup-db.mjs` в volume `showcase-backups` и удаляет копии старше
   `BACKUP_RETENTION_DAYS` дней; при ошибке отправляет письмо-алерт;
 - `monitor` — каждые `HEALTHCHECK_INTERVAL_SECONDS` проверяет `http://showcase:4173/api/health`
-  через `scripts/check-health.mjs` и при ошибке/восстановлении отправляет письмо на
-  `ALERT_EMAIL_TO` (повторные алерты не чаще `ALERT_COOLDOWN_SECONDS`).
+  через `scripts/check-health.mjs` и свежесть резервных копий через `scripts/check-backup-age.mjs`
+  (`BACKUP_MAX_AGE_HOURS`, по умолчанию 36 ч); при ошибке/восстановлении отправляет письмо на
+  `ALERT_EMAIL_TO` (повторные алерты не чаще `ALERT_COOLDOWN_SECONDS`). Состояние алертов хранится
+  в volume `showcase-monitor` (`/state/alert-state.json`), поэтому кулдаун и уведомление о
+  восстановлении переживают пересоздание контейнера.
 
 ```bash
 cp .env.example .env
@@ -408,9 +424,12 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
 - **Алертинг по почте:** настройте в `.env` `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`,
   `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` и `ALERT_EMAIL_TO` (один или несколько адресов через
   запятую). Тогда `scripts/check-health.mjs` (`monitor` в Docker или cron/timer на хосте) шлёт
-  письмо при падении health-check и восстановлении, а `scripts/backup-db.mjs` — при ошибке
-  резервного копирования. `ALERT_COOLDOWN_SECONDS` (по умолчанию 900) ограничивает частоту писем;
-  состояние хранится в `ALERT_STATE_FILE` (по умолчанию `data/alert-state.json`).
+  письмо при падении health-check и восстановлении, `scripts/backup-db.mjs` — при ошибке
+  резервного копирования, а `scripts/check-backup-age.mjs` — если последняя копия старше
+  `BACKUP_MAX_AGE_HOURS` или копии не найдены. `ALERT_COOLDOWN_SECONDS` (по умолчанию 900)
+  ограничивает частоту писем; состояние хранится в `ALERT_STATE_FILE`
+  (по умолчанию `data/alert-state.json`). Диагностика SMTP и очереди писем доступна в
+  «Админка → Диагностика почты».
 - `npm run healthcheck` (или `HEALTHCHECK_URL=https://<домен>/api/health npm run healthcheck`)
   проверяет `/api/health`, возвращает ненулевой код при ошибке и, если заданы SMTP и
   `ALERT_EMAIL_TO`, отправляет алерт — удобно для cron, systemd timer или внешнего монитора
@@ -420,6 +439,11 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
   `journalctl -u project-showcase -f`. Для всех сервисов настроена ротация Docker-логов
   (`json-file`, 10 МБ × 3 файла).
 - Ошибки `5xx` API логируются в stdout/stderr контейнера.
+- **Очистка истории:** API при старте и раз в `HISTORY_CLEANUP_INTERVAL_MS` (по умолчанию 6 ч) удаляет
+  истёкшие сессии и `login_attempts`, уведомления старше `NOTIFICATION_RETENTION_DAYS` (90 дней),
+  отправленные/окончательно неудачные письма `email_outbox` старше `EMAIL_OUTBOX_RETENTION_DAYS`
+  (30 дней) и записи аудита старше `AUDIT_RETENTION_DAYS` (365 дней; 0 отключает удаление по
+  возрасту, остаётся лимит 10 000 последних записей).
 
 ### Линтер, форматтер и зависимости
 

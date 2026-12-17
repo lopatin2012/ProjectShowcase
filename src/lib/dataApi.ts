@@ -225,7 +225,67 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'direction.deleted': 'Удаление направления',
   'backup.downloaded': 'Скачивание бэкапа',
   'backup.restored': 'Восстановление базы',
+  'mail.test_sent': 'Тест почты',
+  'mail.test_failed': 'Ошибка теста почты',
+  'mail.outbox_retried': 'Повтор очереди писем',
 };
+
+export interface MailOutboxItem {
+  id: string;
+  to: string;
+  subject: string;
+  createdAt: string;
+  sentAt: string | null;
+  attempts: number;
+  lastError: string;
+  status: 'sent' | 'pending' | 'failed';
+}
+
+export interface MailDiagnostics {
+  configured: boolean;
+  host: string;
+  port: number | null;
+  secure: boolean;
+  from: string;
+  user: string;
+  rejectUnauthorized: boolean;
+  alertRecipients: string[];
+  appUrl: string;
+  outboxIntervalSeconds: number;
+  outbox: {
+    pending: number;
+    failed: number;
+    sent: number;
+    items: MailOutboxItem[];
+  };
+}
+
+export async function fetchMailStatus(): Promise<MailDiagnostics> {
+  const data = await apiRequest<{ mail: MailDiagnostics }>('/api/admin/mail/status', undefined, {
+    trackRevision: false,
+  });
+  return data.mail;
+}
+
+export async function sendTestMail(to: string): Promise<{ ok: boolean; recipients: string[] }> {
+  return apiRequest<{ ok: boolean; recipients: string[] }>(
+    '/api/admin/mail/test',
+    { method: 'POST', body: JSON.stringify({ to }) },
+    { trackRevision: false },
+  );
+}
+
+export async function retryMailOutbox(): Promise<{
+  ok: boolean;
+  reset: number;
+  mail: MailDiagnostics;
+}> {
+  return apiRequest<{ ok: boolean; reset: number; mail: MailDiagnostics }>(
+    '/api/admin/mail/retry',
+    { method: 'POST' },
+    { trackRevision: false },
+  );
+}
 
 export async function fetchAuditLog(params: {
   limit?: number;

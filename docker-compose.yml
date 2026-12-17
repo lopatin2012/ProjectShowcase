@@ -9,6 +9,11 @@ services:
       PORT: 4173
       HOST: 0.0.0.0
       SHOWCASE_DB_PATH: /data/showcase.sqlite
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-90}
+      EMAIL_OUTBOX_RETENTION_DAYS: ${EMAIL_OUTBOX_RETENTION_DAYS:-30}
+      AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
+      HISTORY_CLEANUP_INTERVAL_MS: ${HISTORY_CLEANUP_INTERVAL_MS:-21600000}
       APP_URL: ${APP_URL:-}
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}
@@ -112,9 +117,11 @@ services:
       HEALTHCHECK_URL: http://showcase:4173/api/health
       HEALTHCHECK_TIMEOUT_MS: ${HEALTHCHECK_TIMEOUT_MS:-5000}
       HEALTHCHECK_INTERVAL_SECONDS: ${HEALTHCHECK_INTERVAL_SECONDS:-300}
+      BACKUP_DIR: /backups
+      BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-36}
       ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
       ALERT_COOLDOWN_SECONDS: ${ALERT_COOLDOWN_SECONDS:-900}
-      ALERT_STATE_FILE: /tmp/alert-state.json
+      ALERT_STATE_FILE: /state/alert-state.json
       SMTP_HOST: ${SMTP_HOST:-}
       SMTP_PORT: ${SMTP_PORT:-}
       SMTP_SECURE: ${SMTP_SECURE:-}
@@ -123,11 +130,16 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SMTP_TLS_REJECT_UNAUTHORIZED: ${SMTP_TLS_REJECT_UNAUTHORIZED:-true}
       SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-15000}
+    volumes:
+      - showcase-backups:/backups:ro
+      - showcase-monitor:/state
     entrypoint: ['sh', '-c']
     command:
       - |
+        sleep 5
         while true; do
           node scripts/check-health.mjs || true
+          node scripts/check-backup-age.mjs || true
           sleep "$$HEALTHCHECK_INTERVAL_SECONDS"
         done
     healthcheck:
@@ -141,5 +153,6 @@ services:
 volumes:
   showcase-data:
   showcase-backups:
+  showcase-monitor:
   caddy-data:
   caddy-config:

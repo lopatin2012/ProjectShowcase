@@ -20,6 +20,10 @@ import {
   type AuditEntry,
   downloadDatabaseBackup,
   fetchAuditLog,
+  fetchMailStatus,
+  type MailDiagnostics,
+  retryMailOutbox,
+  sendTestMail,
 } from '../lib/dataApi';
 import {
   type DirectionRecord,
@@ -45,6 +49,7 @@ import {
   FolderIcon,
   HistoryIcon,
   KeyIcon,
+  MailIcon,
   PencilIcon,
   PlusIcon,
   ShieldIcon,
@@ -160,6 +165,14 @@ export function AdminPanel({
   const [auditError, setAuditError] = useState('');
   const AUDIT_PAGE_SIZE = 50;
 
+  const [mailStatus, setMailStatus] = useState<MailDiagnostics | null>(null);
+  const [mailLoading, setMailLoading] = useState(false);
+  const [mailError, setMailError] = useState('');
+  const [mailSuccess, setMailSuccess] = useState('');
+  const [mailTestTo, setMailTestTo] = useState('');
+  const [mailTestBusy, setMailTestBusy] = useState(false);
+  const [mailRetryBusy, setMailRetryBusy] = useState(false);
+
   const loadUsers = async () => {
     try {
       const data = await fetchUsers();
@@ -189,9 +202,63 @@ export function AdminPanel({
     }
   };
 
+  const loadMailStatus = async () => {
+    setMailLoading(true);
+    setMailError('');
+    try {
+      const status = await fetchMailStatus();
+      setMailStatus(status);
+      setMailTestTo((current) => current || status.alertRecipients[0] || '');
+    } catch (error) {
+      setMailError(error instanceof Error ? error.message : 'Не удалось загрузить статус почты');
+    } finally {
+      setMailLoading(false);
+    }
+  };
+
+  const handleTestMail = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (mailTestBusy) return;
+    setMailError('');
+    setMailSuccess('');
+    setMailTestBusy(true);
+    try {
+      const result = await sendTestMail(mailTestTo);
+      setMailSuccess(`Тестовое письмо отправлено: ${result.recipients.join(', ')}.`);
+      await loadMailStatus();
+      void loadAudit(0, false);
+    } catch (error) {
+      setMailError(error instanceof Error ? error.message : 'Не удалось отправить письмо');
+    } finally {
+      setMailTestBusy(false);
+    }
+  };
+
+  const handleRetryOutbox = async () => {
+    if (mailRetryBusy) return;
+    setMailError('');
+    setMailSuccess('');
+    setMailRetryBusy(true);
+    try {
+      const result = await retryMailOutbox();
+      setMailStatus(result.mail);
+      setMailSuccess(
+        result.reset > 0
+          ? `Очередь сброшена для повторной отправки (${result.reset}). Письма уйдут в течение ${result.mail.outboxIntervalSeconds} с.`
+          : 'В очереди нет писем для повторной отправки.',
+      );
+      void loadAudit(0, false);
+    } catch (error) {
+      setMailError(error instanceof Error ? error.message : 'Не удалось перезапустить очередь');
+    } finally {
+      setMailRetryBusy(false);
+    }
+  };
+
   useEffect(() => {
     void loadUsers();
     void loadAudit(0, false);
+    void loadMailStatus();
   }, []);
 
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
@@ -796,6 +863,178 @@ export function AdminPanel({
               направления. Восстановление заменяет всю базу; сессии остальных пользователей
               завершаются. JSON-экспорт содержит только проекты и направления.
             </p>
+          </section>
+
+          <section className="panel-card panel-card--wide" aria-labelledby="admin-mail-title">
+            <div className="panel-card__head">
+              <span className="panel-card__icon panel-card__icon--orange" aria-hidden="true">
+                <MailIcon />
+              </span>
+              <div>
+                <h2 id="admin-mail-title">Диагностика почты</h2>
+                <p>
+                  SMTP для писем-уведомлений и алертов, очередь отправки, тестовое письмо и ошибки
+                  доставки.
+                </p>
+              </div>
+            </div>
+
+            {mailError ? (
+              <p className="form-error-banner form-error-banner--compact" role="alert">
+                <AlertIcon />
+                <span>{mailError}</span>
+              </p>
+            ) : null}
+
+            {mailSuccess ? (
+              <p className="form-success-banner form-success-banner--compact" role="status">
+                <ShieldIcon />
+                <span>{mailSuccess}</span>
+              </p>
+            ) : null}
+
+            {mailStatus ? (
+              <>
+                <dl className="account-facts mail-facts">
+                  <div>
+                    <dt>SMTP</dt>
+                    <dd>
+                      {mailStatus.configured
+                        ? `Настроен: ${mailStatus.host}:${mailStatus.port} (${mailStatus.secure ? 'TLS' : 'STARTTLS'})`
+                        : 'Не настроен'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Отправитель</dt>
+                    <dd>{mailStatus.from || '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>Пользователь SMTP</dt>
+                    <dd>{mailStatus.user || 'без авторизации'}</dd>
+                  </div>
+                  <div>
+                    <dt>Алерты по почте</dt>
+                    <dd>
+                      {mailStatus.alertRecipients.length > 0
+                        ? mailStatus.alertRecipients.join(', ')
+                        : 'ALERT_EMAIL_TO не задан'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Очередь писем</dt>
+                    <dd>
+                      ожидают: {mailStatus.outbox.pending} · ошибок: {mailStatus.outbox.failed} ·
+                      отправлено: {mailStatus.outbox.sent}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Проверка TLS</dt>
+                    <dd>
+                      {mailStatus.rejectUnauthorized
+                        ? 'сертификат проверяется'
+                        : 'проверка отключена'}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="admin-data__actions">
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => void loadMailStatus()}
+                    disabled={mailLoading}
+                  >
+                    {mailLoading ? 'Обновление…' : 'Обновить статус'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => void handleRetryOutbox()}
+                    disabled={
+                      mailRetryBusy ||
+                      (mailStatus.outbox.pending === 0 && mailStatus.outbox.failed === 0)
+                    }
+                  >
+                    {mailRetryBusy ? 'Перезапуск…' : 'Повторить очередь'}
+                  </button>
+                </div>
+
+                <form className="mail-test-form" onSubmit={handleTestMail} noValidate>
+                  <div className="form-field">
+                    <label className="form-label" htmlFor="admin-mail-test-to">
+                      Тестовое письмо — кому
+                    </label>
+                    <input
+                      id="admin-mail-test-to"
+                      name="admin-mail-test-to"
+                      type="text"
+                      className="form-input"
+                      placeholder="name@example.com (можно несколько через запятую)"
+                      value={mailTestTo}
+                      onChange={(event) => {
+                        setMailTestTo(event.target.value);
+                        if (mailError) setMailError('');
+                        if (mailSuccess) setMailSuccess('');
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    className="btn btn--primary btn--sm"
+                    disabled={mailTestBusy || !mailStatus.configured}
+                  >
+                    {mailTestBusy ? 'Отправка…' : 'Отправить тестовое письмо'}
+                  </button>
+                </form>
+
+                {!mailStatus.configured ? (
+                  <p className="panel-note panel-note--tight">
+                    Укажите SMTP_HOST, SMTP_PORT, SMTP_FROM (и при необходимости
+                    SMTP_USER/SMTP_PASS) в .env и перезапустите приложение — после этого станут
+                    доступны тестовая отправка и письма-уведомления.
+                  </p>
+                ) : null}
+
+                <h3 className="mail-outbox__title">Последние письма и ошибки</h3>
+                {mailStatus.outbox.items.length === 0 ? (
+                  <p className="directions-empty">Очередь писем пуста.</p>
+                ) : (
+                  <ul className="mail-outbox-list">
+                    {mailStatus.outbox.items.map((item) => (
+                      <li key={item.id} className={`mail-outbox-row is-${item.status}`}>
+                        <span className="mail-outbox-row__head">
+                          <span className="mail-outbox-row__status">
+                            {item.status === 'sent'
+                              ? 'Отправлено'
+                              : item.status === 'failed'
+                                ? 'Ошибка'
+                                : 'В очереди'}
+                          </span>
+                          <span className="mail-outbox-row__to">{item.to}</span>
+                          <span className="mail-outbox-row__time">
+                            {new Date(item.createdAt).toLocaleString('ru-RU', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                            {` · попыток: ${item.attempts}`}
+                          </span>
+                        </span>
+                        <span className="mail-outbox-row__subject">{item.subject}</span>
+                        {item.lastError ? (
+                          <span className="mail-outbox-row__error">{item.lastError}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : (
+              <p className="panel-note">
+                {mailLoading ? 'Загрузка статуса почты…' : 'Статус почты недоступен.'}
+              </p>
+            )}
           </section>
 
           <section className="panel-card panel-card--wide" aria-labelledby="admin-users-title">

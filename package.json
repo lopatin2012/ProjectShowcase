@@ -23,6 +23,7 @@
     "format:check": "biome format . && prettier --check \"**/*.{css,md,yml,yaml,html}\"",
     "backup": "node scripts/backup-db.mjs",
     "healthcheck": "node scripts/check-health.mjs",
+    "check-backup-age": "node scripts/check-backup-age.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

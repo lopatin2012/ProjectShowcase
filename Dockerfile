@@ -25,12 +25,13 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
 COPY scripts/backup-db.mjs ./scripts/backup-db.mjs
 COPY scripts/check-health.mjs ./scripts/check-health.mjs
+COPY scripts/check-backup-age.mjs ./scripts/check-backup-age.mjs
 
-RUN mkdir -p /data /backups && chown -R node:node /data /backups /app
+RUN mkdir -p /data /backups /state && chown -R node:node /data /backups /state /app
 
 USER node
 
-VOLUME ["/data", "/backups"]
+VOLUME ["/data", "/backups", "/state"]
 EXPOSE 4173
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \

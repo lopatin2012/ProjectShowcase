@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
+import { isIP } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -24,7 +25,13 @@ import {
   validateProfile,
   verifyPassword,
 } from './security.mjs';
-import { isMailConfigured, sendMail } from './mailer.mjs';
+import {
+  getAlertRecipients,
+  getMailConfig,
+  isMailConfigured,
+  parseRecipients,
+  sendMail,
+} from './mailer.mjs';
 
 const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url));
 const PROJECT_ROOT = path.resolve(SERVER_DIR, '..');
@@ -47,6 +54,10 @@ const AUDIT_LOG_LIMIT = 10000;
 const NOTIFICATIONS_LIMIT = 100;
 const EMAIL_OUTBOX_MAX_ATTEMPTS = 5;
 const EMAIL_OUTBOX_INTERVAL_MS = 10000;
+const DEFAULT_NOTIFICATION_RETENTION_DAYS = 90;
+const DEFAULT_EMAIL_OUTBOX_RETENTION_DAYS = 30;
+const DEFAULT_AUDIT_RETENTION_DAYS = 365;
+const DEFAULT_HISTORY_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 
 const ROLE_CAPABILITIES = {
   developer: { createProject: true, deleteProject: true, createDirection: true, deleteTask: true },
@@ -263,10 +274,90 @@ function assertAssigneesInMembers(project, task) {
   }
 }
 
-/* ── Rate limiting ─────────────────────────────────────────────── */
+/* ── Proxy trust & client IP ───────────────────────────────────── */
 
-function clientIp(req) {
-  return req.socket?.remoteAddress || 'unknown';
+function normalizeIp(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '';
+  const lower = raw.toLowerCase();
+  if (lower.startsWith('::ffff:')) {
+    const mapped = lower.slice(7);
+    if (isIP(mapped) === 4) return mapped;
+  }
+  return lower;
+}
+
+function ipv4ToNumber(ip) {
+  const parts = String(ip).split('.');
+  if (parts.length !== 4) return null;
+  let result = 0;
+  for (const part of parts) {
+    if (!/^\d{1,3}$/.test(part)) return null;
+    const value = Number(part);
+    if (value < 0 || value > 255) return null;
+    result = (result << 8) | value;
+  }
+  return result >>> 0;
+}
+
+function parseProxyEntry(entry) {
+  const value = String(entry || '').trim();
+  if (!value) return null;
+  const [rawIp, rawPrefix] = value.split('/');
+  const ip = normalizeIp(rawIp);
+  if (!ip) return null;
+  if (rawPrefix !== undefined) {
+    const prefix = Number(rawPrefix);
+    if (isIP(ip) === 4 && Number.isInteger(prefix) && prefix >= 0 && prefix <= 32) {
+      const size = prefix === 0 ? 0 : 0xffffffff << (32 - prefix);
+      return { version: 4, network: (ipv4ToNumber(ip) & size) >>> 0, mask: size >>> 0 };
+    }
+    if (isIP(ip) === 6 && Number.isInteger(prefix) && prefix === 128) {
+      return { version: 6, ip };
+    }
+    return null;
+  }
+  if (isIP(ip) === 4) {
+    return { version: 4, network: ipv4ToNumber(ip), mask: 0xffffffff };
+  }
+  if (isIP(ip) === 6) return { version: 6, ip };
+  return null;
+}
+
+function parseTrustProxyConfig(rawValue = process.env.TRUST_PROXY) {
+  const raw = String(rawValue || '').trim();
+  if (!raw) return { all: false, entries: [] };
+  if (['1', 'true', 'yes', 'on', 'all', '*'].includes(raw.toLowerCase())) {
+    return { all: true, entries: [] };
+  }
+  const entries = raw
+    .split(',')
+    .map((item) => parseProxyEntry(item))
+    .filter(Boolean);
+  return { all: false, entries };
+}
+
+function isTrustedProxy(req, proxyConfig) {
+  if (proxyConfig.all) return true;
+  const remote = normalizeIp(req.socket?.remoteAddress);
+  if (!remote) return false;
+  const version = isIP(remote);
+  return proxyConfig.entries.some((entry) => {
+    if (entry.version === 4 && version === 4) {
+      return (ipv4ToNumber(remote) & entry.mask) >>> 0 === entry.network;
+    }
+    return entry.version === 6 && version === 6 && remote === entry.ip;
+  });
+}
+
+function clientIp(req, proxyConfig = { all: false, entries: [] }) {
+  const remote = normalizeIp(req.socket?.remoteAddress) || 'unknown';
+  if (!isTrustedProxy(req, proxyConfig)) return remote;
+  const forwarded = String(req.headers['x-forwarded-for'] || '')
+    .split(',')
+    .map((item) => normalizeIp(item))
+    .find((item) => item && isIP(item));
+  return forwarded || remote;
 }
 
 /* ── Database & HTTP API ───────────────────────────────────────── */
@@ -449,6 +540,7 @@ function openDatabase(dbPath) {
       'DELETE FROM sessions WHERE user_id = ? AND token_hash != ?',
     ),
     deleteExpiredSessions: db.prepare('DELETE FROM sessions WHERE expires_at <= ?'),
+    deleteExpiredLoginAttempts: db.prepare('DELETE FROM login_attempts WHERE reset_at <= ?'),
 
     getAttempt: db.prepare('SELECT * FROM login_attempts WHERE attempt_key = ?'),
     upsertAttempt: db.prepare(`
@@ -491,6 +583,10 @@ function openDatabase(dbPath) {
     ),
     deleteUserNotifications: db.prepare('DELETE FROM notifications WHERE user_id = ?'),
     deleteAllNotifications: db.prepare('DELETE FROM notifications'),
+    deleteOldNotifications: db.prepare('DELETE FROM notifications WHERE created_at < ?'),
+    deleteOrphanNotifications: db.prepare(
+      'DELETE FROM notifications WHERE user_id NOT IN (SELECT id FROM users)',
+    ),
 
     insertOutbox: db.prepare(`
       INSERT INTO email_outbox (id, to_email, subject, text, created_at)
@@ -509,6 +605,26 @@ function openDatabase(dbPath) {
       'UPDATE email_outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?',
     ),
     deleteAllOutbox: db.prepare('DELETE FROM email_outbox'),
+    deleteOldSentOutbox: db.prepare(
+      'DELETE FROM email_outbox WHERE sent_at IS NOT NULL AND sent_at < ?',
+    ),
+    deleteOldFailedOutbox: db.prepare(
+      'DELETE FROM email_outbox WHERE sent_at IS NULL AND attempts >= ? AND created_at < ?',
+    ),
+    countPendingOutbox: db.prepare(
+      'SELECT COUNT(*) AS count FROM email_outbox WHERE sent_at IS NULL AND attempts < ?',
+    ),
+    countFailedOutbox: db.prepare(
+      'SELECT COUNT(*) AS count FROM email_outbox WHERE sent_at IS NULL AND attempts >= ?',
+    ),
+    countSentOutbox: db.prepare(
+      'SELECT COUNT(*) AS count FROM email_outbox WHERE sent_at IS NOT NULL',
+    ),
+    listRecentOutbox: db.prepare('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT ?'),
+    resetOutboxAttempts: db.prepare(
+      "UPDATE email_outbox SET attempts = 0, last_error = '' WHERE sent_at IS NULL",
+    ),
+    deleteOldAudit: db.prepare('DELETE FROM audit_log WHERE created_at < ?'),
     ping: db.prepare('SELECT 1 AS ok'),
 
     insertProject: db.prepare(`
@@ -862,9 +978,13 @@ async function readJsonBody(req) {
   }
 }
 
-function isSecureRequest(req) {
+function isSecureRequest(req, proxyConfig = { all: false, entries: [] }) {
   if (req.socket?.encrypted) return true;
-  const proto = String(req.headers['x-forwarded-proto'] || '').toLowerCase();
+  if (!isTrustedProxy(req, proxyConfig)) return false;
+  const proto = String(req.headers['x-forwarded-proto'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
   return proto === 'https';
 }
 
@@ -888,6 +1008,7 @@ function assertSameOrigin(req) {
 export function createApiMiddleware(options = {}) {
   const { db, statements, nowIso } = openDatabase(resolveDbPath(options.dbPath));
 
+  const proxyConfig = parseTrustProxyConfig();
   const isAdmin = (user) => user.is_admin === 1 || user.role === 'admin';
   const roleOf = (user) => (isAdmin(user) ? 'admin' : user.role);
   const hasCapability = (user, capability) => {
@@ -925,7 +1046,7 @@ export function createApiMiddleware(options = {}) {
       entry.entityName ?? '',
       entry.summary ?? '',
       JSON.stringify(entry.details ?? {}),
-      clientIp(req),
+      clientIp(req, proxyConfig),
     );
     statements.trimAudit.run(AUDIT_LOG_LIMIT);
   }
@@ -1057,6 +1178,95 @@ export function createApiMiddleware(options = {}) {
     void processEmailOutbox();
   }, EMAIL_OUTBOX_INTERVAL_MS);
   outboxTimer.unref?.();
+
+  function envNumber(name, fallback) {
+    const raw = process.env[name];
+    if (raw === undefined || raw === '') return fallback;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? value : fallback;
+  }
+
+  const notificationRetentionDays = envNumber(
+    'NOTIFICATION_RETENTION_DAYS',
+    DEFAULT_NOTIFICATION_RETENTION_DAYS,
+  );
+  const emailOutboxRetentionDays = envNumber(
+    'EMAIL_OUTBOX_RETENTION_DAYS',
+    DEFAULT_EMAIL_OUTBOX_RETENTION_DAYS,
+  );
+  const auditRetentionDays = envNumber('AUDIT_RETENTION_DAYS', DEFAULT_AUDIT_RETENTION_DAYS);
+  const historyCleanupIntervalMs = Math.max(
+    1000,
+    envNumber('HISTORY_CLEANUP_INTERVAL_MS', DEFAULT_HISTORY_CLEANUP_INTERVAL_MS),
+  );
+
+  function cleanupHistory(now = new Date()) {
+    const nowMs = now.getTime();
+    const cutoff = (days) => new Date(nowMs - days * 24 * 60 * 60 * 1000).toISOString();
+    const nowIsoValue = now.toISOString();
+    statements.deleteExpiredSessions.run(nowIsoValue);
+    statements.deleteExpiredLoginAttempts.run(nowIsoValue);
+    statements.deleteOrphanNotifications.run();
+    if (notificationRetentionDays > 0) {
+      statements.deleteOldNotifications.run(cutoff(notificationRetentionDays));
+    }
+    if (emailOutboxRetentionDays > 0) {
+      statements.deleteOldSentOutbox.run(cutoff(emailOutboxRetentionDays));
+      statements.deleteOldFailedOutbox.run(
+        EMAIL_OUTBOX_MAX_ATTEMPTS,
+        cutoff(emailOutboxRetentionDays),
+      );
+    }
+    if (auditRetentionDays > 0) {
+      statements.deleteOldAudit.run(cutoff(auditRetentionDays));
+    }
+  }
+
+  cleanupHistory();
+  const historyCleanupTimer = setInterval(() => {
+    try {
+      cleanupHistory();
+    } catch (error) {
+      console.error('[cleanup] ошибка очистки истории:', error);
+    }
+  }, historyCleanupIntervalMs);
+  historyCleanupTimer.unref?.();
+
+  function getMailDiagnostics() {
+    const config = getMailConfig();
+    const recent = statements.listRecentOutbox.all(15).map((row) => ({
+      id: row.id,
+      to: row.to_email,
+      subject: row.subject,
+      createdAt: row.created_at,
+      sentAt: row.sent_at ?? null,
+      attempts: row.attempts,
+      lastError: row.last_error ?? '',
+      status: row.sent_at
+        ? 'sent'
+        : row.attempts >= EMAIL_OUTBOX_MAX_ATTEMPTS
+          ? 'failed'
+          : 'pending',
+    }));
+    return {
+      configured: Boolean(config),
+      host: config?.host ?? '',
+      port: config?.port ?? null,
+      secure: config?.secure ?? false,
+      from: config?.from ?? '',
+      user: config?.user ?? '',
+      rejectUnauthorized: config?.rejectUnauthorized ?? true,
+      alertRecipients: getAlertRecipients(),
+      appUrl: String(process.env.APP_URL || ''),
+      outboxIntervalSeconds: EMAIL_OUTBOX_INTERVAL_MS / 1000,
+      outbox: {
+        pending: statements.countPendingOutbox.get(EMAIL_OUTBOX_MAX_ATTEMPTS)?.count ?? 0,
+        failed: statements.countFailedOutbox.get(EMAIL_OUTBOX_MAX_ATTEMPTS)?.count ?? 0,
+        sent: statements.countSentOutbox.get()?.count ?? 0,
+        items: recent,
+      },
+    };
+  }
 
   function withTransaction(fn) {
     db.exec('BEGIN IMMEDIATE');
@@ -1511,7 +1721,7 @@ export function createApiMiddleware(options = {}) {
   }
 
   function checkLoginRateLimit(req, loginLower) {
-    const key = `${clientIp(req)}|${loginLower}`;
+    const key = `${clientIp(req, proxyConfig)}|${loginLower}`;
     const row = statements.getAttempt.get(key);
     const now = Date.now();
     if (!row) return { key, row: null };
@@ -1618,7 +1828,7 @@ export function createApiMiddleware(options = {}) {
       );
       const cookie = serializeSessionCookie(token, {
         remember,
-        secure: isSecureRequest(req),
+        secure: isSecureRequest(req, proxyConfig),
       });
       sendJson(
         res,
@@ -1652,7 +1862,7 @@ export function createApiMiddleware(options = {}) {
         res,
         200,
         { ok: true },
-        { 'Set-Cookie': serializeLogoutCookie(isSecureRequest(req)) },
+        { 'Set-Cookie': serializeLogoutCookie(isSecureRequest(req, proxyConfig)) },
       );
       return;
     }
@@ -1980,6 +2190,82 @@ export function createApiMiddleware(options = {}) {
         .all()
         .map((row) => row.action);
       sendJson(res, 200, { entries, total, limit, offset, actions });
+      return;
+    }
+
+    /* ── Mail diagnostics (admin only) ────────────────────────── */
+    if (pathname === '/api/admin/mail/status' && method === 'GET') {
+      requireAdmin(req);
+      sendJson(res, 200, { mail: getMailDiagnostics() });
+      return;
+    }
+
+    if (pathname === '/api/admin/mail/test' && method === 'POST') {
+      const auth = requireAdmin(req);
+      const body = await readJsonBody(req);
+      const requestedTo =
+        typeof body.to === 'string' && body.to.trim()
+          ? body.to
+          : auth.user.email || getAlertRecipients()[0] || '';
+      const recipients = parseRecipients(requestedTo);
+      if (recipients.length === 0) {
+        throw httpError(400, 'Укажите корректный email получателя');
+      }
+      if (!getMailConfig()) {
+        throw httpError(400, 'SMTP не настроен: заполните SMTP_HOST и другие SMTP_* переменные');
+      }
+      try {
+        await sendMail({
+          to: recipients,
+          subject: 'Проверка почты Витрины проектов',
+          text: [
+            'Это тестовое письмо из Витрины проектов.',
+            'Если вы его получили, SMTP настроен корректно.',
+            `Время: ${new Date().toISOString()}`,
+          ].join('\n'),
+        });
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'mail.test_sent',
+          entityType: 'mail',
+          entityName: recipients.join(', '),
+          summary: `Отправлено тестовое письмо: ${recipients.join(', ')}`,
+          details: { recipients },
+        });
+        sendJson(res, 200, { ok: true, recipients });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'mail.test_failed',
+          entityType: 'mail',
+          entityName: recipients.join(', '),
+          summary: `Ошибка отправки тестового письма: ${message}`,
+          details: { recipients, error: message },
+        });
+        throw httpError(502, `Не удалось отправить тестовое письмо: ${message}`);
+      }
+      return;
+    }
+
+    if (pathname === '/api/admin/mail/retry' && method === 'POST') {
+      const auth = requireAdmin(req);
+      const result = statements.resetOutboxAttempts.run();
+      const reset = result?.changes ?? 0;
+      if (reset > 0) {
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'mail.outbox_retried',
+          entityType: 'mail',
+          summary: `Очередь писем сброшена для повторной отправки (${reset})`,
+          details: { reset },
+        });
+        const timer = setTimeout(() => {
+          void processEmailOutbox();
+        }, 50);
+        timer.unref?.();
+      }
+      sendJson(res, 200, { ok: true, reset, mail: getMailDiagnostics() });
       return;
     }
 
@@ -2965,8 +3251,10 @@ export function createApiMiddleware(options = {}) {
 
   middleware.close = () => {
     clearInterval(outboxTimer);
+    clearInterval(historyCleanupTimer);
     db.close();
   };
   middleware.db = db;
+  middleware.cleanupHistory = cleanupHistory;
   return middleware;
 }

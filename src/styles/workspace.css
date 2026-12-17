@@ -4997,3 +4997,112 @@ button.app-header__user:focus-visible {
     width: auto;
   }
 }
+
+/* ── Mail diagnostics ──────────────────────────────────────────── */
+
+.mail-facts {
+  margin-bottom: 12px;
+}
+
+.mail-test-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(176, 202, 255, 0.14);
+}
+
+.mail-test-form .form-field {
+  flex: 1 1 280px;
+  margin: 0;
+}
+
+.mail-outbox__title {
+  margin: 16px 0 8px;
+  color: #f4f8ff;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.mail-outbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.mail-outbox-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid rgba(176, 202, 255, 0.12);
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: rgba(10, 25, 61, 0.45);
+  font-family: var(--font-text);
+  font-size: 12px;
+}
+
+.mail-outbox-row.is-sent {
+  border-left-color: rgba(186, 207, 51, 0.7);
+}
+
+.mail-outbox-row.is-pending {
+  border-left-color: rgba(249, 187, 32, 0.7);
+}
+
+.mail-outbox-row.is-failed {
+  border-left-color: rgba(255, 110, 110, 0.85);
+}
+
+.mail-outbox-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.mail-outbox-row__status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(190, 212, 255, 0.12);
+  color: #e6f19c;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.mail-outbox-row.is-failed .mail-outbox-row__status {
+  background: rgba(255, 110, 110, 0.16);
+  color: #ffc2c2;
+}
+
+.mail-outbox-row__to {
+  color: #f2f7ff;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mail-outbox-row__time {
+  color: rgba(190, 212, 255, 0.5);
+  font-size: 11px;
+}
+
+.mail-outbox-row__subject {
+  color: rgba(214, 228, 255, 0.8);
+  overflow-wrap: anywhere;
+}
+
+.mail-outbox-row__error {
+  color: #ffb3b3;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
