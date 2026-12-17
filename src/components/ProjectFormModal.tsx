@@ -75,6 +75,7 @@ export function ProjectFormModal({
       : (directions[0]?.id ?? '');
 
   const [name, setName] = useState(initial?.name ?? '');
+  const [customer, setCustomer] = useState(initial?.customer ?? '');
   const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [description, setDescription] = useState(initial?.description ?? '');
   const [startDate, setStartDate] = useState(initial?.startDate ?? toLocalIsoDate());
@@ -262,6 +263,7 @@ export function ProjectFormModal({
       endDate: endDate || null,
       importance: Math.round(importance * 10) / 10,
       ownerId: nextOwnerId,
+      customer: customer.trim(),
       memberIds: nextMemberIds,
     });
   };
@@ -274,32 +276,50 @@ export function ProjectFormModal({
       onClose={onClose}
     >
       <form className="entity-form project-form" onSubmit={handleSubmit} noValidate>
-        <div className="form-field">
-          <label className="form-label" htmlFor="project-name">
-            Название проекта
-          </label>
-          <input
-            id="project-name"
-            name="project-name"
-            type="text"
-            className={`form-input${errors.name ? ' is-invalid' : ''}`}
-            placeholder="Например, Единый портал самообслуживания"
-            value={name}
-            maxLength={120}
-            onChange={(event) => {
-              setName(event.target.value);
-              if (errors.name) setErrors((current) => ({ ...current, name: undefined }));
-            }}
-            data-autofocus={!addingDirection ? true : undefined}
-            aria-invalid={Boolean(errors.name)}
-            aria-describedby={errors.name ? 'project-name-error' : undefined}
-          />
-          {errors.name && (
-            <p className="form-error" id="project-name-error" role="alert">
-              <AlertIcon />
-              <span>{errors.name}</span>
-            </p>
-          )}
+        <div className="form-row form-row--name-customer">
+          <div className="form-field">
+            <label className="form-label" htmlFor="project-name">
+              Название проекта
+            </label>
+            <input
+              id="project-name"
+              name="project-name"
+              type="text"
+              className={`form-input${errors.name ? ' is-invalid' : ''}`}
+              placeholder="Например, Единый портал самообслуживания"
+              value={name}
+              maxLength={120}
+              onChange={(event) => {
+                setName(event.target.value);
+                if (errors.name) setErrors((current) => ({ ...current, name: undefined }));
+              }}
+              data-autofocus={!addingDirection ? true : undefined}
+              aria-invalid={Boolean(errors.name)}
+              aria-describedby={errors.name ? 'project-name-error' : undefined}
+            />
+            {errors.name && (
+              <p className="form-error" id="project-name-error" role="alert">
+                <AlertIcon />
+                <span>{errors.name}</span>
+              </p>
+            )}
+          </div>
+
+          <div className="form-field">
+            <label className="form-label" htmlFor="project-customer">
+              Заказчик <span className="form-optional">необязательно</span>
+            </label>
+            <input
+              id="project-customer"
+              name="project-customer"
+              type="text"
+              className="form-input"
+              placeholder="Например, Департамент продаж"
+              value={customer}
+              maxLength={120}
+              onChange={(event) => setCustomer(event.target.value)}
+            />
+          </div>
         </div>
 
         <div className="form-field">

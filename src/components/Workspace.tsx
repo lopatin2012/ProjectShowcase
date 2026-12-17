@@ -6,7 +6,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { formatDate, formatInteger, getTodayAnchor } from '../data/projects';
-import type { AccountOption, Session } from '../lib/auth';
+import { getAccountDisplayName, type AccountOption, type Session } from '../lib/auth';
 import type { DirectionRecord } from '../lib/directionsStore';
 import {
   clearTaskAssignees,
@@ -221,6 +221,44 @@ export function Workspace({
     );
   };
 
+  const handleReopenProject = () => {
+    if (!selectedProject || !isAdmin || !selectedProject.completed) return;
+    const projectId = selectedProject.id;
+    const now = new Date().toISOString();
+    setProjects((current) =>
+      current.map((project) => {
+        if (project.id !== projectId) return project;
+        const nextEndDate =
+          project.endDate && project.endDate > todayIso ? project.endDate : todayIso;
+        const assigneeId = project.memberIds.includes(project.ownerId)
+          ? project.ownerId
+          : project.memberIds.includes(currentAccount.id)
+            ? currentAccount.id
+            : null;
+        const reopenTask: TaskRecord = {
+          id: createId('task'),
+          title: 'Возврат проекта в работу',
+          description: `Проект «${project.name}» возвращён в работу администратором ${getAccountDisplayName(currentAccount)} ${formatDate(todayIso)}.`,
+          baseCost: 5,
+          startDate: todayIso,
+          endDate: nextEndDate,
+          completed: false,
+          creatorId: currentAccount.id,
+          assigneeIds: assigneeId ? [assigneeId] : [],
+          assigneeId,
+          createdAt: now,
+          children: [],
+        };
+        return {
+          ...project,
+          completed: false,
+          endDate: nextEndDate,
+          tasks: insertTask(project.tasks, null, reopenTask),
+        };
+      }),
+    );
+  };
+
   const handleSaveTask = (data: TaskInput) => {
     if (!selectedProject || !taskModal) return;
 
@@ -335,6 +373,7 @@ export function Workspace({
             onBack={() => setSelectedProjectId(null)}
             onEditProject={() => setProjectModal({ mode: 'edit' })}
             onCompleteProject={handleCompleteProject}
+            onReopenProject={handleReopenProject}
             onDeleteProject={() => setConfirm({ kind: 'project', project: selectedProject })}
             onAddTask={(parentTaskId) =>
               setTaskModal({

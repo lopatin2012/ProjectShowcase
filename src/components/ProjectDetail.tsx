@@ -43,6 +43,7 @@ interface ProjectDetailProps {
   onBack: () => void;
   onEditProject: () => void;
   onCompleteProject: () => void;
+  onReopenProject: () => void;
   onDeleteProject: () => void;
   onAddTask: (parentTaskId: string | null) => void;
   onEditTask: (task: TaskRecord) => void;
@@ -60,6 +61,7 @@ export function ProjectDetail({
   onBack,
   onEditProject,
   onCompleteProject,
+  onReopenProject,
   onDeleteProject,
   onAddTask,
   onEditTask,
@@ -82,6 +84,7 @@ export function ProjectDetail({
   );
   const canCompleteProject =
     !project.completed && (viewerIsAdmin || viewerId === project.ownerId);
+  const canReopenProject = project.completed && viewerIsAdmin;
 
   return (
     <div className="project-detail">
@@ -117,6 +120,12 @@ export function ProjectDetail({
             {project.description ? (
               <p className="project-hero__desc">{project.description}</p>
             ) : null}
+            {project.customer ? (
+              <p className="project-hero__customer">
+                <span className="project-hero__customer-label">Заказчик:</span>{' '}
+                <span className="project-hero__customer-value">{project.customer}</span>
+              </p>
+            ) : null}
           </div>
 
           <div className="project-hero__actions">
@@ -128,6 +137,16 @@ export function ProjectDetail({
               >
                 <CheckIcon />
                 <span>Завершить</span>
+              </button>
+            ) : null}
+            {canReopenProject ? (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm project-reopen-button"
+                onClick={onReopenProject}
+              >
+                <ArrowLeftIcon />
+                <span>Вернуть в работу</span>
               </button>
             ) : null}
             <button type="button" className="btn btn--ghost btn--sm" onClick={onEditProject}>

@@ -4517,3 +4517,44 @@ button.app-header__user:focus-visible {
     max-width: none;
   }
 }
+
+/* ── Project customer & reopen action ─────────────────────────── */
+
+.project-form .form-row--name-customer {
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+
+.project-hero__customer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  margin: 8px 0 0;
+  color: rgba(214, 228, 255, 0.78);
+  font-family: var(--font-text);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.project-hero__customer-label {
+  color: rgba(200, 218, 255, 0.55);
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.project-hero__customer-value {
+  color: #f2f7ff;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .project-form .form-row--name-customer {
+    grid-template-columns: 1fr;
+  }
+}

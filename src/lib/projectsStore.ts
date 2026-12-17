@@ -42,6 +42,8 @@ export interface ProjectRecord {
   ownerId: string;
   /** True after the owner pressed «Завершить»; completion date is stored in endDate. */
   completed: boolean;
+  /** Optional customer name for the project. */
+  customer: string;
   /** Account ids linked to the project; only they can be assigned to its tasks. */
   memberIds: string[];
   createdAt: string;
@@ -50,7 +52,7 @@ export interface ProjectRecord {
 
 export type ProjectInput = Pick<
   ProjectRecord,
-  'name' | 'categoryId' | 'description' | 'startDate' | 'endDate' | 'importance' | 'ownerId' | 'memberIds'
+  'name' | 'categoryId' | 'description' | 'startDate' | 'endDate' | 'importance' | 'ownerId' | 'customer' | 'memberIds'
 >;
 
 export type WorkStatus = 'active' | 'completed' | 'overdue';
@@ -233,6 +235,8 @@ function sanitizeProject(raw: unknown): ProjectRecord | null {
     importance: Math.round(clampNumber(candidate.importance, 5, 1, 10) * 10) / 10,
     ownerId,
     completed: typeof candidate.completed === 'boolean' ? candidate.completed : false,
+    customer:
+      typeof candidate.customer === 'string' ? candidate.customer.trim().slice(0, 160) : '',
     memberIds,
     createdAt:
       typeof candidate.createdAt === 'string' ? candidate.createdAt : new Date().toISOString(),

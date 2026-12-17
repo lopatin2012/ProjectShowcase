@@ -32,7 +32,7 @@
   созданные пользователи; после любых изменений пользователей/профиля вызывать обновление
   `accounts` (в `App` — `refreshAccounts`/`onAccountsChanged`).
 - `src/lib/projectsStore.ts` — модели и миграции: `ProjectRecord` (`memberIds`, `ownerId`,
-  `completed`, без reward/baseCost), `TaskRecord` (`baseCost`, `startDate`, `endDate`, `completed`,
+  `completed`, `customer` — необязательный заказчик, без reward/baseCost), `TaskRecord` (`baseCost`, `startDate`, `endDate`, `completed`,
   `creatorId: string | null`, `assigneeIds: string[]` + легаси зеркало
   `assigneeId = assigneeIds[0] ?? null`), рекурсивные операции над деревом задач,
   `getProjectCalculatedSum`, `getProjectShowcaseWeight`, фильтр периода, `getProjectStatus` /
@@ -87,7 +87,14 @@
   сменой `endDate` `Workspace` автоматически добавляет в корень проекта задачу «Перенос даты
   завершения» (`baseCost: 5`, срок = новый срок или сегодня, creatorId = редактор, assignee = владелец
   проекта). `ProjectFormModal` select владельца — `#project-owner`, владелец автоматически в
-  `memberIds`; создатель задачи — `TaskFormModal` prop `owner` / `.task-owner-info`.
+  `memberIds`; поле заказчика `#project-customer` стоит рядом с названием в
+  `.form-row--name-customer` (не увеличивает высоту модалки); создатель задачи — `TaskFormModal`
+  prop `owner` / `.task-owner-info`.
+- **Возврат в работу** — только админ: при `completed && viewerIsAdmin` показывается
+  `.project-reopen-button` «Вернуть в работу» → `completed: false`, `endDate = max(endDate, todayIso)`
+  и автоматическая корневая задача «Возврат проекта в работу» (creatorId = админ, assignee = владелец
+  проекта, description с ФИО админа и датой). Заказчик отображается в `.project-hero__customer`
+  только если не пустой.
 - Задача не завершена и `endDate < сегодня` → тег `.task-tag--status.task-tag--overdue`
   «Просрочено: N дней» (`getTaskOverdueDays`); завершённые не считаются просроченными. Подзадачи
   наследуют даты родителя.
@@ -133,7 +140,7 @@
 - Внешние Playwright-сценарии (папка `visual-check` вне репозитория, `playwright-core` + локальный
   Chrome): `profiles-test`, `assignments-test`, `creator-link-test`, `board-filter-size-test`,
   `tasks-users-test`, `directions-test`, `layout-fix-test`, `perf-test`, `people-db-test`,
-  `status-owners-test`. Они не входят в репозиторий и запускаются против preview:
+  `status-owners-test`, `reopen-customer-test`. Они не входят в репозиторий и запускаются против preview:
   `$env:TEST_URL='http://127.0.0.1:4173/'; node <file>.mjs`. При изменении UI/текстов/селекторов
   обновлять и эти сценарии.
 - После введения статусов старые внешние тесты могут искать «Выполнить/Выполнено», «Просрочка: N

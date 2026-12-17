@@ -64,10 +64,12 @@
   `directionToCategory()` даёт витрине hue/sat/light/ink; `getDirectionAccent()` — цвет чипов/точек.
 - `ProjectRecord` (ключ `project-showcase:projects:v1`): id, name, `categoryId` (id направления),
   description, startDate, endDate|null, importance 1–10, **ownerId** (владелец проекта),
-  **completed: boolean** (подтверждено кнопкой «Завершить»), **memberIds: string[]** (привязанные
-  аккаунты), createdAt, tasks[]; **reward у проекта нет**. `ProjectInput` включает `ownerId` и
+  **completed: boolean** (подтверждено кнопкой «Завершить»), **customer: string** (необязательный
+  заказчик, пустая строка по умолчанию), **memberIds: string[]** (привязанные аккаунты), createdAt,
+  tasks[]; **reward у проекта нет**. `ProjectInput` включает `ownerId`, `customer` и
   `memberIds`. В `sanitizeProject` старые проекты без ownerId получают `memberIds[0] ?? 'admin'`,
-  без completed — `false`; `memberIds` фильтруются как уникальные непустые id. При удалении
+  без completed — `false`, без customer — `''` (trim, max 160); `memberIds` фильтруются как
+  уникальные непустые id. При удалении
   пользователя-владельца `removeUserFromProjects` передаёт владение первому оставшемуся участнику
   или `admin`.
 - `TaskRecord`: id, title, description, **baseCost 1–10**, **startDate**, **endDate** (ISO, обе
@@ -164,11 +166,22 @@
     `.modal--project` ~746 px (`.project-form gap: 8px`, короткие подсказки, узкий select
     `.project-owner-select`), чтобы помещаться на 1366×768.
   - `ProjectDetail`: статус-бейдж `.project-status.project-status--{active|completed|overdue}` в
-    `.project-hero__eyebrow`; блок «Владелец проекта» (`.project-owner .member-pill--owner`) отдельно
+    `.project-hero__eyebrow`; строка заказчика `.project-hero__customer` («Заказчик: …») только при
+    `project.customer`; блок «Владелец проекта» (`.project-owner .member-pill--owner`) отдельно
     от «Участники проекта» (список excludes owner, иначе `.project-members__empty`); кнопка
     `.project-complete-button` «Завершить» видна только владельцу (`ownerId === viewerId`) или
     админу и только пока `!completed`. `Workspace.handleCompleteProject` ставит `completed: true` и
     `endDate: todayIso` (guard по роли повторно).
+  - **Возврат проекта в работу** (только админ): при `project.completed && viewerIsAdmin` в
+    `ProjectDetail` показывается `.project-reopen-button` «Вернуть в работу» →
+    `Workspace.handleReopenProject` (guard `isAdmin && completed`) ставит `completed: false`,
+    `endDate = max(endDate, todayIso)` (чтобы проект остался «В работе»), и добавляет в корень
+    проекта задачу «Возврат проекта в работу» (baseCost 5, startDate todayIso, endDate = новый
+    endDate проекта, creatorId = текущий админ, assignee = владелец проекта если в memberIds иначе
+    админ, description «Проект «…» возвращён в работу администратором ФИО ДД.ММ.ГГГГ.»).
+  - **Заказчик проекта**: в `ProjectFormModal` рядом с названием в `.form-row--name-customer`
+    (сетка 1.5fr/1fr, на ≤600px одна колонка) поле `#project-customer` «Заказчик необязательно»
+    (maxLength 120, trim при сохранении). Высота компактной модалки не меняется (~746px).
   - `TaskTree`: статус-тег `.task-tag--status.task-tag--{active|done|overdue}` (для overdue текст
     `Просрочено: N дней`, для completed «Завершено», active «В работе»); тег владельца
     `.task-tag--owner` («Владелец: ФИО», avatar) показывается, если creator найден; тег исполнителей
@@ -258,6 +271,10 @@
   назначение/снятие, очистка при отвязке/удалении, проект без команды (select disabled), миграция
   `assigneeId`→`assigneeIds`, мобильный 390×844. Старые проверки `option:checked` и выбора
   «Не назначен» для очистки относятся к одиночному select; теперь очистка — кнопкой × на чипе.
+- `reopen-customer-test.mjs` (актуальный): необязательный заказчик (создание/редактирование/скрытие
+  при пустом поле), кнопка «Вернуть в работу» только у админа, возврат завершённого проекта в
+  работу со статусом «В работе» и авто-задачей «Возврат проекта в работу» (creatorId admin,
+  assignee = владелец проекта, описание с ФИО админа и датой), у владельца-не-админа кнопки нет.
 - `status-owners-test.mjs` (актуальный): выбор владельца в `#project-owner` (с авто-привязкой к
   проекту), владелец отдельным блоком, статусы плитки/шапки/задач «В работе/Завершено/Просрочено»,
   завершение проекта владельцем (completed + endDate = today), завершение задачи, владелец задачи
