@@ -13,39 +13,45 @@
   `typecheck`. Требуется Node 24+ из-за `node:sqlite`.
 
 ## Авторизация и данные
-- Админ: `admin` / `admin` (пароль меняется в админке, хранится в `project-showcase:credentials:v1`).
-  `src/lib/auth.ts`; сессия `Session { login, role, userId? }` в `localStorage` при «Запомнить меня»,
-  иначе `sessionStorage`; при чтении сессия перепроверяется по администратору/списку пользователей
-  (старая сессия `{login:'admin'}` без роли остаётся валидной). Подсказка с паролем и бейдж
-  «Витрина проектов» в карточке входа скрыты по просьбе пользователя.
-- Пользователи (`project-showcase:users:v1`): `UserRecord` = id, login, password, role,
-  **lastName, firstName, middleName, avatar** (data URL), createdAt. Роли создаваемых — `developer`
-  (Разработчик), `engineer` (Инженер), `shift` (Сменный); `ROLE_LABELS`, `ASSIGNABLE_ROLES` в
-  `auth.ts`. Создаёт/удаляет/редактирует только админ: `createUser()` (валидация: фамилия и имя
-  обязательны, отчество необязательно, логин 3–32 без пробелов, уникальность с админом и
-  пользователями без учёта регистра, пароль ≥ 4 символов), `updateUserByAdmin(id, {names, avatar,
-  role})`, `deleteUser()`. Пароли в прототипе хранятся в localStorage как есть.
-- Профиль администратора (`project-showcase:admin-profile:v1`): `ProfileInput { lastName, firstName,
-  middleName, avatar }`; `getAdminProfile()`/`saveAdminProfile()`. `updateAccountProfile(accountId,
-  profile)` обновляет профиль админа или созданного пользователя (используется в личном профиле).
-- `AccountOption` (`id, login, role, lastName, firstName, middleName, avatar`) — `getAccounts()`:
-  админ (id `admin`) + созданные пользователи. Хелперы `getAccountDisplayName()` (ФИО или логин),
-  `getAccountFullName()`, `getAccountInitials()` (для аватара-заглушки). `sanitizeAvatar` принимает
-  только `data:image/(png|jpeg|webp|gif);base64,` до ~2.5 МБ. Старые пользователи без имён/аватара
-  получают пустые строки/null и отображаются по логину/инициалам.
-- Ролевой доступ: `App.tsx` рендерит `AdminPanel` только при `session.role === 'admin'`; в
-  `Workspace` кнопка «Админка» показывается только админу; `AppHeader` показывает бейдж роли и
-  логина (`.app-header__user`, на ≤600 px скрыт). Обычные пользователи работают с проектами/задачами.
-  `createUser`/`deleteUser` вызываются только из админки (UI-ограничение, бэкенда нет).
-- Аккаунты в UI: `App.tsx` хранит состояние `accounts` (стартует из `getAccounts()`), `refreshAccounts()`
-  вызывает `getAccounts()` после создания/редактирования/удаления пользователей и сохранения профиля.
-  `accounts` и `currentAccount` передаются в `Workspace`/`AdminPanel`, `AppHeader` получает
-  `currentAccount` и `onOpenProfile`. `App` рендерит `ProfileModal` поверх любого экрана.
-- Профиль: кнопка `.app-header__user` (аватар + роль + ФИО/логин; на ≤760 скрыты текст, на ≤600
-  остаётся только аватар 38px) открывает `ProfileModal` — `AvatarEditor` (`#profile-avatar`) +
-  `PersonNameFields` (`#profile-last-name/first-name/middle-name`) + «Сохранить профиль» →
-  `App.handleSaveProfile` → `updateAccountProfile` → `refreshAccounts()`. Пользователь сам меняет
-  свои ФИО и аватар; роль/логин не меняются.
+- **Авторизация теперь серверная**: `admin` / `admin` по умолчанию (пароль меняется в админке,
+  хранится в таблице `users` как `scrypt$salt$hash`). `src/lib/auth.ts` — async API-клиент
+  (`authenticate`, `fetchCurrentAuth`, `logoutRequest`, `changeAdminPassword`,
+  `updateAccountProfile`, `fetchAccounts`, `fetchUsers`, `createUser`, `updateUserByAdmin`,
+  `deleteUser`); сессия `Session { login, role, userId? }` в `HttpOnly` cookie
+  `showcase_session` (`SameSite=Lax`, `Max-Age` 30 дней при «Запомнить меня», иначе session-cookie),
+  в БД `sessions` хранится SHA-256 хеш токена. В localStorage остаётся только `remembered-login`.
+  `src/lib/bootstrap.ts` (`bootstrapApp`) до рендера вызывает `/api/auth/me`, при сессии —
+  `hydratePersistenceFromServer()` и `/api/accounts`; `main.tsx` ждёт bootstrap.
+- Подсказка с паролем и бейдж «Витрина проектов» в карточке входа скрыты по просьбе пользователя.
+- Пользователи (таблица `users`): id, login/login_lower, password_hash (scrypt), role, lastName,
+  firstName, middleName, avatar, is_admin, created_at. Роли создаваемых — `developer` (Разработчик),
+  `engineer` (Инженер), `shift` (Сменный). API: `GET /api/users` (админ; возвращает `{users, admin:
+  {login, isDefaultPassword}}`, без паролей), `POST /api/users`, `PATCH /api/users/:id`,
+  `DELETE /api/users/:id` (админ; удаляет сессии пользователя и чистит проекты/задачи, возвращает
+  `projects`). Валидация на сервере: фамилия и имя обязательны, отчество необязательно, логин 3–32
+  без пробелов, уникальность без учёта регистра, пароль ≥ 4 символов.
+- `GET /api/accounts` (любой авторизованный) возвращает `AccountOption[]`: админ (id `admin`) +
+  созданные пользователи без паролей. `sanitizeAvatar` на сервере и клиенте принимает только
+  `data:image/(png|jpeg|webp|gif);base64,` до ~2.5 МБ.
+- **Права на сервере** (`server/api.mjs`, `authorizeProjectsChange` / `authorizeDirectionsChange`):
+  админ может всё; не-админ создаёт проект только с собой владельцем и в `memberIds`, редактирует/
+  удаляет только свой проект, не может менять `ownerId`, возвращать проект в работу (это только
+  админ), добавлять/менять/удалять задачи может владелец проекта или создатель задачи (новую задачу —
+  участник проекта с `creatorId = self`), исполнители должны быть участниками проекта; добавлять
+  направления можно, менять/удалять — только админ. Клиент прячет кнопки «Изменить/Удалить/
+  Завершить/Добавить задачу/Подзадача/редактировать/удалить задачу» по тем же правилам:
+  `ProjectDetail.canManageProject = viewerIsAdmin || viewerId === ownerId`, `canCreateTasks =
+  canManageProject || memberIds.includes(viewerId)`; `ProjectFormModal` select владельца
+  `disabled` для не-админа (create — текущий пользователь, edit — исходный владелец).
+- Ролевой доступ в UI: `App.tsx` рендерит `AdminPanel` только при `session.role === 'admin'`; кнопка
+  «Админка» скрыта у остальных. `accounts` в `App` обновляется через `refreshAccounts()` (async
+  `/api/accounts`) после CRUD пользователей и сохранения профиля; при удалении пользователя сервер
+  возвращает обновлённые `projects`, `App` кладёт их в состояние.
+- Профиль: кнопка `.app-header__user` открывает `ProfileModal` — `AvatarEditor` (`#profile-avatar`)
+  + `PersonNameFields` + «Сохранить профиль» → `App.handleSaveProfile` (async) →
+  `updateAccountProfile` (PATCH `/api/auth/profile`) → `refreshAccounts()`. Пользователь сам меняет
+  ФИО/аватар; роль/логин не меняются. Смена пароля администратора в админке — async
+  `changeAdminPassword` (POST `/api/auth/change-password`, завершает остальные сессии пользователя).
 - Аватары: `src/lib/avatar.ts` `fileToAvatarDataUrl(file)` — PNG/JPG/WebP/GIF до 8 МБ, квадратный
   центр-кроп 256×256 на canvas (фон `#12265f`), экспорт WebP q0.86 (fallback JPEG). `AvatarEditor`:
   скрытый `input[type=file]`, превью `UserAvatar size="lg"`, кнопки «Загрузить/Изменить фото»,
@@ -271,6 +277,19 @@
   назначение/снятие, очистка при отвязке/удалении, проект без команды (select disabled), миграция
   `assigneeId`→`assigneeIds`, мобильный 390×844. Старые проверки `option:checked` и выбора
   «Не назначен» для очистки относятся к одиночному select; теперь очистка — кнопкой × на чипе.
+- `npm test`: `scripts/smoke-test.mjs` (статики+заголовки, 401 без сессии, неверный пароль, вход
+  admin → HttpOnly cookie, `/api/users` без паролей, создание пользователя, 403 для обычного
+  пользователя на админ-эндпоинты и чужой проект, валидация, сохранение сессии/данных после
+  перезапуска) + `scripts/migration-test.mjs` (старая SQLite с plaintext credentials/users →
+  scrypt-хеши, старые ключи удалены, проекты сохранены, rate limit 429 после 5 ошибок).
+- `auth-security-test.mjs` (файл в temp `visual-check`, актуальный): UI-вход через серверную
+  сессию (cookie HttpOnly, нет auth-ключей в localStorage), создание пользователей в админке,
+  ограничения владельца (edit/delete/complete только owner/admin, 403 при прямом API-запросе),
+  смена пароля админа и вход с новым паролем, очистка кэша при выходе.
+- Старые сценарии `profiles-test`, `assignments-test`, `creator-link-test`, `board-filter-size-test`,
+  `tasks-users-test`, `directions-test`, `layout-fix-test`, `perf-test`, `status-owners-test`,
+  `reopen-customer-test` рассчитаны на localStorage-авторизацию/сид и требуют переписывания под
+  серверный логин (если используются вручную).
 - `reopen-customer-test.mjs` (актуальный): необязательный заказчик (создание/редактирование/скрытие
   при пустом поле), кнопка «Вернуть в работу» только у админа, возврат завершённого проекта в
   работу со статусом «В работе» и авто-задачей «Возврат проекта в работу» (creatorId admin,
@@ -342,29 +361,47 @@
 - Шапка: `.app-header__login` без `max-width`/ellipsis — ФИО видно полностью; `.app-header__role`
   скрывается на ≤1100px, роль и имя — на ≤900px, на ≤600px остаётся только кнопка-аватар 38px.
 
-## База данных и синхронизация
-- `server/api.mjs`: `createApiMiddleware()` открывает SQLite через `node:sqlite` (`DatabaseSync`,
-  WAL) и создаёт таблицу `app_state(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT)`.
-  Путь по умолчанию `<root>/data/showcase.sqlite`, переопределяется `SHOWCASE_DB_PATH` (в тестах
-  использовать временный файл, чтобы не затронуть рабочую базу). `data/` в `.gitignore`.
-- API: `GET /api/health`, `GET /api/state` → `{values}`, `PUT /api/state` (полная замена коллекций),
-  `PUT /api/storage/:key` `{value}`, `DELETE /api/storage/:key`. Валидируются только 5 ключей:
-  credentials, admin-profile, users, projects, directions (лимит тела 32 МБ). Сессия и
-  `remembered-login` в БД не попадают. Middleware встроен в `vite.config.ts` (`showcaseApiPlugin`)
-  для `dev` и `preview`; `server/index.mjs` — standalone-сервер для `npm run serve`/`lan`
-  (раздаёт `dist/` с SPA-fallback и API).
-- `src/lib/persistence.ts`: `main.tsx` ждёт `initPersistence()` до `createRoot`. На старте
-  `GET /api/state`; если нет маркера `project-showcase:db-synced:v1 = sqlite-v1` и в localStorage
-  есть данные — одноразовый `PUT /api/state` (миграция/тест-сид), иначе серверные значения
-  записываются в localStorage. Затем патчатся `Storage.prototype.setItem/removeItem/clear`:
-  записи 5 коллекций в `localStorage` ставят операцию в последовательную очередь `flushPendingOps`
-  (fetch PUT/DELETE, объединение одинаковых ключей, ответ обязательно дочитывать `response.text()`,
-  иначе `networkidle` в Playwright зависает). При ошибке — статус `error`, повтор через 1.5 с,
-  баннер `.db-banner` в `App.tsx`; если API недоступен на старте — `offline`, приложение работает
-  на localStorage. После любых мутаций stores по-прежнему пишут в localStorage — синхронизация
-  автоматическая, отдельные вызовы API в компонентах не нужны.
-- Внешние тесты, создающие новый контекст без сида (мобильные сценарии), видят данные из общей БД;
-  перед независимым сценарием сбрасывать состояние: `PUT /api/state` с `{"values":{}}`.
+## База данных, безопасность и синхронизация
+- `server/api.mjs`: `createApiMiddleware()` открывает SQLite (`node:sqlite`, `DatabaseSync`, WAL)
+  и создаёт таблицы `app_state(key, value, updated_at)`, `users(... password_hash, is_admin ...)`,
+  `sessions(token_hash, user_id, remember, expires_at, created_at)`, `login_attempts(attempt_key,
+  attempts, reset_at)`. Путь по умолчанию `<root>/data/showcase.sqlite`, переопределяется
+  `SHOWCASE_DB_PATH`. `server/security.mjs`: scrypt-хеши (`scrypt$salt$hash`), `timingSafeEqual`,
+  токен сессии (32 random bytes base64url, в БД только sha256), cookie `showcase_session` HttpOnly
+  SameSite=Lax (Secure при https), валидация профилей/логинов/аватаров.
+- Миграция при старте: если нет пользователя `admin`, старые ключи `app_state`
+  (`credentials/admin-profile/users`) переносятся в таблицу `users` с хешированием паролей; старые
+  ключи всегда удаляются из `app_state`. `app_state` теперь хранит только `projects` и `directions`.
+- API: `GET /api/health` (публичный); `POST /api/auth/login` (rate limit 5 ошибок/10 мин по IP+логин
+  → 429), `POST /api/auth/logout`, `GET /api/auth/me` (`{session,account}` или null),
+  `POST /api/auth/change-password` (проверяет текущий, ≥4 символов, удаляет другие сессии),
+  `PATCH /api/auth/profile`; `GET /api/accounts` (любой авторизованный), `GET/POST /api/users`,
+  `PATCH/DELETE /api/users/:id` (админ); `GET/PUT /api/state` и `PUT/DELETE /api/storage/:key` —
+  только авторизованные и только `projects`/`directions`. Все изменяющие запросы с `Origin` обязаны
+  совпадать с `Host` (CSRF). Тело до 32 МБ; коллекции валидируются/нормализуются на сервере
+  (`sanitizeProjectsPayload`/`sanitizeDirectionsPayload`), права проверяются по diff
+  (`authorizeProjectsChange`/`authorizeDirectionsChange`). Middleware встроен в `vite.config.ts`
+  для `dev`/`preview`; `server/index.mjs` — standalone-сервер (`serve`/`lan`), добавляет
+  security-заголовки (`CSP`, `X-Frame-Options: DENY`, `X-Content-Type-Options`, `Referrer-Policy`,
+  `Permissions-Policy`).
+- `src/lib/persistence.ts`: хранит только `projects`/`directions`; `initPersistenceBase()` патчит
+  `Storage.prototype.setItem/removeItem/clear` и удаляет старые локальные auth-ключи
+  (`credentials/admin-profile/users/session/db-synced`); `hydratePersistenceFromServer()` вызывается
+  после логина/восстановления сессии (`GET /api/state`) и пишет значения в localStorage;
+  `deactivatePersistence()` + `clearCachedCollections()` при выходе. Очередь `flushPendingOps`
+  шлёт `PUT/DELETE /api/storage/:key` с cookie, ответ дочитывает `response.text()`, при 401/403
+  очищает очередь и ставит статус `offline/forbidden` (баннер `.db-banner`), при сетевой ошибке —
+  `error` и повтор через 1.5 с.
+- `src/lib/bootstrap.ts` (`bootstrapApp`) вызывается из `main.tsx` до `createRoot`: устанавливает
+  патч, проверяет `/api/auth/me`, при наличии сессии гидрирует данные и грузит `/api/accounts`, иначе
+  проверяет `/api/health`. `App` берёт начальные состояние из `getBootstrapSession/Accounts`; при
+  логине `handleLogin` async: `authenticate` → `hydratePersistenceFromServer` → `loadProjects` →
+  `fetchAccounts` → состояние; при выходе `logoutRequest` → очистка кэша/состояния. Эффекты
+  `saveProjects/saveDirections` работают только при наличии `session` (иначе после logout писался бы
+  `[]` в localStorage).
+- Внешние старые Playwright-тесты, которые сидят `session/users/credentials` в localStorage, больше
+  не подходят: авторизация только через серверный логин. Актуальные UI-проверки — новые сценарии
+  `auth-security-test.mjs` и `npm test` (smoke + migration).
 
 ## Грабли
 - `backdrop-filter` убран из основных поверхностей ради производительности; если где-то понадобится

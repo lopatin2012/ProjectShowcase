@@ -1,14 +1,14 @@
-import { useMemo, useState, type CSSProperties, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type FormEvent } from 'react';
 import { formatDate, formatInteger, getTodayAnchor } from '../data/projects';
 import {
+  ADMIN_LOGIN,
+  changeAdminPassword,
+  createUser,
+  fetchUsers,
   getAccountDisplayName,
   ROLE_LABELS,
-  createUser,
-  getCredentials,
-  getUsers,
-  isDefaultAdminCredentials,
-  updateAdminPassword,
   type AccountOption,
+  type AdminInfo,
   type AssignableRole,
   type UserRecord,
 } from '../lib/auth';
@@ -53,13 +53,13 @@ import { ConfirmDialog } from './Modal';
 interface AdminPanelProps {
   currentAccount: AccountOption;
   onOpenProfile: () => void;
-  onAccountsChanged: () => void;
+  onAccountsChanged: () => void | Promise<void>;
   projects: ProjectRecord[];
   directions: DirectionRecord[];
   onAddDirection: (name: string, colorId: string) => DirectionRecord;
   onUpdateDirection: (id: string, patch: { name: string; colorId: string }) => void;
   onDeleteDirection: (id: string) => void;
-  onDeleteUser: (userId: string) => void;
+  onDeleteUser: (userId: string) => Promise<{ ok: boolean; error?: string }>;
   onBack: () => void;
   onLogout: () => void;
   onClearProjects: () => void;
@@ -110,7 +110,11 @@ export function AdminPanel({
     null,
   );
 
-  const [users, setUsers] = useState<UserRecord[]>(() => getUsers());
+  const [users, setUsers] = useState<UserRecord[]>([]);
+  const [adminInfo, setAdminInfo] = useState<AdminInfo>({
+    login: ADMIN_LOGIN,
+    isDefaultPassword: false,
+  });
   const [newUserLogin, setNewUserLogin] = useState('');
   const [newUserPassword, setNewUserPassword] = useState('');
   const [newUserRole, setNewUserRole] = useState<AssignableRole>('developer');
@@ -124,9 +128,22 @@ export function AdminPanel({
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<UserRecord | null>(null);
   const [editingUser, setEditingUser] = useState<UserRecord | null>(null);
 
+  const loadUsers = async () => {
+    try {
+      const data = await fetchUsers();
+      setUsers(data.users);
+      setAdminInfo(data.admin);
+    } catch (error) {
+      setUserError(error instanceof Error ? error.message : 'Не удалось загрузить пользователей');
+    }
+  };
+
+  useEffect(() => {
+    void loadUsers();
+  }, []);
+
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
-  const credentials = getCredentials();
-  const defaultPassword = isDefaultAdminCredentials();
+  const defaultPassword = adminInfo.isDefaultPassword;
 
   const tasksCount = projects.reduce((total, project) => total + countTasks(project.tasks), 0);
   const maxDepth = projects.reduce(
@@ -146,7 +163,7 @@ export function AdminPanel({
     return usage;
   }, [projects]);
 
-  const handlePasswordSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handlePasswordSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setPasswordError('');
     setPasswordSuccess('');
@@ -169,7 +186,7 @@ export function AdminPanel({
       return;
     }
 
-    const result = updateAdminPassword(currentPassword, newPassword);
+    const result = await changeAdminPassword(currentPassword, newPassword);
     if (!result.ok) {
       setPasswordError(result.error ?? 'Не удалось изменить пароль');
       return;
@@ -290,11 +307,11 @@ export function AdminPanel({
     if (userSuccess) setUserSuccess('');
   };
 
-  const handleUserCreate = (event: FormEvent<HTMLFormElement>) => {
+  const handleUserCreate = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setUserSuccess('');
 
-    const result = createUser({
+    const result = await createUser({
       login: newUserLogin,
       password: newUserPassword,
       role: newUserRole,
@@ -324,8 +341,8 @@ export function AdminPanel({
       return;
     }
 
-    setUsers(getUsers());
-    onAccountsChanged();
+    await loadUsers();
+    await onAccountsChanged();
     setNewUserLogin('');
     setNewUserPassword('');
     setNewUserLastName('');
@@ -339,22 +356,27 @@ export function AdminPanel({
     );
   };
 
-  const handleConfirmDeleteUser = () => {
+  const handleConfirmDeleteUser = async () => {
     if (!confirmDeleteUser) return;
     const removed = confirmDeleteUser;
-    onDeleteUser(removed.id);
-    setUsers(getUsers());
+    const result = await onDeleteUser(removed.id);
+    if (!result.ok) {
+      setUserError(result.error ?? 'Не удалось удалить пользователя');
+      setConfirmDeleteUser(null);
+      return;
+    }
+    await loadUsers();
     setConfirmDeleteUser(null);
     setUserError('');
     setUserSuccess(`Пользователь «${removed.login}» удалён.`);
   };
 
-  const handleUserSaved = (user: UserRecord) => {
-    setUsers(getUsers());
-    onAccountsChanged();
+  const handleUserSaved = async () => {
+    await loadUsers();
+    await onAccountsChanged();
     setEditingUser(null);
     setUserError('');
-    setUserSuccess(`Пользователь «${user.login}» обновлён.`);
+    setUserSuccess('Пользователь обновлён.');
   };
 
   return (
@@ -392,7 +414,7 @@ export function AdminPanel({
             <dl className="account-facts">
               <div>
                 <dt>Логин</dt>
-                <dd>{credentials.login}</dd>
+                <dd>{adminInfo.login}</dd>
               </div>
               <div>
                 <dt>Пароль</dt>
@@ -405,8 +427,7 @@ export function AdminPanel({
             </dl>
 
             <p className="panel-note">
-              Данные хранятся локально в браузере. Для промышленного использования подключите
-              серверную авторизацию.
+              Авторизация и пароли проверяются на сервере; пароли хранятся в виде scrypt-хешей.
             </p>
           </section>
 
@@ -777,7 +798,7 @@ export function AdminPanel({
               {editingUser ? (
                 <UserEditModal
                   user={editingUser}
-                  onSaved={() => handleUserSaved(editingUser)}
+                  onSaved={handleUserSaved}
                   onClose={() => setEditingUser(null)}
                 />
               ) : null}

@@ -506,6 +506,7 @@ export function Workspace({
           directions={directions}
           accounts={accounts}
           currentAccountId={currentAccount.id}
+          viewerIsAdmin={isAdmin}
           onCreateDirection={onCreateDirection}
           onSave={handleSaveProject}
           onClose={() => setProjectModal(null)}

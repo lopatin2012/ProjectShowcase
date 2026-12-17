@@ -16,7 +16,7 @@ import {
 
 interface ProfileModalProps {
   account: AccountOption;
-  onSave: (profile: ProfileInput) => string | null;
+  onSave: (profile: ProfileInput) => Promise<string | null>;
   onClose: () => void;
 }
 
@@ -29,6 +29,7 @@ export function ProfileModal({ account, onSave, onClose }: ProfileModalProps) {
   });
   const [errors, setErrors] = useState<PersonNameErrors>({});
   const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const handleNameChange = (field: keyof PersonNameValues, value: string) => {
     setNames((current) => ({ ...current, [field]: value }));
@@ -36,8 +37,9 @@ export function ProfileModal({ account, onSave, onClose }: ProfileModalProps) {
     if (formError) setFormError('');
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     const lastName = normalizePersonName(names.lastName);
     const firstName = normalizePersonName(names.firstName);
     const middleName = normalizePersonName(names.middleName);
@@ -56,7 +58,9 @@ export function ProfileModal({ account, onSave, onClose }: ProfileModalProps) {
       return;
     }
 
-    const error = onSave({ lastName, firstName, middleName, avatar });
+    setSaving(true);
+    const error = await onSave({ lastName, firstName, middleName, avatar });
+    setSaving(false);
     if (error) setFormError(error);
   };
 
@@ -102,8 +106,8 @@ export function ProfileModal({ account, onSave, onClose }: ProfileModalProps) {
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             Отмена
           </button>
-          <button type="submit" className="btn btn--primary">
-            Сохранить профиль
+          <button type="submit" className="btn btn--primary" disabled={saving}>
+            {saving ? 'Сохранение…' : 'Сохранить профиль'}
           </button>
         </div>
       </form>

@@ -82,9 +82,10 @@ export function ProjectDetail({
   const members = accounts.filter(
     (account) => project.memberIds.includes(account.id) && account.id !== project.ownerId,
   );
-  const canCompleteProject =
-    !project.completed && (viewerIsAdmin || viewerId === project.ownerId);
+  const canManageProject = viewerIsAdmin || viewerId === project.ownerId;
+  const canCompleteProject = !project.completed && canManageProject;
   const canReopenProject = project.completed && viewerIsAdmin;
+  const canCreateTasks = canManageProject || project.memberIds.includes(viewerId);
 
   return (
     <div className="project-detail">
@@ -149,18 +150,22 @@ export function ProjectDetail({
                 <span>Вернуть в работу</span>
               </button>
             ) : null}
-            <button type="button" className="btn btn--ghost btn--sm" onClick={onEditProject}>
-              <PencilIcon />
-              <span>Изменить</span>
-            </button>
-            <button
-              type="button"
-              className="btn btn--ghost btn--sm project-delete-button"
-              onClick={onDeleteProject}
-            >
-              <TrashIcon />
-              <span>Удалить</span>
-            </button>
+            {canManageProject ? (
+              <>
+                <button type="button" className="btn btn--ghost btn--sm" onClick={onEditProject}>
+                  <PencilIcon />
+                  <span>Изменить</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm project-delete-button"
+                  onClick={onDeleteProject}
+                >
+                  <TrashIcon />
+                  <span>Удалить</span>
+                </button>
+              </>
+            ) : null}
           </div>
         </div>
 
@@ -247,10 +252,12 @@ export function ProjectDetail({
               У каждой задачи сроки и базовая стоимость; просроченные задачи подсвечиваются.
             </p>
           </div>
-          <button type="button" className="btn btn--primary" onClick={() => onAddTask(null)}>
-            <PlusIcon />
-            <span>Добавить задачу</span>
-          </button>
+          {canCreateTasks ? (
+            <button type="button" className="btn btn--primary" onClick={() => onAddTask(null)}>
+              <PlusIcon />
+              <span>Добавить задачу</span>
+            </button>
+          ) : null}
         </div>
 
         {project.tasks.length === 0 ? (
@@ -271,6 +278,7 @@ export function ProjectDetail({
             viewerId={viewerId}
             viewerIsAdmin={viewerIsAdmin}
             projectOwnerId={project.ownerId}
+            canCreateTasks={canCreateTasks}
             onAddSubtask={(parentTaskId) => onAddTask(parentTaskId)}
             onEditTask={onEditTask}
             onDeleteTask={onDeleteTask}

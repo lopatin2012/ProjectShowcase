@@ -25,12 +25,15 @@
 
 - `src/App.tsx` держит `session`, `projects`, `directions`, `accounts`; `AdminPanel` рендерится
   только при `session.role === 'admin'`, кнопка «Админка» скрыта у остальных.
-- `src/lib/auth.ts` — единственный источник авторизации: админ `admin/admin`, ключи
-  `project-showcase:credentials:v1`, `admin-profile:v1`, `users:v1`, `session:v1`,
-  `remembered-login`. Роли: `admin`, `developer`, `engineer`, `shift`. Пароли в прототипе лежат в
-  localStorage открыто; ограничение админки клиентское. `getAccounts()` = админ (id `admin`) +
-  созданные пользователи; после любых изменений пользователей/профиля вызывать обновление
-  `accounts` (в `App` — `refreshAccounts`/`onAccountsChanged`).
+- **Авторизация серверная**: `server/security.mjs` (scrypt-хеши, сессионные токены, HttpOnly
+  cookie `showcase_session` SameSite=Lax, валидация), таблицы SQLite `users`, `sessions`,
+  `login_attempts`. `src/lib/auth.ts` — async API-клиент (`authenticate`, `fetchCurrentAuth`,
+  `fetchAccounts`, `fetchUsers`, `createUser`, `updateUserByAdmin`, `deleteUser`,
+  `updateAccountProfile`, `logoutRequest`, `changeAdminPassword`); `src/lib/bootstrap.ts`
+  (`bootstrapApp`, вызывается из `main.tsx` до рендера) восстанавливает сессию и данные. В
+  localStorage НЕ хранить пароли/пользователей/сессию. Роли: `admin`, `developer`, `engineer`,
+  `shift`; админ `admin/admin` по умолчанию (сменить в админке). После CRUD пользователей/профиля
+  обновлять `accounts` через async `fetchAccounts()` (`refreshAccounts` в `App`).
 - `src/lib/projectsStore.ts` — модели и миграции: `ProjectRecord` (`memberIds`, `ownerId`,
   `completed`, `customer` — необязательный заказчик, без reward/baseCost), `TaskRecord` (`baseCost`, `startDate`, `endDate`, `completed`,
   `creatorId: string | null`, `assigneeIds: string[]` + легаси зеркало
@@ -38,16 +41,25 @@
   `getProjectCalculatedSum`, `getProjectShowcaseWeight`, фильтр периода, `getProjectStatus` /
   `getTaskStatus` + `STATUS_LABELS` (`active|completed|overdue` → «В работе» / «Завершено» /
   «Просрочено»). Ключи: `project-showcase:projects:v1`, `project-showcase:directions:v1`.
-- Синхронизация с БД — `src/lib/persistence.ts`: `main.tsx` ждёт `initPersistence()` до рендера
-  (GET `/api/state` → localStorage; при отсутствии маркера `project-showcase:db-synced:v1` и
-  локальных данных — одноразовый PUT `/api/state`). Затем патчатся `Storage.prototype.setItem/
-  removeItem/clear` и ставят записи 5 коллекций в очередь `/api/storage/:key`; компоненты по-прежнему
-  работают только с localStorage-хелперами. Ответы fetch обязательно дочитывать (`response.text()`),
-  иначе `networkidle` в тестах зависает. При ошибке синка — баннер `.db-banner`, повтор через 1.5 с.
-- `server/api.mjs` — SQLite-таблица `app_state` и API (`/api/health`, `/api/state` GET/PUT,
-  `/api/storage/:key` PUT/DELETE), разрешены только 5 ключей коллекций; сессия/remembered-login
-  не синхронизируются. `server/index.mjs` — standalone-сервер (dist + API); Vite-плагин в
-  `vite.config.ts` поднимает то же API для dev/preview. `server/api.d.mts` нужен для типов в vite config.
+- Синхронизация с БД — `src/lib/persistence.ts`: патчит `Storage.prototype.setItem/removeItem/clear`
+  и синхронизирует ТОЛЬКО `projects`/`directions` через `/api/storage/:key` (cookie same-origin);
+  `hydratePersistenceFromServer()` — после логина/сессии, `deactivatePersistence()` +
+  `clearCachedCollections()` — при выходе; старые локальные auth-ключи удаляются при старте.
+  Компоненты по-прежнему пишут в localStorage через stores. Ответы fetch обязательно дочитывать
+  (`response.text()`), иначе `networkidle` зависает; при 401/403 очередь очищается и показывается
+  баннер `.db-banner`. Эффекты `App` сохраняют коллекции только при `session`.
+- `server/api.mjs` — SQLite (`app_state`, `users`, `sessions`, `login_attempts`), валидация и
+  проверка прав (diff по проектам/задачам/направлениям), API `/api/health`, `/api/auth/*`,
+  `/api/accounts`, `/api/users*`, `/api/state`, `/api/storage/:key`. Миграция старых plaintext
+  credentials/users из `app_state` в `users` с хешированием и удалением старых ключей. Rate limit
+  логина (5 ошибок/10 мин), same-origin проверка `Origin` для изменяющих запросов. `server/index.mjs`
+  добавляет security-заголовки (`CSP`, `X-Frame-Options`, `X-Content-Type-Options` и др.).
+- **Права на API**: не-админ создаёт проект только с собой владельцем и в `memberIds`; редактирует/
+  удаляет только свой проект; не меняет `ownerId`; reopen/completed→false и смена/удаление
+  направлений — только админ; задачи меняет владелец проекта или создатель задачи (новую задачу —
+  участник проекта с creatorId=self); исполнители только из участников. В UI кнопки скрыты по тем же
+  правилам (`ProjectDetail.canManageProject/canCreateTasks`, `ProjectFormModal #project-owner disabled`
+  для не-админа, `TaskTree` кнопки редактирования/удаления/завершения/подзадачи).
 - При добавлении полей в модели обязательно обновить `sanitizeProject` / `sanitizeTask` /
   `sanitizeUser`: старые данные из localStorage должны получать безопасные значения по умолчанию.
 - `src/lib/directionsStore.ts` — свои направления; предустановленных нет. Старые проекты с id
@@ -131,8 +143,10 @@
 ## Тестирование
 
 - В репозитории нет unit/e2e-раннера: `npm run build`/`typecheck` — обязательная проверка,
-  `npm test` — `scripts/smoke-test.mjs` (поднимает `server/index.mjs` на временной БД и порту 4193,
-  проверяет `dist/`, API и переживание перезапуска). `dist/` — артефакт сборки.
+  `npm test` — `scripts/smoke-test.mjs` (server на временной БД и порту 4193: security-заголовки,
+  401 без сессии, вход admin/admin → HttpOnly cookie, RBAC, валидация, персист после рестарта) и
+  `scripts/migration-test.mjs` (миграция старых plaintext-пользователей в scrypt, удаление старых
+  ключей, rate limit 429). `dist/` — артефакт сборки.
 - CI/CD — `.github/workflows/ci-cd.yml`: `build-test` (npm ci → build → test), `docker` (публикация
   `ghcr.io/<owner>/projectshowcase` на push main/тегах, не на PR), `deploy` (SSH + `docker compose`
   только при variable `DEPLOY_ENABLED=true` и секретах `DEPLOY_*`). `Dockerfile` multi-stage,
@@ -147,10 +161,11 @@
   дней», «Задача выполнена» и участников-владельца в общем списке `.project-members`; актуальные
   подписи — «Завершить/Завершено», «Просрочено: N дней», «Задача завершена», владелец отдельным
   блоком `.project-owner` и не дублируется в списке участников.
-- Из-за общей БД новый контекст без сида видит серверные данные (это правильно). Между независимыми
-  сценариями сбрасывать БД: `PUT /api/state` с телом `{"values":{}}` (или запускать preview с
-  временным `SHOWCASE_DB_PATH`). `assignments-test` ещё проверяет старый одиночный select
-  (`option:checked` / «Не назначен» для очистки) — обновить под чипы и `assigneeIds`.
+- Старые внешние сценарии, сидящие `session/users/credentials` в localStorage, больше не работают:
+  авторизация только через серверный `POST /api/auth/login` и HttpOnly cookie. Для свежих сценариев
+  запускать preview/сервер с временным `SHOWCASE_DB_PATH`; актуальные проверки — `npm test` и
+  UI-сценарий `auth-security-test.mjs` (временный файл в visual-check). Для API-запросов в тестах
+  сохранять `set-cookie` из логина и передавать `Cookie`.
 - Тесты используют русские `getByRole`/тексты, `#project-name`, `#task-start`, `#task-base-cost`,
   `#admin-user-*`, `.showcase-group`, `.showcase-tile`, `.member-chip`, `.task-tag--*`. Вводный
   оверлей входа перехватывает клики до ~1.8 с — Playwright сам ждёт, либо явно ждать

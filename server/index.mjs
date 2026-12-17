@@ -30,6 +30,17 @@ const MIME_TYPES = {
 
 const api = createApiMiddleware();
 
+function applySecurityHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'DENY');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  );
+}
+
 function serveStatic(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.statusCode = 405;
@@ -86,6 +97,7 @@ function serveStatic(req, res) {
 }
 
 const server = http.createServer((req, res) => {
+  applySecurityHeaders(res);
   if ((req.url || '').startsWith('/api/')) {
     api(req, res, () => {
       res.statusCode = 404;

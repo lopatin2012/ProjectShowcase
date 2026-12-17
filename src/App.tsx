@@ -7,16 +7,15 @@ import { Workspace } from './components/Workspace';
 import {
   ADMIN_ACCOUNT_ID,
   authenticate,
-  clearSession,
   deleteUser,
-  getAccounts,
-  readSession,
-  saveSession,
+  fetchAccounts,
+  logoutRequest,
   updateAccountProfile,
   type AccountOption,
   type ProfileInput,
   type Session,
 } from './lib/auth';
+import { getBootstrapAccounts, getBootstrapSession } from './lib/bootstrap';
 import {
   DEFAULT_DIRECTION_COLOR_ID,
   isValidDirectionColorId,
@@ -29,19 +28,21 @@ import {
 import {
   createId,
   loadProjects,
-  removeUserFromProjects,
   saveProjects,
   type ProjectRecord,
 } from './lib/projectsStore';
 import {
+  clearCachedCollections,
+  deactivatePersistence,
   getPersistenceStatus,
+  hydratePersistenceFromServer,
   subscribePersistenceStatus,
 } from './lib/persistence';
 
 type AppView = 'workspace' | 'admin';
 
 interface LoginScreenProps {
-  onLogin: (login: string, password: string, remember: boolean) => boolean;
+  onLogin: (login: string, password: string, remember: boolean) => Promise<string | null>;
 }
 
 // The splash plays on every page load/refresh, but not again when returning
@@ -128,9 +129,10 @@ function LoginScreen({ onLogin }: LoginScreenProps) {
 }
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>(() => readSession());
+  const [session, setSession] = useState<Session | null>(() => getBootstrapSession());
   const [view, setView] = useState<AppView>('workspace');
   const [initialData] = useState(() => {
+    if (!getBootstrapSession()) return { projects: [] as ProjectRecord[], directions: [] as DirectionRecord[] };
     const initialProjects = loadProjects();
     const reconciled = reconcileDirections(loadDirections(), initialProjects);
     if (reconciled.changed) saveDirections(reconciled.directions);
@@ -138,23 +140,24 @@ export default function App() {
   });
   const [projects, setProjects] = useState<ProjectRecord[]>(initialData.projects);
   const [directions, setDirections] = useState<DirectionRecord[]>(initialData.directions);
-  const [accounts, setAccounts] = useState<AccountOption[]>(() => getAccounts());
+  const [accounts, setAccounts] = useState<AccountOption[]>(() => getBootstrapAccounts());
   const [profileOpen, setProfileOpen] = useState(false);
   const [persistenceStatus, setPersistenceStatus] = useState(getPersistenceStatus);
 
   useEffect(() => subscribePersistenceStatus(setPersistenceStatus), []);
 
-  const refreshAccounts = () => {
-    setAccounts(getAccounts());
+  const refreshAccounts = async () => {
+    const nextAccounts = await fetchAccounts();
+    if (nextAccounts.length > 0) setAccounts(nextAccounts);
   };
 
   useEffect(() => {
-    saveProjects(projects);
-  }, [projects]);
+    if (session) saveProjects(projects);
+  }, [projects, session]);
 
   useEffect(() => {
-    saveDirections(directions);
-  }, [directions]);
+    if (session) saveDirections(directions);
+  }, [directions, session]);
 
   const handleAddDirection = (name: string, colorId: string): DirectionRecord => {
     const record: DirectionRecord = {
@@ -189,44 +192,76 @@ export default function App() {
     setDirections((current) => current.filter((direction) => direction.id !== id));
   };
 
-  const handleDeleteUser = (userId: string) => {
-    deleteUser(userId);
-    // Убираем удалённого пользователя из команд проектов и с назначенных задач.
-    setProjects((current) => removeUserFromProjects(current, userId));
-    refreshAccounts();
+  const handleDeleteUser = async (
+    userId: string,
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const result = await deleteUser(userId);
+    if (!result.ok) return { ok: false, error: result.error };
+    if (Array.isArray(result.projects)) {
+      setProjects(result.projects as ProjectRecord[]);
+    }
+    await refreshAccounts();
+    return { ok: true };
   };
 
-  const handleSaveProfile = (profile: ProfileInput): string | null => {
+  const handleSaveProfile = async (profile: ProfileInput): Promise<string | null> => {
     if (!session) return 'Пользователь не найден';
-    const accountId =
-      session.role === 'admin' ? ADMIN_ACCOUNT_ID : (session.userId ?? session.login);
-    const result = updateAccountProfile(accountId, profile);
+    const result = await updateAccountProfile(profile);
     if (!result.ok) return result.error ?? 'Не удалось сохранить профиль';
-    refreshAccounts();
+    await refreshAccounts();
     setProfileOpen(false);
     return null;
   };
 
-  const handleLogin = (login: string, password: string, remember: boolean): boolean => {
-    const nextSession = authenticate(login, password);
-    if (!nextSession) return false;
-
-    saveSession(nextSession, remember);
-    setSession(nextSession);
+  const handleLogin = async (
+    login: string,
+    password: string,
+    remember: boolean,
+  ): Promise<string | null> => {
+    const result = await authenticate(login, password, remember);
+    if (!result.ok) return result.error;
+    try {
+      await hydratePersistenceFromServer();
+    } catch {
+      await logoutRequest();
+      return 'Не удалось загрузить данные. Попробуйте ещё раз.';
+    }
+    const nextProjects = loadProjects();
+    const reconciled = reconcileDirections(loadDirections(), nextProjects);
+    if (reconciled.changed) saveDirections(reconciled.directions);
+    setProjects(nextProjects);
+    setDirections(reconciled.directions);
+    const nextAccounts = await fetchAccounts();
+    setAccounts(
+      nextAccounts.some((account) => account.id === result.account.id)
+        ? nextAccounts
+        : [result.account, ...nextAccounts],
+    );
+    setSession(result.session);
     setView('workspace');
-    return true;
+    return null;
   };
 
-  const handleLogout = () => {
-    clearSession();
+  const handleLogout = async () => {
+    await logoutRequest();
+    deactivatePersistence();
+    clearCachedCollections();
     setSession(null);
+    setAccounts([]);
+    setProjects([]);
+    setDirections([]);
+    setProfileOpen(false);
     setView('workspace');
   };
 
   const dbBanner =
     persistenceStatus === 'offline' ? (
       <div className="db-banner" role="status">
-        Нет связи с базой данных — изменения сохраняются только в этом браузере.
+        Нет связи с сервером. Проверьте подключение к сети.
+      </div>
+    ) : persistenceStatus === 'forbidden' ? (
+      <div className="db-banner" role="status">
+        Недостаточно прав для сохранения изменений.
       </div>
     ) : persistenceStatus === 'error' ? (
       <div className="db-banner" role="status">

@@ -8,13 +8,12 @@ import './styles/mosaic.css';
 import './styles/login-card.css';
 import './styles/workspace.css';
 import App from './App';
-import { initPersistence } from './lib/persistence';
+import { bootstrapApp } from './lib/bootstrap';
 
 const rootElement = document.getElementById('root')!;
 
 async function start(): Promise<void> {
-  // Pull the shared SQLite state into localStorage before stores initialize.
-  await initPersistence();
+  await bootstrapApp();
   createRoot(rootElement).render(
     <StrictMode>
       <App />

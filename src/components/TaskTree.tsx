@@ -30,6 +30,7 @@ interface TaskTreeProps {
   viewerId: string;
   viewerIsAdmin: boolean;
   projectOwnerId: string;
+  canCreateTasks: boolean;
   onAddSubtask: (parentTaskId: string) => void;
   onEditTask: (task: TaskRecord) => void;
   onDeleteTask: (task: TaskRecord) => void;
@@ -42,6 +43,7 @@ export function TaskTree({
   viewerId,
   viewerIsAdmin,
   projectOwnerId,
+  canCreateTasks,
   onAddSubtask,
   onEditTask,
   onDeleteTask,
@@ -59,6 +61,7 @@ export function TaskTree({
           viewerId={viewerId}
           viewerIsAdmin={viewerIsAdmin}
           projectOwnerId={projectOwnerId}
+          canCreateTasks={canCreateTasks}
           todayIso={todayIso}
           onAddSubtask={onAddSubtask}
           onEditTask={onEditTask}
@@ -76,6 +79,7 @@ interface TaskNodeProps {
   viewerId: string;
   viewerIsAdmin: boolean;
   projectOwnerId: string;
+  canCreateTasks: boolean;
   todayIso: string;
   onAddSubtask: (parentTaskId: string) => void;
   onEditTask: (task: TaskRecord) => void;
@@ -89,6 +93,7 @@ function TaskNode({
   viewerId,
   viewerIsAdmin,
   projectOwnerId,
+  canCreateTasks,
   todayIso,
   onAddSubtask,
   onEditTask,
@@ -214,36 +219,42 @@ function TaskNode({
               <span>{task.completed ? 'Завершено' : 'Завершить'}</span>
             </button>
           ) : null}
-          <button
-            type="button"
-            className="task-action task-action--add"
-            onClick={() => {
-              setCollapsed(false);
-              onAddSubtask(task.id);
-            }}
-            aria-label={`Добавить подзадачу к «${task.title}»`}
-          >
-            <PlusIcon />
-            <span>Подзадача</span>
-          </button>
-          <button
-            type="button"
-            className="icon-action"
-            onClick={() => onEditTask(task)}
-            aria-label={`Изменить задачу «${task.title}»`}
-            title="Изменить"
-          >
-            <PencilIcon />
-          </button>
-          <button
-            type="button"
-            className="icon-action icon-action--danger"
-            onClick={() => onDeleteTask(task)}
-            aria-label={`Удалить задачу «${task.title}»`}
-            title="Удалить"
-          >
-            <TrashIcon />
-          </button>
+          {canCreateTasks ? (
+            <button
+              type="button"
+              className="task-action task-action--add"
+              onClick={() => {
+                setCollapsed(false);
+                onAddSubtask(task.id);
+              }}
+              aria-label={`Добавить подзадачу к «${task.title}»`}
+            >
+              <PlusIcon />
+              <span>Подзадача</span>
+            </button>
+          ) : null}
+          {canToggle ? (
+            <>
+              <button
+                type="button"
+                className="icon-action"
+                onClick={() => onEditTask(task)}
+                aria-label={`Изменить задачу «${task.title}»`}
+                title="Изменить"
+              >
+                <PencilIcon />
+              </button>
+              <button
+                type="button"
+                className="icon-action icon-action--danger"
+                onClick={() => onDeleteTask(task)}
+                aria-label={`Удалить задачу «${task.title}»`}
+                title="Удалить"
+              >
+                <TrashIcon />
+              </button>
+            </>
+          ) : null}
         </div>
       </article>
 
@@ -257,6 +268,7 @@ function TaskNode({
               viewerId={viewerId}
               viewerIsAdmin={viewerIsAdmin}
               projectOwnerId={projectOwnerId}
+              canCreateTasks={canCreateTasks}
               todayIso={todayIso}
               onAddSubtask={onAddSubtask}
               onEditTask={onEditTask}

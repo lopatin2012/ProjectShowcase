@@ -1,31 +1,27 @@
 /**
  * Shared persistence layer.
  *
- * The app keeps using its existing localStorage-backed stores, but every
- * persistent collection is mirrored to the SQLite API (`/api/state` and
- * `/api/storage/:key`). On boot the server state is loaded into localStorage
- * before React starts, so data is shared between browsers/colleagues and
- * survives reloads, restarts and cleared browser storage.
- *
- * If the API is unavailable (e.g. static hosting) the app still works from
- * localStorage alone.
+ * Projects and directions are mirrored from localStorage to the authenticated
+ * SQLite API. Authentication/session lives in an HttpOnly cookie managed by
+ * `src/lib/auth.ts`; sensitive auth data is never stored in localStorage.
  */
 
 export const PERSISTENT_KEYS = [
-  'project-showcase:credentials:v1',
-  'project-showcase:admin-profile:v1',
-  'project-showcase:users:v1',
   'project-showcase:projects:v1',
   'project-showcase:directions:v1',
 ] as const;
 
 const PERSISTENT_KEY_SET = new Set<string>(PERSISTENT_KEYS);
-const SYNC_MARKER_KEY = 'project-showcase:db-synced:v1';
-const SYNC_MARKER_VALUE = 'sqlite-v1';
-const REQUEST_TIMEOUT_MS = 2500;
+const LEGACY_LOCAL_KEYS = [
+  'project-showcase:credentials:v1',
+  'project-showcase:admin-profile:v1',
+  'project-showcase:users:v1',
+  'project-showcase:session:v1',
+  'project-showcase:db-synced:v1',
+];
 const RETRY_DELAY_MS = 1500;
 
-export type PersistenceStatus = 'connecting' | 'online' | 'offline' | 'error';
+export type PersistenceStatus = 'connecting' | 'online' | 'offline' | 'error' | 'forbidden';
 
 let status: PersistenceStatus = 'connecting';
 const listeners = new Set<(status: PersistenceStatus) => void>();
@@ -80,26 +76,47 @@ async function flushPendingOps(): Promise<void> {
 
   while (pendingOps.length > 0) {
     const op = pendingOps[0];
+    let response: Response;
     try {
       const url = `/api/storage/${encodeURIComponent(op.key)}`;
-      const response =
+      response =
         op.value === null
-          ? await fetch(url, { method: 'DELETE' })
+          ? await fetch(url, { method: 'DELETE', credentials: 'same-origin' })
           : await fetch(url, {
               method: 'PUT',
+              credentials: 'same-origin',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ value: op.value }),
             });
-      const text = await response.text();
-      if (!response.ok) throw new Error(`HTTP ${response.status}: ${text}`);
-      pendingOps.shift();
-      if (status === 'error') setStatus('online');
     } catch {
       setStatus('error');
       flushing = false;
       scheduleRetry();
       return;
     }
+
+    try {
+      await response.text();
+    } catch {
+      // ignore body read errors
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      pendingOps.length = 0;
+      if (response.status === 401) serverConnected = false;
+      setStatus(response.status === 401 ? 'offline' : 'forbidden');
+      flushing = false;
+      return;
+    }
+    if (!response.ok) {
+      setStatus('error');
+      flushing = false;
+      scheduleRetry();
+      return;
+    }
+
+    pendingOps.shift();
+    if (status === 'error') setStatus('online');
   }
 
   flushing = false;
@@ -107,15 +124,13 @@ async function flushPendingOps(): Promise<void> {
 
 function enqueueRemoteOp(key: string, value: string | null): void {
   if (!serverConnected) return;
-
-  // Coalesce repeated writes of the same collection while they are queued.
   const existingIndex = pendingOps.findIndex((op) => op.key === key);
   if (existingIndex >= 0) pendingOps.splice(existingIndex, 1);
   pendingOps.push({ key, value });
   void flushPendingOps();
 }
 
-function installStoragePatch(): void {
+function installStoragePatchInternal(): void {
   if (patchInstalled) return;
   patchInstalled = true;
 
@@ -139,13 +154,14 @@ function installStoragePatch(): void {
       for (const key of PERSISTENT_KEYS) enqueueRemoteOp(key, null);
     }
   };
-}
 
-function safeGetLocal(key: string): string | null {
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
+  // Remove legacy auth data that older versions kept in plaintext localStorage.
+  for (const legacyKey of LEGACY_LOCAL_KEYS) {
+    try {
+      originalRemoveItem.call(window.localStorage, legacyKey);
+    } catch {
+      // ignore unavailable storage
+    }
   }
 }
 
@@ -153,7 +169,7 @@ function safeSetLocal(key: string, value: string): void {
   try {
     originalSetItem.call(window.localStorage, key, value);
   } catch {
-    // Storage may be unavailable (private mode, quota).
+    // ignore quota / unavailable storage
   }
 }
 
@@ -161,92 +177,85 @@ function safeRemoveLocal(key: string): void {
   try {
     originalRemoveItem.call(window.localStorage, key);
   } catch {
-    // Ignore unavailable storage.
+    // ignore unavailable storage
   }
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+/** Installs the localStorage -> API bridge and cleans legacy auth keys. */
+export function initPersistenceBase(): void {
+  if (typeof window === 'undefined' || typeof Storage === 'undefined') return;
+  installStoragePatchInternal();
+}
+
+/** Loads authorized projects/directions into localStorage after login/session restore. */
+export async function hydratePersistenceFromServer(): Promise<void> {
+  installStoragePatchInternal();
+  const response = await fetch('/api/state', {
+    method: 'GET',
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    if (response.status === 401) {
+      serverConnected = false;
+      setStatus('offline');
+      throw new Error('Требуется авторизация');
+    }
+    throw new Error(`Не удалось загрузить данные (${response.status})`);
+  }
+  const payload = (await response.json()) as { values?: Record<string, string | null> };
+  const values = payload?.values ?? {};
+
+  applyingRemote = true;
   try {
-    return await fetch(url, { ...init, signal: controller.signal, cache: 'no-store' });
+    for (const key of PERSISTENT_KEYS) {
+      const value = values[key];
+      if (typeof value === 'string') safeSetLocal(key, value);
+      else safeRemoveLocal(key);
+    }
   } finally {
-    window.clearTimeout(timer);
+    applyingRemote = false;
+  }
+
+  pendingOps.length = 0;
+  serverConnected = true;
+  setStatus('online');
+}
+
+/** Stops syncing while logging out so another user cannot see/reuse queued writes. */
+export function deactivatePersistence(): void {
+  serverConnected = false;
+  pendingOps.length = 0;
+  if (retryTimer !== null) {
+    window.clearTimeout(retryTimer);
+    retryTimer = null;
+  }
+  setStatus('online');
+}
+
+/** Clears cached project data from localStorage when the user logs out. */
+export function clearCachedCollections(): void {
+  applyingRemote = true;
+  try {
+    for (const key of PERSISTENT_KEYS) safeRemoveLocal(key);
+  } finally {
+    applyingRemote = false;
   }
 }
 
-let initPromise: Promise<void> | null = null;
-
-/**
- * Loads the shared database state into localStorage before the app renders.
- * Unmarked local data (upgrade from the localStorage-only version, or test
- * seeds) is uploaded to the database once and then treated as synced.
- */
-export function initPersistence(): Promise<void> {
-  if (initPromise) return initPromise;
-
-  initPromise = (async () => {
-    if (typeof window === 'undefined' || typeof Storage === 'undefined') {
-      setStatus('offline');
-      return;
-    }
-
-    let serverValues: Record<string, string | null> | null = null;
-    try {
-      const response = await fetchWithTimeout('/api/state', { method: 'GET' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const payload = (await response.json()) as { values?: unknown };
-      if (!payload || typeof payload.values !== 'object' || payload.values === null) {
-        throw new Error('Bad state payload');
-      }
-      serverValues = payload.values as Record<string, string | null>;
-    } catch {
-      installStoragePatch();
-      setStatus('offline');
-      return;
-    }
-
-    applyingRemote = true;
-    try {
-      const marker = safeGetLocal(SYNC_MARKER_KEY);
-      const localValues: Record<string, string | null> = {};
-      let hasLocalData = false;
-      for (const key of PERSISTENT_KEYS) {
-        const localValue = safeGetLocal(key);
-        localValues[key] = localValue;
-        if (localValue !== null) hasLocalData = true;
-      }
-
-      if (marker !== SYNC_MARKER_VALUE && hasLocalData) {
-        // One-time migration of local data into the shared database.
-        const response = await fetchWithTimeout('/api/state', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ values: localValues }),
-        });
-        const text = await response.text();
-        if (!response.ok) throw new Error(`HTTP ${response.status}: ${text}`);
-      } else {
-        for (const key of PERSISTENT_KEYS) {
-          const value = serverValues[key];
-          if (typeof value === 'string') safeSetLocal(key, value);
-          else safeRemoveLocal(key);
-        }
-      }
-
-      safeSetLocal(SYNC_MARKER_KEY, SYNC_MARKER_VALUE);
-    } catch {
-      installStoragePatch();
-      setStatus('offline');
-      return;
-    } finally {
-      applyingRemote = false;
-    }
-
-    installStoragePatch();
-    serverConnected = true;
-    setStatus('online');
-  })();
-
-  return initPromise;
+/** Checks API availability for the login screen without requiring a session. */
+export async function checkPersistenceHealth(): Promise<void> {
+  installStoragePatchInternal();
+  try {
+    const response = await fetch('/api/health', {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    await response.text();
+    if (status === 'connecting' || status === 'offline') setStatus('online');
+  } catch {
+    setStatus('offline');
+  }
 }

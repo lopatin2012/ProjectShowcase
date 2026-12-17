@@ -42,6 +42,8 @@ interface ProjectFormModalProps {
   accounts: AccountOption[];
   /** The account that creates the project — linked to it automatically. */
   currentAccountId: string;
+  /** Only administrator can assign another owner. */
+  viewerIsAdmin: boolean;
   onCreateDirection: (name: string, colorId: string) => DirectionRecord;
   onSave: (data: ProjectInput) => void;
   onClose: () => void;
@@ -65,6 +67,7 @@ export function ProjectFormModal({
   directions,
   accounts,
   currentAccountId,
+  viewerIsAdmin,
   onCreateDirection,
   onSave,
   onClose,
@@ -90,6 +93,10 @@ export function ProjectFormModal({
     return initialIds;
   });
   const [ownerId, setOwnerId] = useState(() => {
+    if (!viewerIsAdmin) {
+      if (mode === 'edit' && initial?.ownerId) return initial.ownerId;
+      return currentAccountId;
+    }
     if (initial?.ownerId && accounts.some((account) => account.id === initial.ownerId)) {
       return initial.ownerId;
     }
@@ -108,6 +115,7 @@ export function ProjectFormModal({
   };
 
   const handleOwnerChange = (accountId: string) => {
+    if (!viewerIsAdmin) return;
     setOwnerId(accountId);
     setMemberIds((current) =>
       current.includes(accountId) ? current : [...current, accountId],
@@ -462,7 +470,11 @@ export function ProjectFormModal({
               <label
                 className="project-owner-inline"
                 htmlFor="project-owner"
-                title="Владелец может завершить проект и переносить сроки"
+                title={
+                  viewerIsAdmin
+                    ? 'Владелец может завершить проект и переносить сроки'
+                    : 'Сменить владельца проекта может только администратор'
+                }
               >
                 <span className="project-owner-inline__label">Владелец:</span>
                 <select
@@ -470,6 +482,7 @@ export function ProjectFormModal({
                   name="project-owner"
                   className="form-input form-select project-owner-select"
                   value={ownerId}
+                  disabled={!viewerIsAdmin}
                   onChange={(event) => handleOwnerChange(event.target.value)}
                 >
                   {accounts.map((account) => (

@@ -31,7 +31,7 @@ interface LoginErrors {
 }
 
 interface LoginCardProps {
-  onLogin: (login: string, password: string, remember: boolean) => boolean;
+  onLogin: (login: string, password: string, remember: boolean) => Promise<string | null>;
 }
 
 export function LoginCard({ onLogin }: LoginCardProps) {
@@ -114,20 +114,22 @@ export function LoginCard({ onLogin }: LoginCardProps) {
 
     loginTimerRef.current = window.setTimeout(() => {
       loginTimerRef.current = null;
-      const authenticated = onLogin(trimmedLogin, attemptedPassword, remember);
+      void (async () => {
+        const error = await onLogin(trimmedLogin, attemptedPassword, remember);
 
-      if (!authenticated) {
-        setSubmitting(false);
-        setErrors({ form: 'Неверный логин или пароль' });
-        setPassword('');
-        setShowPassword(false);
-        setCapsLockActive(false);
-        window.requestAnimationFrame(() => passwordInputRef.current?.focus());
-        return;
-      }
+        if (error) {
+          setSubmitting(false);
+          setErrors({ form: error });
+          setPassword('');
+          setShowPassword(false);
+          setCapsLockActive(false);
+          window.requestAnimationFrame(() => passwordInputRef.current?.focus());
+          return;
+        }
 
-      if (remember) writeRememberedLogin(trimmedLogin);
-      else clearRememberedLogin();
+        if (remember) writeRememberedLogin(trimmedLogin);
+        else clearRememberedLogin();
+      })();
     }, 650);
   };
 

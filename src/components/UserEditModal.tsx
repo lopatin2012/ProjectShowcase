@@ -18,7 +18,7 @@ import {
 
 interface UserEditModalProps {
   user: UserRecord;
-  onSaved: () => void;
+  onSaved: () => void | Promise<void>;
   onClose: () => void;
 }
 
@@ -32,6 +32,7 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
   });
   const [errors, setErrors] = useState<PersonNameErrors>({});
   const [formError, setFormError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const handleNameChange = (field: keyof PersonNameValues, value: string) => {
     setNames((current) => ({ ...current, [field]: value }));
@@ -39,8 +40,9 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
     if (formError) setFormError('');
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (saving) return;
     const lastName = normalizePersonName(names.lastName);
     const firstName = normalizePersonName(names.firstName);
     const middleName = normalizePersonName(names.middleName);
@@ -59,12 +61,14 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
       return;
     }
 
-    const result = updateUserByAdmin(user.id, { lastName, firstName, middleName, avatar, role });
+    setSaving(true);
+    const result = await updateUserByAdmin(user.id, { lastName, firstName, middleName, avatar, role });
+    setSaving(false);
     if (!result.ok) {
       setFormError(result.error ?? 'Не удалось сохранить пользователя');
       return;
     }
-    onSaved();
+    await onSaved();
   };
 
   return (
@@ -124,8 +128,8 @@ export function UserEditModal({ user, onSaved, onClose }: UserEditModalProps) {
           <button type="button" className="btn btn--ghost" onClick={onClose}>
             Отмена
           </button>
-          <button type="submit" className="btn btn--primary">
-            Сохранить изменения
+          <button type="submit" className="btn btn--primary" disabled={saving}>
+            {saving ? 'Сохранение…' : 'Сохранить изменения'}
           </button>
         </div>
       </form>
