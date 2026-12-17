@@ -544,7 +544,11 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
   `deploy/install-host.sh` (запуск от root) копирует compose/Caddy/скрипты в `/opt/project-showcase`,
   создаёт `.env` из примера, подставляет путь в unit, `systemctl enable/restart`.
   Скрипты проверены `bash -n` через Git Bash. На сервере один раз выполнить
-  `sudo bash deploy/install-host.sh` и заполнить `.env`.
+  `sudo bash deploy/install-host.sh` и заполнить `.env`. Для Windows-хоста есть
+  `deploy/windows/install-autostart.ps1` (PowerShell от админа): собирает `dist`, регистрирует
+  задачу планировщика `ProjectShowcase` при запуске Windows (SYSTEM, перезапуск при сбое),
+  открывает TCP 4173 в брандмауэре, запускает `start-showcase.ps1` (цикл `node server/index.mjs`,
+  лог `data/logs/server.log`).
 - **Грабли форматирования:** Biome `complexity/useMathMinMax` предлагает заменить
   `dateA < dateB ? dateA : dateB` на `Math.max`, но ISO-даты — строки (`Math.max` даёт `NaN`);
   в `server/api.mjs` (`sanitizeTaskServer`, `makeRescheduleTask`) оставлены тернарники с

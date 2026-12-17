@@ -186,7 +186,10 @@
   `showcase-backups`), `.env.example` → `.env`; healthcheck в Dockerfile/compose, `npm run backup`,
   `npm run healthcheck` (`HEALTHCHECK_URL`), `scripts/deploy-host.sh`, systemd-юнит
   `deploy/project-showcase.service` + `deploy/install-host.sh` (автозапуск/авторазворачивание стека
-  при загрузке сервера). Ошибки API 5xx логируются в `server/api.mjs`.
+  при загрузке сервера). Для Windows-хоста — `deploy/windows/install-autostart.ps1` (задача
+  планировщика `ProjectShowcase` при запуске, запускает `start-showcase.ps1`; `.ps1` держать в
+  UTF-8 **с BOM**, иначе Windows PowerShell 5.1 ломает кириллицу/парсинг). Ошибки API 5xx
+  логируются в `server/api.mjs`.
 - **Грабли:** не заменять сравнение ISO-дат тернарником на `Math.max` (Biome `useMathMinMax`
   ошибочно предлагает это для строк; в `server/api.mjs` стоят `biome-ignore`).
 - Внешние Playwright-сценарии (папка `visual-check` вне репозитория, `playwright-core` + локальный

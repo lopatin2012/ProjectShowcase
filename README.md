@@ -336,6 +336,20 @@ sudo bash deploy/install-host.sh
 health-check. Таким образом стек **автоматически разворачивается и запускается при старте
 сервера**; контейнеры также имеют `restart: unless-stopped`.
 
+#### Автозапуск на Windows-компьютере (без Linux/systemd)
+
+Если приложение должно автоматически подниматься при включении Windows-ПК:
+
+```powershell
+# PowerShell от имени администратора
+powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
+```
+
+Скрипт собирает `dist/` (если нужно), регистрирует задачу планировщика `ProjectShowcase` с
+триггером «При запуске» (от SYSTEM, с перезапуском при сбое), открывает входящий порт TCP 4173 в
+брандмауэре и сразу запускает сервер. Логи пишутся в `data\logs\server.log`. HTTPS в этом режиме
+можно добавить отдельным reverse proxy (Caddy/Nginx/IIS), либо использовать Docker-стек выше.
+
 Добавьте в GitHub → **Settings → Secrets and variables → Actions**:
 
 | Тип      | Имя                 | Назначение                                                                           |
