@@ -181,12 +181,38 @@ test('UI: admin backup download/restore and concurrent edit conflict notice', {
     const dialogA = pageA.locator('.modal');
     await dialogA.waitFor();
     await dialogA.locator('#project-customer').fill('Заказчик A');
+    const filledCustomer = await dialogA.locator('#project-customer').inputValue();
     await dialogA.getByRole('button', { name: 'Сохранить изменения' }).click();
     await dialogA.waitFor({ state: 'detached' });
-    await pageA
-      .locator('.project-hero__customer')
-      .filter({ hasText: 'Заказчик A' })
-      .waitFor({ timeout: 10_000 });
+    try {
+      await pageA
+        .locator('.project-hero__customer')
+        .filter({ hasText: 'Заказчик A' })
+        .waitFor({ timeout: 10_000 });
+    } catch (error) {
+      const body = await pageA.locator('body').innerText();
+      const banners = await pageA.locator('.db-banner').allTextContents();
+      const apiProjects = await pageA.evaluate(async () => {
+        const response = await fetch('/api/projects', { credentials: 'same-origin' });
+        return response.json();
+      });
+      console.log('DEBUG_PAGE_A_START');
+      console.log(
+        JSON.stringify({
+          filledCustomer,
+          banners,
+          apiProjects: apiProjects?.projects?.map((project) => ({
+            id: project.id,
+            name: project.name,
+            customer: project.customer,
+            version: project.version,
+          })),
+          body: body.slice(0, 2000),
+        }),
+      );
+      console.log('DEBUG_PAGE_A_END');
+      throw error;
+    }
 
     await dialogB.locator('#project-customer').fill('Заказчик B');
     await dialogB.getByRole('button', { name: 'Сохранить изменения' }).click();
