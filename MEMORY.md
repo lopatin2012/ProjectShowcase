@@ -522,7 +522,7 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
   Docker job в CI запускается и на PR (сборка без push), поэтому ошибки контекста/Dockerfile видны до
   merge; `push` только вне PR. `docker-compose.yml` (`name: project-showcase`,
   важно из-за кириллического пути проекта — иначе compose ругается на пустое имя): сервисы
-  `showcase` (порт только `127.0.0.1:${SHOWCASE_PORT:-4173}`, healthcheck `/api/health`),
+  `showcase` (порт `0.0.0.0:${SHOWCASE_PORT:-4173}` для LAN/Caddy, healthcheck `/api/health`),
   `caddy` (`caddy:2-alpine`, порты 80/443, `Caddyfile`, `APP_DOMAIN`/`ACME_EMAIL`, volumes
   caddy-data/caddy-config, HSTS), `backup` (тот же образ, `sh -c` цикл: `backup-db.mjs` каждые
   `BACKUP_INTERVAL_SECONDS`, healthcheck отключён, volumes showcase-data/showcase-backups). У всех
@@ -643,8 +643,9 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
     точные IPv6). `clientIp(req, proxyConfig)` берёт первый валидный IP из `X-Forwarded-For` только
     от доверенного прокси (нормализует `::ffff:`), `isSecureRequest(req, proxyConfig)` учитывает
     `X-Forwarded-Proto: https` только от доверенного прокси. В compose `showcase`:
-    `TRUST_PROXY=${TRUST_PROXY:-true}` (порт только 127.0.0.1, снаружи Caddy); в `.env.example`
-    описано; для standalone за локальным прокси — `127.0.0.1,::1`.
+    `TRUST_PROXY=${TRUST_PROXY:-true}`; порт приложения публикуется на `0.0.0.0` (LAN/Caddy),
+    поэтому при прямом доступе из недоверенной сети лучше задать конкретный CIDR Caddy или закрыть
+    порт файрволом; для standalone за локальным прокси — `127.0.0.1,::1`. В `.env.example` описано.
   - **Диагностика почты:** admin-only API `GET /api/admin/mail/status` (конфиг SMTP без пароля,
     `alertRecipients`, `outbox` counts + последние 15 писем со статусами sent/pending/failed,
     `lastError`, `attempts`), `POST /api/admin/mail/test` (`{to}`, по умолчанию email админа или
@@ -766,6 +767,11 @@ processEmailOutbox` для тестов.
   - **Продуктовые фильтры:** в `projectsStore.ts` добавлены `filterProjects` (query по названию/описанию/заказчику, направление, статус, исполнитель задач с учётом подзадач) и `filterTaskTree` (query/status/assignee с сохранением контекста родителей). В `Workspace` — панель `.board-filters` (`#board-search`, `#board-direction`, `#board-status`, `#board-assignee`, сброс, empty-state с кнопкой сброса); в `ProjectDetail` — `.task-filters` (`#task-search`, `#task-status-filter`, `#task-assignee-filter`, счётчик, сброс при смене проекта).
   - **Тесты:** 27 серверных тестов + 3 unit + 4 E2E; добавлены проверки `check-system`, `check-health` (алерт/кулдаун/восстановление через фейковый SMTP), метрик/access-логов, HTML-письма, дайджеста.
 
+- **Исправление загрузки аватара:** `fileToAvatarDataUrl` читает файл через `FileReader.readAsDataURL`
+  (а не `URL.createObjectURL(blob:)`), поэтому не блокируется CSP standalone-сервера
+  (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
+  E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
+  `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
 - **Итерация 8 (фильтр по конкретному году):** `ProjectPeriod` расширен шаблоном `year:${number}`;
   `getPeriodYear`, `getPeriodYears(projects, currentYear)` (текущий год, 4 предыдущих и все годы
   начала/окончания проектов, сортировка по убыванию), `getPeriodStartIso` возвращает `YYYY-01-01`;

@@ -10,6 +10,32 @@ export interface AvatarReadResult {
   error?: string;
 }
 
+const TYPE_BY_EXTENSION: Record<string, string> = {
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  webp: 'image/webp',
+  gif: 'image/gif',
+};
+
+function resolveImageType(file: File): string {
+  if (file.type && ALLOWED_TYPES.has(file.type)) return file.type;
+  if (!file.type || file.type === 'application/octet-stream') {
+    const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
+    return TYPE_BY_EXTENSION[extension] ?? file.type;
+  }
+  return file.type;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ''));
+    reader.onerror = () => reject(new Error('file-read-failed'));
+    reader.readAsDataURL(file);
+  });
+}
+
 function loadImage(url: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
     const image = new Image();
@@ -21,16 +47,19 @@ function loadImage(url: string): Promise<HTMLImageElement> {
 
 /** Reads an image file, center-crops it to a square and returns a compact data URL. */
 export async function fileToAvatarDataUrl(file: File): Promise<AvatarReadResult> {
-  if (!ALLOWED_TYPES.has(file.type)) {
+  const imageType = resolveImageType(file);
+  if (!ALLOWED_TYPES.has(imageType)) {
     return { ok: false, error: 'Поддерживаются изображения PNG, JPG, WebP или GIF' };
   }
   if (file.size > AVATAR_MAX_FILE_BYTES) {
     return { ok: false, error: 'Файл слишком большой — максимум 8 МБ' };
   }
 
-  const objectUrl = URL.createObjectURL(file);
   try {
-    const image = await loadImage(objectUrl);
+    // Data URL instead of URL.createObjectURL: CSP standalone-сервера разрешает
+    // img-src 'self' data: и блокирует blob:, из-за чего загрузка аватара падала.
+    const sourceUrl = await readFileAsDataUrl(file);
+    const image = await loadImage(sourceUrl);
     const sourceWidth = image.naturalWidth || image.width;
     const sourceHeight = image.naturalHeight || image.height;
     if (!sourceWidth || !sourceHeight) {
@@ -67,7 +96,5 @@ export async function fileToAvatarDataUrl(file: File): Promise<AvatarReadResult>
     return { ok: true, dataUrl };
   } catch {
     return { ok: false, error: 'Не удалось прочитать изображение' };
-  } finally {
-    URL.revokeObjectURL(objectUrl);
   }
 }

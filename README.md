@@ -331,7 +331,8 @@ npm run lan
 - Есть ограничение попыток входа: 5 неудачных за 10 минут на IP+логин и общий лимит 25 неудачных
   попыток за 10 минут на IP (защита от перебора разных логинов). Проверка `Origin` для изменяющих
   запросов и security-заголовки (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`,
-  `Referrer-Policy`) на standalone-сервере.
+  `Referrer-Policy`) на standalone-сервере. CSP разрешает `img-src 'self' data: blob:`; загрузка
+  аватара читает файл через `FileReader` в `data:` URL (не зависит от `blob:`).
 - **Совместная работа:** каждая операция изменения проекта/задачи/направления проверяет версию
   (`expectedVersion`); устаревшая запись отклоняется с `409 VERSION_CONFLICT`, после чего клиент
   получает актуальные данные и показывает уведомление. Изменения других пользователей подтягиваются
@@ -400,8 +401,9 @@ npm run lan
 
 Стек в `docker-compose.yml` состоит из четырёх сервисов:
 
-- `showcase` — приложение (локальный HTTP на `127.0.0.1:4173`, база в volume `showcase-data`,
-  SMTP-переменные для писем-уведомлений);
+- `showcase` — приложение (HTTP на `0.0.0.0:${SHOWCASE_PORT:-4173}` для доступа по LAN и через
+  Caddy, база в volume `showcase-data`, SMTP-переменные для писем-уведомлений; порт 4173 при
+  необходимости закрывайте файрволом/используйте `TRUST_PROXY` с конкретным CIDR Caddy);
 - `caddy` — reverse proxy с автоматическим HTTPS-сертификатом Let's Encrypt (порты 80/443,
   `Caddyfile`, HSTS); домен задаётся в `.env`: `APP_DOMAIN` и `ACME_EMAIL`;
 - `backup` — ежедневно (интервал `BACKUP_INTERVAL_SECONDS`) снимает копию SQLite через

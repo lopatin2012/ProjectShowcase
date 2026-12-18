@@ -28,6 +28,23 @@ test('UI layout regression: no horizontal overflow, project modal fits 1366x768,
       await login(page, 'admin', 'admin');
       await page.locator('.workspace-shell').waitFor({ timeout: 15_000 });
 
+      // Avatar upload works under the standalone CSP (data: URL, not blob:).
+      await page.locator('.app-header__user').click();
+      const profile = page.locator('.modal');
+      await profile.waitFor();
+      await profile.locator('#profile-avatar').setInputFiles({
+        name: 'avatar.png',
+        mimeType: 'image/png',
+        buffer: Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+          'base64',
+        ),
+      });
+      await profile.getByRole('button', { name: 'Изменить фото' }).waitFor({ timeout: 10_000 });
+      assert.equal(await profile.locator('.avatar-editor .form-error').count(), 0);
+      await profile.getByRole('button', { name: 'Отмена' }).click();
+      await profile.waitFor({ state: 'detached' });
+
       await createProject(page, {
         name: 'Проверка раскладки',
         newDirectionName: 'Разработка',

@@ -218,7 +218,8 @@
   `npm run test:e2e`. В temp `visual-check` остаются ручные сценарии `auth-security-test.mjs`,
   `sync-conflict-test.mjs`, `password-backup-test.mjs`. `dist/` — артефакт сборки.
 - CSP standalone-сервера: `font-src 'self' data:` — Vite инлайнит часть шрифтов как `data:`; не
-  сужать обратно до `'self'` (иначе консоль/E2E ловят CSP-ошибки).
+  сужать обратно до `'self'` (иначе консоль/E2E ловят CSP-ошибки). `img-src 'self' data: blob:` —
+  аватар читается через `FileReader` (data URL), `blob:` оставлен на случай blob-превью.
 - Линтер/форматтер: Biome (`biome.json`, `npm run lint/format/format:check`) для TS/TSX/JS/MJS,
   Prettier для CSS/MD/YAML/HTML; `.prettierignore` исключает код. В `biome.json` отключены
   `useExhaustiveDependencies`, `useSemanticElements`, `noStaticElementInteractions`,
