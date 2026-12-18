@@ -214,6 +214,10 @@
 
 - `DatePicker` — кастомный поповер, а не `<input type="date">`. Триггеры — кнопки
   `#project-start/#project-end`, `#task-start/#task-end`; дни — `.date-picker__day[data-date]`;
+  режимы `days | months | years`: клик по `.date-picker__title-button` открывает
+  `.date-picker__month-grid` (`.date-picker__month[data-month]`), клик по году —
+  `.date-picker__year-grid` (`.date-picker__year[data-year]`, диапазоны по 12 лет); выбор месяца
+  возвращает дни, года — месяцы; `minDate` блокирует прошлые месяцы/годы.
   Escape (capture) закрывает только календарь. Не добавлять `overflow-y: auto` на `.modal__body` —
   обрежет поповер календаря.
 - `ProjectFormModal`: компактная модалка `.modal--project` + `.project-form`; должна целиком

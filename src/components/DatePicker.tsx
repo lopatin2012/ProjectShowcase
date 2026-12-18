@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { formatDate } from '../data/projects';
 import { toLocalIsoDate } from '../lib/projectsStore';
-import { CalendarIcon, ChevronLeftIcon, ChevronRightIcon } from './icons';
+import { CalendarIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from './icons';
 
 interface DatePickerProps {
   id: string;
@@ -108,8 +108,10 @@ export function DatePicker({
   dialogLabel = 'Выбор даты',
 }: DatePickerProps) {
   const todayIso = useMemo(() => toLocalIsoDate(), []);
+  const todayParts = useMemo(() => parseIso(todayIso), [todayIso]);
   const [open, setOpen] = useState(false);
   const [placement, setPlacement] = useState<'below' | 'above'>('below');
+  const [viewMode, setViewMode] = useState<'days' | 'months' | 'years'>('days');
 
   const initialView = useMemo(() => {
     const parsed = parseIso(value);
@@ -120,6 +122,7 @@ export function DatePicker({
 
   const [viewYear, setViewYear] = useState(initialView.year);
   const [viewMonth, setViewMonth] = useState(initialView.monthIndex);
+  const [yearPageStart, setYearPageStart] = useState(initialView.year - 5);
 
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -157,13 +160,16 @@ export function DatePicker({
     if (parsed) {
       setViewYear(parsed.year);
       setViewMonth(parsed.monthIndex);
+      setYearPageStart(parsed.year - 5);
     } else {
       const today = parseIso(todayIso);
       if (today) {
         setViewYear(today.year);
         setViewMonth(today.monthIndex);
+        setYearPageStart(today.year - 5);
       }
     }
+    setViewMode('days');
 
     // Open upwards when the trigger sits close to the bottom of the viewport.
     const rect = triggerRef.current?.getBoundingClientRect();
@@ -186,6 +192,28 @@ export function DatePicker({
     setViewYear(next.getFullYear());
     setViewMonth(next.getMonth());
   };
+
+  const shiftYear = (delta: number) => {
+    setViewYear((current) => current + delta);
+  };
+
+  const openMonthsView = () => {
+    setYearPageStart(viewYear - 5);
+    setViewMode('months');
+  };
+
+  const openYearsView = () => {
+    setYearPageStart(viewYear - 5);
+    setViewMode('years');
+  };
+
+  const isMonthDisabled = (year: number, monthIndex: number) => {
+    if (!minDate) return false;
+    const lastDay = new Date(year, monthIndex + 1, 0).getDate();
+    return makeIso(year, monthIndex, lastDay) < minDate;
+  };
+
+  const isYearDisabled = (year: number) => Boolean(minDate && `${year}-12-31` < minDate);
 
   const selectDate = (iso: string) => {
     if (minDate && iso < minDate) return;
@@ -232,68 +260,188 @@ export function DatePicker({
             <button
               type="button"
               className="date-picker__nav"
-              onClick={() => shiftMonth(-1)}
-              aria-label="Предыдущий месяц"
+              onClick={() => {
+                if (viewMode === 'days') shiftMonth(-1);
+                else if (viewMode === 'months') shiftYear(-1);
+                else setYearPageStart((current) => current - 12);
+              }}
+              aria-label={
+                viewMode === 'days'
+                  ? 'Предыдущий месяц'
+                  : viewMode === 'months'
+                    ? 'Предыдущий год'
+                    : 'Предыдущие годы'
+              }
             >
               <ChevronLeftIcon />
             </button>
-            <div
-              className="date-picker__title"
-              data-year={viewYear}
-              data-month={viewMonth + 1}
-              aria-live="polite"
-            >
-              {MONTHS_NOMINATIVE[viewMonth]} {viewYear}
-            </div>
+
+            {viewMode === 'days' ? (
+              <button
+                type="button"
+                className="date-picker__title date-picker__title-button"
+                data-year={viewYear}
+                data-month={viewMonth + 1}
+                aria-live="polite"
+                aria-label="Выбрать месяц и год"
+                title="Выбрать месяц и год"
+                onClick={openMonthsView}
+              >
+                <span>
+                  {MONTHS_NOMINATIVE[viewMonth]} {viewYear}
+                </span>
+                <ChevronDownIcon className="date-picker__title-caret" />
+              </button>
+            ) : viewMode === 'months' ? (
+              <button
+                type="button"
+                className="date-picker__title date-picker__title-button"
+                data-year={viewYear}
+                data-month={viewMonth + 1}
+                aria-live="polite"
+                aria-label="Выбрать год"
+                title="Выбрать год"
+                onClick={openYearsView}
+              >
+                <span>{viewYear}</span>
+                <ChevronDownIcon className="date-picker__title-caret" />
+              </button>
+            ) : (
+              <div className="date-picker__title" aria-live="polite">
+                {yearPageStart} — {yearPageStart + 11}
+              </div>
+            )}
+
             <button
               type="button"
               className="date-picker__nav"
-              onClick={() => shiftMonth(1)}
-              aria-label="Следующий месяц"
+              onClick={() => {
+                if (viewMode === 'days') shiftMonth(1);
+                else if (viewMode === 'months') shiftYear(1);
+                else setYearPageStart((current) => current + 12);
+              }}
+              aria-label={
+                viewMode === 'days'
+                  ? 'Следующий месяц'
+                  : viewMode === 'months'
+                    ? 'Следующий год'
+                    : 'Следующие годы'
+              }
             >
               <ChevronRightIcon />
             </button>
           </div>
 
-          <div className="date-picker__weekdays" aria-hidden="true">
-            {WEEKDAYS.map((weekday) => (
-              <span key={weekday} className="date-picker__weekday">
-                {weekday}
-              </span>
-            ))}
-          </div>
+          {viewMode === 'days' ? (
+            <>
+              <div className="date-picker__weekdays" aria-hidden="true">
+                {WEEKDAYS.map((weekday) => (
+                  <span key={weekday} className="date-picker__weekday">
+                    {weekday}
+                  </span>
+                ))}
+              </div>
 
-          <div className="date-picker__grid" role="grid">
-            {cells.map((cell) => {
-              const selected = cell.iso === value;
-              const isToday = cell.iso === todayIso;
-              const disabled = isDayDisabled(cell.iso);
-              const classNames = [
-                'date-picker__day',
-                cell.inCurrentMonth ? '' : 'is-outside',
-                selected ? 'is-selected' : '',
-                isToday ? 'is-today' : '',
-              ]
-                .filter(Boolean)
-                .join(' ');
+              <div className="date-picker__grid" role="grid">
+                {cells.map((cell) => {
+                  const selected = cell.iso === value;
+                  const isToday = cell.iso === todayIso;
+                  const disabled = isDayDisabled(cell.iso);
+                  const classNames = [
+                    'date-picker__day',
+                    cell.inCurrentMonth ? '' : 'is-outside',
+                    selected ? 'is-selected' : '',
+                    isToday ? 'is-today' : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ');
 
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  className={classNames}
-                  data-date={cell.iso}
-                  disabled={disabled}
-                  onClick={() => selectDate(cell.iso)}
-                  aria-label={`${cell.day} ${MONTHS_GENITIVE[cell.month]} ${cell.year}`}
-                  aria-pressed={selected}
-                  tabIndex={cell.inCurrentMonth ? 0 : -1}
-                >
-                  {cell.day}
-                </button>
-              );
-            })}
-          </div>
+                  return (
+                    <button
+                      key={cell.iso}
+                      type="button"
+                      className={classNames}
+                      data-date={cell.iso}
+                      disabled={disabled}
+                      onClick={() => selectDate(cell.iso)}
+                      aria-label={`${cell.day} ${MONTHS_GENITIVE[cell.month]} ${cell.year}`}
+                      aria-pressed={selected}
+                      tabIndex={cell.inCurrentMonth ? 0 : -1}
+                    >
+                      {cell.day}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : viewMode === 'months' ? (
+            <div className="date-picker__month-grid" role="group" aria-label="Выбор месяца">
+              {MONTHS_NOMINATIVE.map((monthName, monthIndex) => {
+                const selected = viewMonth === monthIndex;
+                const disabled = isMonthDisabled(viewYear, monthIndex);
+                const isToday =
+                  todayParts?.year === viewYear &&
+                  todayParts.monthIndex === monthIndex &&
+                  !selected;
+                const classNames = [
+                  'date-picker__month',
+                  selected ? 'is-selected' : '',
+                  isToday ? 'is-today' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return (
+                  <button
+                    key={monthName}
+                    type="button"
+                    className={classNames}
+                    data-month={monthIndex + 1}
+                    disabled={disabled}
+                    aria-label={`${monthName} ${viewYear}`}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setViewMonth(monthIndex);
+                      setViewMode('days');
+                    }}
+                  >
+                    {monthName}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="date-picker__year-grid" role="group" aria-label="Выбор года">
+              {Array.from({ length: 12 }, (_, index) => yearPageStart + index).map((year) => {
+                const selected = viewYear === year;
+                const disabled = isYearDisabled(year);
+                const isToday = todayParts?.year === year && !selected;
+                const classNames = [
+                  'date-picker__year',
+                  selected ? 'is-selected' : '',
+                  isToday ? 'is-today' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return (
+                  <button
+                    key={year}
+                    type="button"
+                    className={classNames}
+                    data-year={year}
+                    disabled={disabled}
+                    aria-label={`${year} год`}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setViewYear(year);
+                      setViewMode('months');
+                    }}
+                  >
+                    {year}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           <div className="date-picker__footer">
             <button

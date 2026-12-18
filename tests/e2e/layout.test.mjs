@@ -9,6 +9,12 @@ import {
   watchPageErrors,
 } from './helpers.mjs';
 
+const normalize = (text) =>
+  (text ?? '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
 test('UI layout regression: no horizontal overflow, project modal fits 1366x768, mobile board', {
   timeout: 240_000,
 }, async () => {
@@ -66,6 +72,28 @@ test('UI layout regression: no horizontal overflow, project modal fits 1366x768,
       assert.ok(box);
       assert.ok(box.y >= 0, `modal top ${box.y} is inside viewport`);
       assert.ok(box.y + box.height <= 768, `modal bottom ${box.y + box.height} fits 768px`);
+
+      // Date picker: title opens month selector, year title opens year selector.
+      await modal.locator('#project-start').click();
+      const datePopover = modal.locator('.date-picker__popover');
+      await datePopover.waitFor();
+      await datePopover.locator('.date-picker__title-button').click();
+      await datePopover.locator('.date-picker__month-grid').waitFor();
+      assert.match(await datePopover.locator('.date-picker__title').textContent(), /2026/);
+      await datePopover.locator('.date-picker__title-button').click();
+      await datePopover.locator('.date-picker__year-grid').waitFor();
+      await datePopover.locator('.date-picker__year[data-year="2025"]').click();
+      await datePopover.locator('.date-picker__month-grid').waitFor();
+      await datePopover.locator('.date-picker__month[data-month="3"]').click();
+      await datePopover.locator('.date-picker__grid').waitFor();
+      assert.match(
+        normalize(await datePopover.locator('.date-picker__title').textContent()),
+        /Март 2025/,
+      );
+      await datePopover.locator('.date-picker__day[data-date="2025-03-15"]').click();
+      await datePopover.waitFor({ state: 'detached' });
+      assert.match(normalize(await modal.locator('#project-start').textContent()), /15\.03\.2025/);
+
       await modal.getByRole('button', { name: 'Отмена' }).click();
       await modal.waitFor({ state: 'detached' });
 

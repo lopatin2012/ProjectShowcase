@@ -6589,3 +6589,130 @@ button.app-header__user:focus-visible {
 .transfer-owner-submit {
   min-width: 150px;
 }
+
+/* ── Date picker: month & year selection ───────────────────────── */
+
+.date-picker__title-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.date-picker__title-button:hover {
+  border-color: rgba(190, 212, 255, 0.2);
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+.date-picker__title-caret {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: rgba(200, 218, 255, 0.7);
+  transition:
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.date-picker__title-button:hover .date-picker__title-caret {
+  color: var(--brand-lime-bright);
+  transform: translateY(1px);
+}
+
+.date-picker__month-grid,
+.date-picker__year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 2px 0;
+  animation: listItemIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.date-picker__month,
+.date-picker__year {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #eef4ff;
+  font-family: var(--font-text);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.24s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.date-picker__month:hover:not(:disabled),
+.date-picker__year:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  transform: translateY(-1px);
+}
+
+.date-picker__month.is-today,
+.date-picker__year.is-today {
+  border-color: rgba(205, 228, 98, 0.5);
+  color: #e6f19c;
+}
+
+.date-picker__month.is-selected,
+.date-picker__year.is-selected {
+  border-color: transparent;
+  background: linear-gradient(180deg, #d9ec63, #bdd232);
+  box-shadow:
+    0 8px 18px -8px rgba(186, 207, 51, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  color: #091435;
+  font-weight: 750;
+}
+
+.date-picker__month.is-selected:hover:not(:disabled),
+.date-picker__year.is-selected:hover:not(:disabled) {
+  background: linear-gradient(180deg, #e0f072, #c3d83a);
+  color: #091435;
+}
+
+.date-picker__month:disabled,
+.date-picker__year:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.date-picker__month:focus-visible,
+.date-picker__year:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .date-picker__month-grid,
+  .date-picker__year-grid {
+    animation: softFadeIn 0.25s ease backwards;
+  }
+
+  .date-picker__month,
+  .date-picker__year,
+  .date-picker__title-button {
+    transition: none;
+  }
+}
