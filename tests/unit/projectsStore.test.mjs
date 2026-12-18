@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { DIRECTION_COLORS } from '../../src/lib/directionsStore.ts';
 import {
   countTasks,
   filterProjects,
@@ -11,6 +12,7 @@ import {
   getProjectShowcaseWeight,
   getTaskOverdueDays,
   getTaskStatus,
+  sortProjectsByDate,
   sumTaskBaseCosts,
 } from '../../src/lib/projectsStore.ts';
 
@@ -178,6 +180,104 @@ test('project filters by query, direction, status and task assignee', () => {
     filterProjects(projects, { assigneeId: 'ivan' }, today).map((p) => p.id),
     ['p1', 'p2'],
   );
+});
+
+test('multi-select filters use OR within a dimension and AND across dimensions', () => {
+  const today = '2026-02-01';
+  const projects = [
+    makeProject({
+      id: 'p1',
+      categoryId: 'dir-a',
+      tasks: [makeTask({ id: 't1', assigneeIds: ['petr'] })],
+    }),
+    makeProject({
+      id: 'p2',
+      categoryId: 'dir-b',
+      completed: true,
+      tasks: [makeTask({ id: 't2', assigneeIds: ['ivan'] })],
+    }),
+    makeProject({
+      id: 'p3',
+      categoryId: 'dir-a',
+      endDate: '2026-01-15',
+      tasks: [
+        makeTask({
+          id: 't3',
+          assigneeIds: ['petr'],
+          children: [makeTask({ id: 't4', assigneeIds: ['ivan'] })],
+        }),
+      ],
+    }),
+    makeProject({ id: 'p4', categoryId: 'dir-c', tasks: [] }),
+  ];
+  assert.deepEqual(
+    filterProjects(projects, { directionIds: ['dir-a', 'dir-b'] }, today).map((p) => p.id),
+    ['p1', 'p2', 'p3'],
+  );
+  assert.deepEqual(
+    filterProjects(projects, { statuses: ['completed', 'overdue'] }, today).map((p) => p.id),
+    ['p2', 'p3'],
+  );
+  assert.deepEqual(
+    filterProjects(projects, { assigneeIds: ['ivan', 'petr'] }, today).map((p) => p.id),
+    ['p1', 'p2', 'p3'],
+  );
+  assert.deepEqual(
+    filterProjects(
+      projects,
+      { directionIds: ['dir-a'], statuses: ['active', 'overdue'], assigneeIds: ['petr'] },
+      today,
+    ).map((p) => p.id),
+    ['p1', 'p3'],
+  );
+  assert.deepEqual(
+    filterProjects(projects, { directionIds: ['dir-a'], statuses: ['completed'] }, today),
+    [],
+  );
+
+  const tasks = [
+    makeTask({
+      id: 'parent',
+      assigneeIds: ['ivan'],
+      children: [
+        makeTask({ id: 'done-petr', completed: true, assigneeIds: ['petr'] }),
+        makeTask({ id: 'active-petr', endDate: '2026-02-10', assigneeIds: ['petr'] }),
+      ],
+    }),
+    makeTask({ id: 'overdue-ivan', endDate: '2026-01-20', assigneeIds: ['ivan'] }),
+  ];
+  const filtered = filterTaskTree(
+    tasks,
+    { statuses: ['completed', 'overdue'], assigneeIds: ['ivan', 'petr'] },
+    today,
+  );
+  assert.deepEqual(
+    filtered.map((task) => task.id),
+    ['parent', 'overdue-ivan'],
+  );
+  assert.deepEqual(
+    filtered[0].children.map((task) => task.id),
+    ['done-petr'],
+  );
+});
+
+test('project date sorting and direction palette', () => {
+  const items = [
+    makeProject({ id: 'old', name: 'Старый', startDate: '2025-01-01' }),
+    makeProject({ id: 'new', name: 'Новый', startDate: '2026-01-01' }),
+  ];
+  assert.deepEqual(
+    sortProjectsByDate(items, 'date-desc').map((p) => p.id),
+    ['new', 'old'],
+  );
+  assert.deepEqual(
+    sortProjectsByDate(items, 'date-asc').map((p) => p.id),
+    ['old', 'new'],
+  );
+  assert.ok(DIRECTION_COLORS.length >= 16);
+  assert.equal(new Set(DIRECTION_COLORS.map((color) => color.id)).size, DIRECTION_COLORS.length);
+  assert.ok(DIRECTION_COLORS.some((color) => color.id === 'violet'));
+  assert.ok(DIRECTION_COLORS.some((color) => color.id === 'gold'));
 });
 
 test('task tree filter keeps ancestor context and filters children', () => {

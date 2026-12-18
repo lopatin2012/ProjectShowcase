@@ -23,6 +23,15 @@ export const DIRECTION_COLORS: readonly DirectionColor[] = [
   { id: 'olive', label: 'Оливковый', hue: 78, saturation: 55, lightness: 44, ink: 'dark' },
   { id: 'orange', label: 'Оранжевый', hue: 42, saturation: 90, lightness: 55, ink: 'dark' },
   { id: 'amber', label: 'Янтарный', hue: 32, saturation: 88, lightness: 55, ink: 'dark' },
+  { id: 'gold', label: 'Золотой', hue: 49, saturation: 86, lightness: 52, ink: 'dark' },
+  { id: 'coral', label: 'Коралловый', hue: 14, saturation: 78, lightness: 44, ink: 'light' },
+  { id: 'rose', label: 'Розовый', hue: 344, saturation: 66, lightness: 44, ink: 'light' },
+  { id: 'magenta', label: 'Пурпурный', hue: 318, saturation: 58, lightness: 44, ink: 'light' },
+  { id: 'violet', label: 'Фиолетовый', hue: 266, saturation: 54, lightness: 43, ink: 'light' },
+  { id: 'indigo', label: 'Индиго', hue: 244, saturation: 56, lightness: 40, ink: 'light' },
+  { id: 'cyan', label: 'Бирюзово-голубой', hue: 192, saturation: 62, lightness: 38, ink: 'light' },
+  { id: 'emerald', label: 'Изумрудный', hue: 134, saturation: 46, lightness: 34, ink: 'light' },
+  { id: 'mint', label: 'Мятный', hue: 158, saturation: 50, lightness: 36, ink: 'light' },
 ];
 
 export const DEFAULT_DIRECTION_COLOR_ID = DIRECTION_COLORS[0].id;

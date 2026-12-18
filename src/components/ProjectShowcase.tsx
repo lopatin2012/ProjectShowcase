@@ -15,6 +15,7 @@ import {
   getProjectStatus,
   type ProjectDateSort,
   type ProjectRecord,
+  sortProjectsByDate,
   STATUS_LABELS,
   sumTaskBaseCosts,
   toLocalIsoDate,
@@ -73,17 +74,6 @@ function tileTone(category: Category, projectId: string) {
     saturation: clamp(category.saturation + saturationShift, 30, 94),
     lightness: clamp(category.lightness + lightnessShift, 24, 59),
   };
-}
-
-function sortProjectsByDate(items: ProjectRecord[], sort: ProjectDateSort): ProjectRecord[] {
-  const direction = sort === 'date-asc' ? 1 : -1;
-  return [...items].sort((a, b) => {
-    const startDelta = a.startDate.localeCompare(b.startDate);
-    if (startDelta !== 0) return startDelta * direction;
-    const createdDelta = a.createdAt.localeCompare(b.createdAt);
-    if (createdDelta !== 0) return createdDelta * direction;
-    return a.name.localeCompare(b.name, 'ru') * direction;
-  });
 }
 
 /**

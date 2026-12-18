@@ -128,13 +128,21 @@
   `reopenProject`) и `direction_lead` («Руководитель направления»); `ASSIGNABLE_ROLES` сервера
   берётся из `shared/role-matrix.json` через `server/roles.mjs`; UI-проверки проектов/задач
   учитывают `manageAnyProject`, возврат — `reopenProject`.
+  **Итерация 10:** мультивыбор фильтров (`MultiSelectFilter`, `#board-direction/status/assignee`,
+  `#task-status-filter`, `#task-assignee-filter` — кнопки с поповером чекбоксов, опции `data-value`);
+  `filterProjects`/`filterTaskTree` принимают массивы (`directionIds/statuses/assigneeIds`, «ИЛИ»
+  внутри, «И» между); `PrintReport` (портал в `body`, виден только в `@media print`, кнопка «Печать в
+  PDF» → `window.print()`); `.workspace-main` на всю ширину; палитра направлений расширена до 17
+  цветов (синхронно в `directionsStore.ts` и `server/validation.mjs`). E2E `report-filters.test.mjs`.
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.
 - `src/lib/directionsStore.ts` — палитра и хелперы направлений (без localStorage load/save/reconcile;
   миграция старых направлений выполняется на сервере). `src/data/projects.ts` — только helpers
   форматирования и типы `Category`/`TileInk`; легаси-мозаика и демо-данные удалены.
-  `src/lib/projectsStore.ts` — типы, статусы, суммы, фильтр периода и `findTask`.
+  `src/lib/projectsStore.ts` — типы, статусы, суммы, фильтр периода, `sortProjectsByDate` и
+  `findTask`. Палитра направлений (`DIRECTION_COLORS`, 17 цветов) должна совпадать с
+  `DIRECTION_COLOR_IDS` в `server/validation.mjs` (проверяет `tests/server/direction-colors.test.mjs`).
 - `src/lib/avatar.ts` — загрузка аватара: PNG/JPG/WebP/GIF ≤ 8 МБ → canvas 256×256 WebP/JPEG
   data URL. В `sanitizeAvatar` принимаются только `data:image/(png|jpeg|webp|gif);base64,` ≤ ~2.5 МБ.
 

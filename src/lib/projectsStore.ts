@@ -202,11 +202,37 @@ export function filterProjectsByPeriod(
   return projects.filter((project) => project.endDate === null || project.endDate >= startIso);
 }
 
+export function sortProjectsByDate(
+  items: readonly ProjectRecord[],
+  sort: ProjectDateSort,
+): ProjectRecord[] {
+  const direction = sort === 'date-asc' ? 1 : -1;
+  return [...items].sort((a, b) => {
+    const startDelta = a.startDate.localeCompare(b.startDate);
+    if (startDelta !== 0) return startDelta * direction;
+    const createdDelta = a.createdAt.localeCompare(b.createdAt);
+    if (createdDelta !== 0) return createdDelta * direction;
+    return a.name.localeCompare(b.name, 'ru') * direction;
+  });
+}
+
 export interface ProjectFilters {
   query?: string;
+  /** Одиночные фильтры сохранены для совместимости; массивы имеют приоритет. */
   directionId?: string;
   status?: WorkStatus | '';
   assigneeId?: string;
+  directionIds?: readonly string[];
+  statuses?: readonly WorkStatus[];
+  assigneeIds?: readonly string[];
+}
+
+function normalizeFilterValues<T extends string>(
+  values: readonly T[] | undefined,
+  single: T | '' | undefined,
+): T[] {
+  if (values && values.length > 0) return [...values];
+  return single ? [single] : [];
 }
 
 export function filterProjects(
@@ -215,17 +241,21 @@ export function filterProjects(
   todayIso: string = toLocalIsoDate(),
 ): ProjectRecord[] {
   const query = (filters.query ?? '').trim().toLowerCase();
-  const directionId = filters.directionId ?? '';
-  const status = filters.status ?? '';
-  const assigneeId = filters.assigneeId ?? '';
+  const directionIds = normalizeFilterValues(filters.directionIds, filters.directionId);
+  const statuses = normalizeFilterValues(filters.statuses, filters.status);
+  const assigneeIds = normalizeFilterValues(filters.assigneeIds, filters.assigneeId);
   const hasTaskAssignee = (tasks: readonly TaskRecord[]): boolean =>
     tasks.some(
-      (task) => (task.assigneeIds ?? []).includes(assigneeId) || hasTaskAssignee(task.children),
+      (task) =>
+        (task.assigneeIds ?? []).some((assigneeId) => assigneeIds.includes(assigneeId)) ||
+        hasTaskAssignee(task.children),
     );
   return projects.filter((project) => {
-    if (directionId && project.categoryId !== directionId) return false;
-    if (status && getProjectStatus(project, todayIso) !== status) return false;
-    if (assigneeId && !hasTaskAssignee(project.tasks)) return false;
+    if (directionIds.length > 0 && !directionIds.includes(project.categoryId)) return false;
+    if (statuses.length > 0 && !statuses.includes(getProjectStatus(project, todayIso))) {
+      return false;
+    }
+    if (assigneeIds.length > 0 && !hasTaskAssignee(project.tasks)) return false;
     if (query) {
       const haystack = [project.name, project.description, project.customer ?? '']
         .join(' ')
@@ -240,6 +270,8 @@ export interface TaskFilters {
   query?: string;
   status?: WorkStatus | '';
   assigneeId?: string;
+  statuses?: readonly WorkStatus[];
+  assigneeIds?: readonly string[];
 }
 
 export function filterTaskTree(
@@ -248,11 +280,16 @@ export function filterTaskTree(
   todayIso: string = toLocalIsoDate(),
 ): TaskRecord[] {
   const query = (filters.query ?? '').trim().toLowerCase();
-  const status = filters.status ?? '';
-  const assigneeId = filters.assigneeId ?? '';
+  const statuses = normalizeFilterValues(filters.statuses, filters.status);
+  const assigneeIds = normalizeFilterValues(filters.assigneeIds, filters.assigneeId);
   const matches = (task: TaskRecord): boolean => {
-    if (status && getTaskStatus(task, todayIso) !== status) return false;
-    if (assigneeId && !(task.assigneeIds ?? []).includes(assigneeId)) return false;
+    if (statuses.length > 0 && !statuses.includes(getTaskStatus(task, todayIso))) return false;
+    if (
+      assigneeIds.length > 0 &&
+      !(task.assigneeIds ?? []).some((assigneeId) => assigneeIds.includes(assigneeId))
+    ) {
+      return false;
+    }
     if (query) {
       const haystack = `${task.title} ${task.description}`.toLowerCase();
       if (!haystack.includes(query)) return false;

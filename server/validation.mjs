@@ -9,6 +9,15 @@ const DIRECTION_COLOR_IDS = new Set([
   'olive',
   'orange',
   'amber',
+  'gold',
+  'coral',
+  'rose',
+  'magenta',
+  'violet',
+  'indigo',
+  'cyan',
+  'emerald',
+  'mint',
 ]);
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;

@@ -278,6 +278,17 @@ export function BellIcon(props: IconProps) {
   );
 }
 
+export function PrintIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="M7 8V4.5h10V8" />
+      <rect x="4" y="8" width="16" height="8.5" rx="2.2" />
+      <path d="M7 13h10v6.5H7z" />
+      <path d="M16.6 11.2h.01" strokeWidth="2.4" />
+    </IconBase>
+  );
+}
+
 export function HistoryIcon(props: IconProps) {
   return (
     <IconBase {...props}>

@@ -83,7 +83,10 @@ canManageProject || memberIds.includes(viewerId)`; `ProjectFormModal` select в�
   `updateUserByAdmin` → `AdminPanel` обновляет локальный `users` и вызывает `onAccountsChanged()`.
 - `DirectionRecord` (ключ `project-showcase:directions:v1`, `src/lib/directionsStore.ts`): id, name,
   colorId, createdAt. **Предустановленных направлений нет** — список пуст до создания пользователем.
-  Палитра `DIRECTION_COLORS` (8 фирменных оттенков: blue, sky, navy, teal, lime, olive, orange, amber).
+  Палитра `DIRECTION_COLORS` (17 оттенков: blue, sky, navy, teal, lime, olive, orange, amber, gold,
+  coral, rose, magenta, violet, indigo, cyan, emerald, mint); те же id продублированы в
+  `DIRECTION_COLOR_IDS` (`server/validation.mjs`) и проверяются тестом
+  `tests/server/direction-colors.test.mjs`.
   `directionToCategory()` даёт витрине hue/sat/light/ink; `getDirectionAccent()` — цвет чипов/точек.
 - `ProjectRecord` (ключ `project-showcase:projects:v1`): id, name, `categoryId` (id направления),
   description, startDate, endDate|null, importance 1–10, **ownerId** (владелец проекта),
@@ -772,6 +775,27 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 10 (мультивыбор фильтров, печать в PDF, полная ширина, палитра):**
+  - `filterProjects` и `filterTaskTree` принимают массивы `directionIds`/`statuses`/`assigneeIds`
+    (старые одиночные поля сохранены для совместимости): внутри измерения — «ИЛИ», между
+    измерениями — «И». `MultiSelectFilter` (`src/components/MultiSelectFilter.tsx`) — кнопка-триггер
+    с `id` (`#board-direction`, `#board-status`, `#board-assignee`, `#task-status-filter`,
+    `#task-assignee-filter`), поповер с чекбоксами, «Все …», «Готово», закрытие по Escape/клику вне;
+    опции `data-value`. Используется в `Workspace` и `ProjectDetail`.
+  - `PrintReport` (`src/components/PrintReport.tsx`) — портал в `document.body`, на экране
+    `display:none`, при `@media print` показывается только `.print-report` (`body > *:not(.print-report)
+{display:none}`). Содержит параметры фильтрации, сводку, проекты по направлениям, факты,
+    владельца/участников/заказчика, задачи (при фильтре исполнителей — отфильтрованное дерево) с
+    исполнителями, статусами и базовой стоимостью. Кнопка «Печать в PDF» в `.board-head__actions`
+    вызывает `window.print()` (в окне печати — «Сохранить как PDF»), заголовок вкладки на время печати
+    меняется на «Витрина проектов — портфель проектов». Печатные стили — в конце `workspace.css`.
+  - `.workspace-main` без `max-width: 1220px` (полная ширина, боковые поля `clamp(16px, 2.4vw, 44px)`);
+    `.board-head__actions` вмещает печать и добавление проекта.
+  - В палитру направлений добавлены 9 цветов (итого 17), синхронно в `directionsStore.ts` и
+    `server/validation.mjs`.
+  - Тесты: unit `projectsStore.test.mjs` (мультифильтры, сортировка, палитра), серверный
+    `direction-colors.test.mjs`, E2E `report-filters.test.mjs` (мультивыбор на доске и в задачах,
+    полная ширина на 1920px, печатный отчёт и `@media print`).
 - **Итерация 9 (роли «Начальник подразделения» и «Руководитель направления»):** в
   `shared/role-matrix.json` добавлены роли `head` («Начальник подразделения») и `direction_lead`
   («Руководитель направления»), capability `manageAnyProject`. `head`: создаёт направления/проекты,

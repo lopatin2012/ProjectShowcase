@@ -1,6 +1,6 @@
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
 import { formatInteger, getTodayAnchor } from '../data/projects';
-import { type AccountOption, getAccountDisplayName, type Session } from '../lib/auth';
+import { type AccountOption, getAccountDisplayName, ROLE_LABELS, type Session } from '../lib/auth';
 import {
   ApiError,
   type AppNotification,
@@ -33,12 +33,20 @@ import {
 import { getRoleCapabilities } from '../lib/permissions';
 import { showSyncNotice } from '../lib/sync';
 import { AppHeader } from './AppHeader';
-import { PlusIcon } from './icons';
+import { PlusIcon, PrintIcon } from './icons';
 import { ConfirmDialog } from './Modal';
+import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
+import { PrintReport } from './PrintReport';
 import { ProjectDetail } from './ProjectDetail';
 import { ProjectFormModal } from './ProjectFormModal';
 import { ProjectShowcase } from './ProjectShowcase';
 import { TaskFormModal } from './TaskFormModal';
+
+const PROJECT_STATUS_OPTIONS: readonly MultiSelectOption[] = [
+  { value: 'active', label: 'В работе' },
+  { value: 'completed', label: 'Завершено' },
+  { value: 'overdue', label: 'Просрочено' },
+];
 
 interface WorkspaceProps {
   session: Session;
@@ -115,9 +123,9 @@ export function Workspace({
   const [period, setPeriod] = useState<ProjectPeriod>('year');
   const [sort, setSort] = useState<ProjectDateSort>('date-desc');
   const [projectQuery, setProjectQuery] = useState('');
-  const [projectDirectionFilter, setProjectDirectionFilter] = useState('');
-  const [projectStatusFilter, setProjectStatusFilter] = useState<WorkStatus | ''>('');
-  const [projectAssigneeFilter, setProjectAssigneeFilter] = useState('');
+  const [projectDirectionFilters, setProjectDirectionFilters] = useState<string[]>([]);
+  const [projectStatusFilters, setProjectStatusFilters] = useState<WorkStatus[]>([]);
+  const [projectAssigneeFilters, setProjectAssigneeFilters] = useState<string[]>([]);
 
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
   const todayIso = useMemo(() => toLocalIsoDate(), []);
@@ -141,8 +149,23 @@ export function Workspace({
     onFocusProjectConsumed();
   }, [focusProjectId, projects, onFocusProjectConsumed]);
 
-  const hasProjectFilters = Boolean(
-    projectQuery.trim() || projectDirectionFilter || projectStatusFilter || projectAssigneeFilter,
+  const hasProjectFilters =
+    Boolean(projectQuery.trim()) ||
+    projectDirectionFilters.length > 0 ||
+    projectStatusFilters.length > 0 ||
+    projectAssigneeFilters.length > 0;
+  const directionOptions = useMemo<MultiSelectOption[]>(
+    () => directions.map((direction) => ({ value: direction.id, label: direction.name })),
+    [directions],
+  );
+  const assigneeOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      accounts.map((account) => ({
+        value: account.id,
+        label: getAccountDisplayName(account),
+        hint: `${account.login} · ${ROLE_LABELS[account.role]}`,
+      })),
+    [accounts],
   );
   const periodYears = useMemo(() => getPeriodYears(projects), [projects]);
   const periodProjects = useMemo(
@@ -155,26 +178,36 @@ export function Workspace({
         periodProjects,
         {
           query: projectQuery,
-          directionId: projectDirectionFilter,
-          status: projectStatusFilter,
-          assigneeId: projectAssigneeFilter,
+          directionIds: projectDirectionFilters,
+          statuses: projectStatusFilters,
+          assigneeIds: projectAssigneeFilters,
         },
         todayIso,
       ),
     [
       periodProjects,
       projectQuery,
-      projectDirectionFilter,
-      projectStatusFilter,
-      projectAssigneeFilter,
+      projectDirectionFilters,
+      projectStatusFilters,
+      projectAssigneeFilters,
       todayIso,
     ],
   );
   const resetProjectFilters = () => {
     setProjectQuery('');
-    setProjectDirectionFilter('');
-    setProjectStatusFilter('');
-    setProjectAssigneeFilter('');
+    setProjectDirectionFilters([]);
+    setProjectStatusFilters([]);
+    setProjectAssigneeFilters([]);
+  };
+  const handlePrintReport = () => {
+    if (visibleProjects.length === 0) return;
+    const previousTitle = document.title;
+    document.title = `Витрина проектов — портфель проектов`;
+    try {
+      window.print();
+    } finally {
+      document.title = previousTitle;
+    }
   };
   const visibleCalculatedSum = useMemo(
     () =>
@@ -435,16 +468,28 @@ export function Workspace({
                   </strong>
                 </p>
               </div>
-              {capabilities.createProject ? (
+              <div className="board-head__actions">
                 <button
                   type="button"
-                  className="btn btn--primary"
-                  onClick={() => setProjectModal({ mode: 'create' })}
+                  className="btn btn--ghost board-print-button"
+                  onClick={handlePrintReport}
+                  disabled={visibleProjects.length === 0}
+                  title="Открыть окно печати и сохранить отчёт в PDF"
                 >
-                  <PlusIcon />
-                  <span>Добавить проект</span>
+                  <PrintIcon />
+                  <span>Печать в PDF</span>
                 </button>
-              ) : null}
+                {capabilities.createProject ? (
+                  <button
+                    type="button"
+                    className="btn btn--primary"
+                    onClick={() => setProjectModal({ mode: 'create' })}
+                  >
+                    <PlusIcon />
+                    <span>Добавить проект</span>
+                  </button>
+                ) : null}
+              </div>
             </div>
 
             <div className="board-filters" role="search" aria-label="Поиск и фильтры проектов">
@@ -463,66 +508,36 @@ export function Workspace({
                   onChange={(event) => setProjectQuery(event.target.value)}
                 />
               </div>
-              <div className="board-filters__group">
-                <label className="board-controls__label" htmlFor="board-direction">
-                  Направление
-                </label>
-                <select
-                  id="board-direction"
-                  name="board-direction"
-                  className="form-input form-select board-select"
-                  value={projectDirectionFilter}
-                  onChange={(event) => setProjectDirectionFilter(event.target.value)}
-                >
-                  <option value="">Все направления</option>
-                  {directions.map((direction) => (
-                    <option key={direction.id} value={direction.id}>
-                      {direction.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="board-filters__group">
-                <label className="board-controls__label" htmlFor="board-status">
-                  Статус
-                </label>
-                <select
-                  id="board-status"
-                  name="board-status"
-                  className="form-input form-select board-select"
-                  value={projectStatusFilter}
-                  onChange={(event) =>
-                    setProjectStatusFilter(event.target.value as WorkStatus | '')
-                  }
-                >
-                  <option value="">Все статусы</option>
-                  <option value="active">В работе</option>
-                  <option value="completed">Завершено</option>
-                  <option value="overdue">Просрочено</option>
-                </select>
-              </div>
-              <div className="board-filters__group">
-                <label className="board-controls__label" htmlFor="board-assignee">
-                  Исполнитель задач
-                </label>
-                <select
-                  id="board-assignee"
-                  name="board-assignee"
-                  className="form-input form-select board-select"
-                  value={projectAssigneeFilter}
-                  onChange={(event) => setProjectAssigneeFilter(event.target.value)}
-                >
-                  <option value="">Все исполнители</option>
-                  {accounts.map((account) => (
-                    <option key={account.id} value={account.id}>
-                      {getAccountDisplayName(account)}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <MultiSelectFilter
+                id="board-direction"
+                label="Направление"
+                allLabel="Все направления"
+                selectedNoun="Направления"
+                options={directionOptions}
+                selected={projectDirectionFilters}
+                onChange={setProjectDirectionFilters}
+              />
+              <MultiSelectFilter
+                id="board-status"
+                label="Статус"
+                allLabel="Все статусы"
+                selectedNoun="Статусы"
+                options={PROJECT_STATUS_OPTIONS}
+                selected={projectStatusFilters}
+                onChange={(next) => setProjectStatusFilters(next as WorkStatus[])}
+              />
+              <MultiSelectFilter
+                id="board-assignee"
+                label="Исполнитель задач"
+                allLabel="Все исполнители"
+                selectedNoun="Исполнители"
+                options={assigneeOptions}
+                selected={projectAssigneeFilters}
+                onChange={setProjectAssigneeFilters}
+              />
               <button
                 type="button"
-                className="btn btn--ghost btn--sm"
+                className="btn btn--ghost btn--sm board-filters__reset"
                 onClick={resetProjectFilters}
                 disabled={!hasProjectFilters}
               >
@@ -578,14 +593,31 @@ export function Workspace({
             </div>
 
             {visibleProjects.length > 0 ? (
-              <ProjectShowcase
-                projects={visibleProjects}
-                directions={directions}
-                accounts={accounts}
-                sort={sort}
-                todayAnchor={todayAnchor}
-                onOpenProject={setSelectedProjectId}
-              />
+              <>
+                <ProjectShowcase
+                  projects={visibleProjects}
+                  directions={directions}
+                  accounts={accounts}
+                  sort={sort}
+                  todayAnchor={todayAnchor}
+                  onOpenProject={setSelectedProjectId}
+                />
+                <PrintReport
+                  projects={visibleProjects}
+                  directions={directions}
+                  accounts={accounts}
+                  period={period}
+                  sort={sort}
+                  query={projectQuery}
+                  directionIds={projectDirectionFilters}
+                  statuses={projectStatusFilters}
+                  assigneeIds={projectAssigneeFilters}
+                  generatedBy={getAccountDisplayName(currentAccount)}
+                  todayAnchor={todayAnchor}
+                  todayIso={todayIso}
+                  generatedAt={new Date()}
+                />
+              </>
             ) : (
               <div className="showcase-empty">
                 <h2 className="showcase-empty__title">

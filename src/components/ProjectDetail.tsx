@@ -19,8 +19,15 @@ import {
   type WorkStatus,
 } from '../lib/projectsStore';
 import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, TaskIcon, TrashIcon } from './icons';
+import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
 import { TaskTree } from './TaskTree';
 import { UserAvatar } from './UserAvatar';
+
+const TASK_STATUS_OPTIONS: readonly MultiSelectOption[] = [
+  { value: 'active', label: 'В работе' },
+  { value: 'completed', label: 'Завершено' },
+  { value: 'overdue', label: 'Просрочено' },
+];
 
 interface ProjectDetailProps {
   project: ProjectRecord;
@@ -76,27 +83,37 @@ export function ProjectDetail({
   const todayIso = toLocalIsoDate();
   const projectStatus = getProjectStatus(project, todayIso);
   const [taskQuery, setTaskQuery] = useState('');
-  const [taskStatusFilter, setTaskStatusFilter] = useState<WorkStatus | ''>('');
-  const [taskAssigneeFilter, setTaskAssigneeFilter] = useState('');
-  const hasTaskFilters = Boolean(taskQuery.trim() || taskStatusFilter || taskAssigneeFilter);
+  const [taskStatusFilters, setTaskStatusFilters] = useState<WorkStatus[]>([]);
+  const [taskAssigneeFilters, setTaskAssigneeFilters] = useState<string[]>([]);
+  const hasTaskFilters =
+    Boolean(taskQuery.trim()) || taskStatusFilters.length > 0 || taskAssigneeFilters.length > 0;
+  const taskAssigneeOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      accounts.map((account) => ({
+        value: account.id,
+        label: getAccountDisplayName(account),
+        hint: `${account.login} · ${ROLE_LABELS[account.role]}`,
+      })),
+    [accounts],
+  );
   const filteredTasks = useMemo(
     () =>
       filterTaskTree(
         project.tasks,
         {
           query: taskQuery,
-          status: taskStatusFilter,
-          assigneeId: taskAssigneeFilter,
+          statuses: taskStatusFilters,
+          assigneeIds: taskAssigneeFilters,
         },
         todayIso,
       ),
-    [project.tasks, taskQuery, taskStatusFilter, taskAssigneeFilter, todayIso],
+    [project.tasks, taskQuery, taskStatusFilters, taskAssigneeFilters, todayIso],
   );
   const filteredTaskCount = countTasks(filteredTasks);
   const resetTaskFilters = () => {
     setTaskQuery('');
-    setTaskStatusFilter('');
-    setTaskAssigneeFilter('');
+    setTaskStatusFilters([]);
+    setTaskAssigneeFilters([]);
   };
   useEffect(() => {
     resetTaskFilters();
@@ -300,42 +317,24 @@ export function ProjectDetail({
                 onChange={(event) => setTaskQuery(event.target.value)}
               />
             </div>
-            <div className="task-filters__group">
-              <label className="board-controls__label" htmlFor="task-status-filter">
-                Статус
-              </label>
-              <select
-                id="task-status-filter"
-                name="task-status-filter"
-                className="form-input form-select board-select"
-                value={taskStatusFilter}
-                onChange={(event) => setTaskStatusFilter(event.target.value as WorkStatus | '')}
-              >
-                <option value="">Все статусы</option>
-                <option value="active">В работе</option>
-                <option value="completed">Завершено</option>
-                <option value="overdue">Просрочено</option>
-              </select>
-            </div>
-            <div className="task-filters__group">
-              <label className="board-controls__label" htmlFor="task-assignee-filter">
-                Исполнитель
-              </label>
-              <select
-                id="task-assignee-filter"
-                name="task-assignee-filter"
-                className="form-input form-select board-select"
-                value={taskAssigneeFilter}
-                onChange={(event) => setTaskAssigneeFilter(event.target.value)}
-              >
-                <option value="">Все исполнители</option>
-                {accounts.map((account) => (
-                  <option key={account.id} value={account.id}>
-                    {getAccountDisplayName(account)}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <MultiSelectFilter
+              id="task-status-filter"
+              label="Статус"
+              allLabel="Все статусы"
+              selectedNoun="Статусы"
+              options={TASK_STATUS_OPTIONS}
+              selected={taskStatusFilters}
+              onChange={(next) => setTaskStatusFilters(next as WorkStatus[])}
+            />
+            <MultiSelectFilter
+              id="task-assignee-filter"
+              label="Исполнитель"
+              allLabel="Все исполнители"
+              selectedNoun="Исполнители"
+              options={taskAssigneeOptions}
+              selected={taskAssigneeFilters}
+              onChange={setTaskAssigneeFilters}
+            />
             <button
               type="button"
               className="btn btn--ghost btn--sm"
