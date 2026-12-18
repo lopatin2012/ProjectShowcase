@@ -1,6 +1,6 @@
 import roleMatrixData from '../../shared/role-matrix.json';
 
-export type RoleId = 'admin' | 'developer' | 'engineer' | 'shift';
+export type RoleId = 'admin' | 'head' | 'direction_lead' | 'developer' | 'engineer' | 'shift';
 
 export interface RoleMatrixRow {
   label: string;

@@ -69,9 +69,13 @@ test('roles matrix restricts project/direction/task deletion and audit access', 
 
     const rolesResponse = await api.request('/api/roles', { cookie: admin.cookie });
     assert.equal(rolesResponse.status, 200);
-    assert.equal(rolesResponse.data.roles.length, 4);
+    assert.equal(rolesResponse.data.roles.length, 6);
     assert.equal(rolesResponse.data.capabilities.shift.createProject, false);
     assert.equal(rolesResponse.data.capabilities.developer.createDirection, true);
+    assert.equal(rolesResponse.data.capabilities.head.manageAnyProject, true);
+    assert.equal(rolesResponse.data.capabilities.head.reopenProject, true);
+    assert.equal(rolesResponse.data.capabilities.direction_lead.createDirection, true);
+    assert.equal(rolesResponse.data.capabilities.direction_lead.reopenProject, false);
     assert.ok(rolesResponse.data.matrix.length >= 8);
     assert.equal((await api.request('/api/roles')).status, 401);
 
@@ -173,6 +177,120 @@ test('roles matrix restricts project/direction/task deletion and audit access', 
     assert.equal((await api.request('/api/audit', { cookie: devSession.cookie })).status, 403);
     assert.equal((await api.request('/api/audit', { cookie: engSession.cookie })).status, 403);
     assert.equal((await api.request('/api/audit', { cookie: shiftSession.cookie })).status, 403);
+  } finally {
+    await api.close();
+  }
+});
+
+test('head and direction_lead roles: elevated project access, reopen and limits', async () => {
+  const api = await startApiServer();
+  try {
+    const admin = await api.login('admin', 'admin');
+    await createUser(api, admin.cookie, {
+      login: 'headuser',
+      password: 'headpass1',
+      role: 'head',
+      lastName: 'Начальников',
+      firstName: 'Николай',
+    });
+    const lead = await createUser(api, admin.cookie, {
+      login: 'leaduser',
+      password: 'leadpass1',
+      role: 'direction_lead',
+      lastName: 'Руководителев',
+      firstName: 'Роман',
+    });
+    const owner = await createUser(api, admin.cookie, {
+      login: 'owneruser',
+      password: 'ownerpass1',
+      role: 'developer',
+      lastName: 'Владельцев',
+      firstName: 'Олег',
+    });
+    const leadId = lead.data.user.id;
+    const ownerId = owner.data.user.id;
+    const headSession = await api.login('headuser', 'headpass1');
+    const leadSession = await api.login('leaduser', 'leadpass1');
+
+    // Direction lead can create directions/projects but cannot reopen or use admin tools.
+    const leadDirection = await createDirection(api, leadSession.cookie, {
+      name: 'Направление руководителя',
+      colorId: 'teal',
+    });
+    assert.equal(leadDirection.status, 201);
+    const directionId = leadDirection.data.direction.id;
+    const leadProject = await api.request('/api/projects', {
+      method: 'POST',
+      cookie: leadSession.cookie,
+      body: projectBody(directionId, leadId, [leadId], { name: 'Проект руководителя' }),
+    });
+    assert.equal(leadProject.status, 201);
+    const leadProjectId = leadProject.data.project.id;
+    const leadComplete = await api.request(`/api/projects/${leadProjectId}/complete`, {
+      method: 'POST',
+      cookie: leadSession.cookie,
+      body: { expectedVersion: leadProject.data.project.version },
+    });
+    assert.equal(leadComplete.status, 200);
+    const leadReopen = await api.request(`/api/projects/${leadProjectId}/reopen`, {
+      method: 'POST',
+      cookie: leadSession.cookie,
+      body: { expectedVersion: leadComplete.data.project.version },
+    });
+    assert.equal(leadReopen.status, 403);
+    assert.equal((await api.request('/api/audit', { cookie: leadSession.cookie })).status, 403);
+    assert.equal((await api.request('/api/users', { cookie: leadSession.cookie })).status, 403);
+
+    // Head can reopen (also someone else's project), edit/complete/delete any project and tasks.
+    const headReopen = await api.request(`/api/projects/${leadProjectId}/reopen`, {
+      method: 'POST',
+      cookie: headSession.cookie,
+      body: { expectedVersion: leadComplete.data.project.version },
+    });
+    assert.equal(headReopen.status, 200);
+
+    const ownerProject = await api.request('/api/projects', {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: projectBody(directionId, ownerId, [ownerId], { name: 'Проект сотрудника' }),
+    });
+    assert.equal(ownerProject.status, 201);
+    const ownerProjectId = ownerProject.data.project.id;
+    const headEdit = await api.request(`/api/projects/${ownerProjectId}`, {
+      method: 'PATCH',
+      cookie: headSession.cookie,
+      body: {
+        expectedVersion: ownerProject.data.project.version,
+        patch: { name: 'Изменён начальником' },
+      },
+    });
+    assert.equal(headEdit.status, 200);
+    const headComplete = await api.request(`/api/projects/${ownerProjectId}/complete`, {
+      method: 'POST',
+      cookie: headSession.cookie,
+      body: { expectedVersion: headEdit.data.project.version },
+    });
+    assert.equal(headComplete.status, 200);
+    const headReopenOther = await api.request(`/api/projects/${ownerProjectId}/reopen`, {
+      method: 'POST',
+      cookie: headSession.cookie,
+      body: { expectedVersion: headComplete.data.project.version },
+    });
+    assert.equal(headReopenOther.status, 200);
+    const headTask = await api.request(`/api/projects/${ownerProjectId}/tasks`, {
+      method: 'POST',
+      cookie: headSession.cookie,
+      body: taskBody(headReopenOther.data.project.version, { title: 'Задача начальника' }),
+    });
+    assert.equal(headTask.status, 201);
+    const headDeleteProject = await api.request(`/api/projects/${ownerProjectId}`, {
+      method: 'DELETE',
+      cookie: headSession.cookie,
+      body: { expectedVersion: headTask.data.project.version },
+    });
+    assert.equal(headDeleteProject.status, 200);
+    assert.equal((await api.request('/api/audit', { cookie: headSession.cookie })).status, 403);
+    assert.equal((await api.request('/api/users', { cookie: headSession.cookie })).status, 403);
   } finally {
     await api.close();
   }

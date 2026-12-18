@@ -2272,8 +2272,15 @@ export function createApiMiddleware(options = {}) {
       if (!existing) throw httpError(404, 'Проект не найден');
       const body = await readJsonBody(req);
       requireExpectedVersion(body.expectedVersion, existing.version, { currentProject: existing });
-      if (!isAdmin(auth.user) && existing.ownerId !== auth.user.id) {
-        throw httpError(403, 'Завершить проект может только владелец или администратор');
+      if (
+        !isAdmin(auth.user) &&
+        existing.ownerId !== auth.user.id &&
+        !hasCapability(auth.user, 'manageAnyProject')
+      ) {
+        throw httpError(
+          403,
+          'Завершить проект может владелец, начальник подразделения или администратор',
+        );
       }
       if (existing.completed) {
         sendJson(res, 200, { project: existing, revision: getRevisions() });
@@ -2310,7 +2317,13 @@ export function createApiMiddleware(options = {}) {
 
     const projectReopenMatch = pathname.match(/^\/api\/projects\/([^/]+)\/reopen$/);
     if (projectReopenMatch && method === 'POST') {
-      const auth = requireAdmin(req);
+      const auth = requireAuth(req);
+      if (!hasCapability(auth.user, 'reopenProject')) {
+        throw httpError(
+          403,
+          'Возвращать проект в работу могут администратор или начальник подразделения',
+        );
+      }
       const projectId = decodeURIComponent(projectReopenMatch[1]);
       const existing = getProject(projectId);
       if (!existing) throw httpError(404, 'Проект не найден');
@@ -2327,12 +2340,12 @@ export function createApiMiddleware(options = {}) {
         : existing.memberIds.includes(auth.user.id)
           ? auth.user.id
           : null;
-      const adminName =
+      const actorName =
         [auth.user.last_name, auth.user.first_name].filter(Boolean).join(' ') || auth.user.login;
       const reopenTask = {
         id: `task-${randomUUID()}`,
         title: 'Возврат проекта в работу',
-        description: `Проект «${existing.name}» возвращён в работу администратором ${adminName} ${formatDateIso(today)}.`,
+        description: `Проект «${existing.name}» возвращён в работу (${ROLE_LABELS_SERVER[roleOf(auth.user)] ?? auth.user.role}: ${actorName}) ${formatDateIso(today)}.`,
         baseCost: 5,
         startDate: today,
         endDate: nextEndDate,
@@ -2391,12 +2404,13 @@ export function createApiMiddleware(options = {}) {
       requireExpectedVersion(body.expectedVersion, project.version, { currentProject: project });
       if (
         !isAdmin(auth.user) &&
+        !hasCapability(auth.user, 'manageAnyProject') &&
         project.ownerId !== auth.user.id &&
         !project.memberIds.includes(auth.user.id)
       ) {
         throw httpError(
           403,
-          'Добавлять задачи могут участники проекта, владелец или администратор',
+          'Добавлять задачи могут участники проекта, владелец, начальник подразделения или администратор',
         );
       }
       const rawTask = {
@@ -2491,13 +2505,14 @@ export function createApiMiddleware(options = {}) {
       if (!existingTask) throw httpError(404, 'Задача не найдена');
       const canEdit =
         isAdmin(auth.user) ||
+        hasCapability(auth.user, 'manageAnyProject') ||
         project.ownerId === auth.user.id ||
         existingTask.creatorId === auth.user.id ||
         existingTask.assigneeIds.includes(auth.user.id);
       if (!canEdit) {
         throw httpError(
           403,
-          'Редактировать задачу может её владелец, исполнитель, владелец проекта или администратор',
+          'Редактировать задачу может её владелец, исполнитель, владелец проекта, начальник подразделения или администратор',
         );
       }
 
@@ -2505,17 +2520,18 @@ export function createApiMiddleware(options = {}) {
         if (!hasCapability(auth.user, 'deleteTask')) {
           throw httpError(
             403,
-            'Удалять задачи могут администратор, разработчик, инженер или владелец проекта',
+            'Удалять задачи могут администратор, начальник подразделения, руководитель направления, разработчик, инженер или владелец проекта',
           );
         }
         const canDelete =
           isAdmin(auth.user) ||
+          hasCapability(auth.user, 'manageAnyProject') ||
           project.ownerId === auth.user.id ||
           existingTask.creatorId === auth.user.id;
         if (!canDelete) {
           throw httpError(
             403,
-            'Удалить задачу может её владелец, владелец проекта или администратор',
+            'Удалить задачу может её владелец, владелец проекта, начальник подразделения или администратор',
           );
         }
         let updated;
@@ -2655,13 +2671,19 @@ export function createApiMiddleware(options = {}) {
       const body = await readJsonBody(req);
       requireExpectedVersion(body.expectedVersion, existing.version, { currentProject: existing });
       const isOwner = existing.ownerId === auth.user.id;
-      if (!isAdmin(auth.user) && !isOwner) {
-        throw httpError(403, 'Редактировать проект может только владелец или администратор');
+      if (!isAdmin(auth.user) && !isOwner && !hasCapability(auth.user, 'manageAnyProject')) {
+        throw httpError(
+          403,
+          'Редактировать проект может владелец, начальник подразделения или администратор',
+        );
       }
 
       if (method === 'DELETE') {
         if (!hasCapability(auth.user, 'deleteProject')) {
-          throw httpError(403, 'Удалять проекты могут администратор и разработчик');
+          throw httpError(
+            403,
+            'Удалять проекты могут администратор, начальник подразделения, руководитель направления и разработчик',
+          );
         }
         withTransaction(() => {
           deleteProjectRecord(projectId);

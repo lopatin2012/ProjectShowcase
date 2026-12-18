@@ -8,7 +8,9 @@ export const MAX_EMAIL_LENGTH = 120;
 export const MAX_AVATAR_DATA_LENGTH = 2_500_000;
 export const MIN_PASSWORD_LENGTH = 8;
 
-export const ASSIGNABLE_ROLES = ['developer', 'engineer', 'shift'];
+import { ASSIGNABLE_ROLES } from './roles.mjs';
+
+export { ASSIGNABLE_ROLES };
 
 const SCRYPT_KEYLEN = 64;
 

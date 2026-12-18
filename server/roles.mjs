@@ -9,3 +9,6 @@ export const ROLE_LABELS = Object.fromEntries(
   ROLE_MATRIX.roles.map((role) => [role.id, role.label]),
 );
 export const ROLE_CAPABILITIES = ROLE_MATRIX.capabilities;
+export const ASSIGNABLE_ROLES = ROLE_MATRIX.roles
+  .map((role) => role.id)
+  .filter((id) => id !== 'admin');

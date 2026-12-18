@@ -47,10 +47,10 @@ test('UI: notifications bell, audit log and role matrix in admin', {
       // Role matrix is available in the users panel.
       await page.locator('.role-matrix summary').click();
       await page.locator('.role-matrix__table').waitFor();
-      assert.match(
-        await page.locator('.role-matrix__table').textContent(),
-        /Создать проектДаДаДа—/,
-      );
+      const roleMatrixText = await page.locator('.role-matrix__table').textContent();
+      assert.match(roleMatrixText, /Нач\. подразд\./);
+      assert.match(roleMatrixText, /Рук\. направления/);
+      assert.match(roleMatrixText, /Создать проектДаДаДаДаДа—/);
 
       await createUserInAdmin(page, {
         login: 'ivan',

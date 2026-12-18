@@ -29,6 +29,8 @@ interface ProjectDetailProps {
   todayAnchor: number;
   viewerId: string;
   viewerIsAdmin: boolean;
+  canManageAnyProject: boolean;
+  canReopenCompletedProject: boolean;
   canDeleteProject: boolean;
   canDeleteTasks: boolean;
   onBack: () => void;
@@ -49,6 +51,8 @@ export function ProjectDetail({
   todayAnchor,
   viewerId,
   viewerIsAdmin,
+  canManageAnyProject,
+  canReopenCompletedProject,
   canDeleteProject,
   canDeleteTasks,
   onBack,
@@ -101,9 +105,9 @@ export function ProjectDetail({
   const members = accounts.filter(
     (account) => project.memberIds.includes(account.id) && account.id !== project.ownerId,
   );
-  const canManageProject = viewerIsAdmin || viewerId === project.ownerId;
+  const canManageProject = viewerIsAdmin || canManageAnyProject || viewerId === project.ownerId;
   const canCompleteProject = !project.completed && canManageProject;
-  const canReopenProject = project.completed && viewerIsAdmin;
+  const canReopenProject = project.completed && (viewerIsAdmin || canReopenCompletedProject);
   const canCreateTasks = canManageProject || project.memberIds.includes(viewerId);
 
   return (
@@ -375,6 +379,7 @@ export function ProjectDetail({
             accounts={accounts}
             viewerId={viewerId}
             viewerIsAdmin={viewerIsAdmin}
+            viewerCanManageAnyProject={canManageAnyProject}
             projectOwnerId={project.ownerId}
             canCreateTasks={canCreateTasks}
             canDeleteTasks={canDeleteTasks}

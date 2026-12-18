@@ -25,6 +25,7 @@ interface TaskTreeProps {
   accounts: AccountOption[];
   viewerId: string;
   viewerIsAdmin: boolean;
+  viewerCanManageAnyProject: boolean;
   projectOwnerId: string;
   canCreateTasks: boolean;
   canDeleteTasks: boolean;
@@ -39,6 +40,7 @@ export function TaskTree({
   accounts,
   viewerId,
   viewerIsAdmin,
+  viewerCanManageAnyProject,
   projectOwnerId,
   canCreateTasks,
   canDeleteTasks,
@@ -58,6 +60,7 @@ export function TaskTree({
           accounts={accounts}
           viewerId={viewerId}
           viewerIsAdmin={viewerIsAdmin}
+          viewerCanManageAnyProject={viewerCanManageAnyProject}
           projectOwnerId={projectOwnerId}
           canCreateTasks={canCreateTasks}
           canDeleteTasks={canDeleteTasks}
@@ -77,6 +80,7 @@ interface TaskNodeProps {
   accounts: AccountOption[];
   viewerId: string;
   viewerIsAdmin: boolean;
+  viewerCanManageAnyProject: boolean;
   projectOwnerId: string;
   canCreateTasks: boolean;
   canDeleteTasks: boolean;
@@ -92,6 +96,7 @@ function TaskNode({
   accounts,
   viewerId,
   viewerIsAdmin,
+  viewerCanManageAnyProject,
   projectOwnerId,
   canCreateTasks,
   canDeleteTasks,
@@ -109,12 +114,14 @@ function TaskNode({
   const assigneeIds = task.assigneeIds ?? (task.assigneeId ? [task.assigneeId] : []);
   const canToggle =
     viewerIsAdmin ||
+    viewerCanManageAnyProject ||
     viewerId === projectOwnerId ||
     (task.creatorId !== null && viewerId === task.creatorId) ||
     assigneeIds.includes(viewerId);
   const canDelete =
     canDeleteTasks &&
     (viewerIsAdmin ||
+      viewerCanManageAnyProject ||
       viewerId === projectOwnerId ||
       (task.creatorId !== null && viewerId === task.creatorId));
   const creator = task.creatorId
@@ -273,6 +280,7 @@ function TaskNode({
               accounts={accounts}
               viewerId={viewerId}
               viewerIsAdmin={viewerIsAdmin}
+              viewerCanManageAnyProject={viewerCanManageAnyProject}
               projectOwnerId={projectOwnerId}
               canCreateTasks={canCreateTasks}
               canDeleteTasks={canDeleteTasks}

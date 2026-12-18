@@ -772,6 +772,17 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 9 (роли «Начальник подразделения» и «Руководитель направления»):** в
+  `shared/role-matrix.json` добавлены роли `head` («Начальник подразделения») и `direction_lead`
+  («Руководитель направления»), capability `manageAnyProject`. `head`: создаёт направления/проекты,
+  редактирует/завершает/удаляет любые проекты и задачи, возвращает проект в работу
+  (`reopenProject`), без пользователей/аудита/бэкапов/изменения направлений. `direction_lead`:
+  уровень разработчика (создаёт направления/проекты, управляет своими проектами и задачами).
+  Сервер: `security.mjs` берёт `ASSIGNABLE_ROLES` из `server/roles.mjs` (shared JSON);
+  `api.mjs` использует `manageAnyProject`/`reopenProject` в проверках проектов/задач/возврата;
+  UI `Workspace`/`ProjectDetail`/`TaskTree`/`AdminPanel` (динамический select ролей), CSS-бейджи
+  `role-badge--head`/`--direction_lead`. Документация перегенерирована (`roles:doc`), тесты
+  `roles-audit-notifications.test.mjs` (29 серверных) и E2E обновлены.
 - **Итерация 8 (фильтр по конкретному году):** `ProjectPeriod` расширен шаблоном `year:${number}`;
   `getPeriodYear`, `getPeriodYears(projects, currentYear)` (текущий год, 4 предыдущих и все годы
   начала/окончания проектов, сортировка по убыванию), `getPeriodStartIso` возвращает `YYYY-01-01`;

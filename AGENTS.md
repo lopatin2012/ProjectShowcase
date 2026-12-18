@@ -124,6 +124,10 @@
   **Итерация 8:** `ProjectPeriod` поддерживает `year:${number}`; в `Workspace#board-period` есть
   optgroup «Конкретный год» (`getPeriodYears`), фильтр показывает проекты, пересекающие год
   (`startDate <= YYYY-12-31` и `endDate === null || endDate >= YYYY-01-01`).
+  **Итерация 9:** роли `head` («Начальник подразделения», capability `manageAnyProject` +
+  `reopenProject`) и `direction_lead` («Руководитель направления»); `ASSIGNABLE_ROLES` сервера
+  берётся из `shared/role-matrix.json` через `server/roles.mjs`; UI-проверки проектов/задач
+  учитывают `manageAnyProject`, возврат — `reopenProject`.
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.

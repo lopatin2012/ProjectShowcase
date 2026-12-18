@@ -4,6 +4,7 @@ import {
   type AccountOption,
   ADMIN_LOGIN,
   type AdminInfo,
+  ASSIGNABLE_ROLES,
   type AssignableRole,
   changePassword,
   createUser,
@@ -1374,9 +1375,11 @@ export function AdminPanel({
                       if (userSuccess) setUserSuccess('');
                     }}
                   >
-                    <option value="developer">Разработчик</option>
-                    <option value="engineer">Инженер</option>
-                    <option value="shift">Сменный</option>
+                    {ASSIGNABLE_ROLES.map((roleOption) => (
+                      <option key={roleOption} value={roleOption}>
+                        {ROLE_LABELS[roleOption]}
+                      </option>
+                    ))}
                   </select>
                 </div>
 

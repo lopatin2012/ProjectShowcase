@@ -13,6 +13,7 @@ export interface RoleCapabilities {
   manageDirections: boolean;
   reopenProject: boolean;
   backup: boolean;
+  manageAnyProject: boolean;
 }
 
 export function getRoleCapabilities(role: UserRole): RoleCapabilities {

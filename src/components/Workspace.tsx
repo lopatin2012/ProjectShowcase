@@ -240,7 +240,13 @@ export function Workspace({
 
   const handleCompleteProject = async () => {
     if (!selectedProject || selectedProject.completed) return;
-    if (!isAdmin && selectedProject.ownerId !== currentAccount.id) return;
+    if (
+      !isAdmin &&
+      !capabilities.manageAnyProject &&
+      selectedProject.ownerId !== currentAccount.id
+    ) {
+      return;
+    }
     try {
       const updated = await completeProject(selectedProject.id, selectedProject.version);
       replaceProject(updated);
@@ -250,7 +256,9 @@ export function Workspace({
   };
 
   const handleReopenProject = async () => {
-    if (!selectedProject || !isAdmin || !selectedProject.completed) return;
+    if (!selectedProject?.completed || (!isAdmin && !capabilities.reopenProject)) {
+      return;
+    }
     try {
       const updated = await reopenProject(selectedProject.id, selectedProject.version);
       replaceProject(updated);
@@ -288,6 +296,7 @@ export function Workspace({
     if (!task) return;
     const canToggle =
       isAdmin ||
+      capabilities.manageAnyProject ||
       selectedProject.ownerId === currentAccount.id ||
       (task.creatorId !== null && task.creatorId === currentAccount.id) ||
       task.assigneeIds.includes(currentAccount.id);
@@ -370,6 +379,8 @@ export function Workspace({
             todayAnchor={todayAnchor}
             viewerId={currentAccount.id}
             viewerIsAdmin={isAdmin}
+            canManageAnyProject={capabilities.manageAnyProject}
+            canReopenCompletedProject={capabilities.reopenProject}
             canDeleteProject={capabilities.deleteProject}
             canDeleteTasks={capabilities.deleteTask}
             onBack={() => setSelectedProjectId(null)}
