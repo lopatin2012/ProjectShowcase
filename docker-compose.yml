@@ -33,7 +33,7 @@ services:
       EMAIL_RETRY_BACKOFF_SECONDS: ${EMAIL_RETRY_BACKOFF_SECONDS:-60,300,900,3600}
       EMAIL_DIGEST_INTERVAL_MS: ${EMAIL_DIGEST_INTERVAL_MS:-1800000}
     ports:
-      - '127.0.0.1:${SHOWCASE_PORT:-4173}:4173'
+      - '0.0.0.0:${SHOWCASE_PORT:-4173}:4173'
     volumes:
       - showcase-data:/data
     healthcheck:
