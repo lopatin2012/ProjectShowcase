@@ -48,8 +48,13 @@ interface WorkspaceProps {
   onOpenAdmin: () => void;
   onLogout: () => void;
   notifications: AppNotification[];
+  notificationsTotal: number;
+  notificationsLoadingMore: boolean;
   onMarkNotificationRead: (notificationId: string) => void | Promise<void>;
   onMarkAllNotificationsRead: () => void | Promise<void>;
+  onDeleteNotification: (notificationId: string) => void | Promise<void>;
+  onClearReadNotifications: () => void | Promise<void>;
+  onLoadMoreNotifications: () => void | Promise<void>;
   onOpenNotification: (notification: AppNotification) => void | Promise<void>;
   focusProjectId: string | null;
   onFocusProjectConsumed: () => void;
@@ -86,8 +91,13 @@ export function Workspace({
   onOpenAdmin,
   onLogout,
   notifications,
+  notificationsTotal,
+  notificationsLoadingMore,
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
+  onDeleteNotification,
+  onClearReadNotifications,
+  onLoadMoreNotifications,
   onOpenNotification,
   focusProjectId,
   onFocusProjectConsumed,
@@ -301,8 +311,13 @@ export function Workspace({
         onOpenAdmin={isAdmin ? onOpenAdmin : undefined}
         onLogout={onLogout}
         notifications={notifications}
+        notificationsTotal={notificationsTotal}
+        notificationsLoadingMore={notificationsLoadingMore}
         onMarkNotificationRead={onMarkNotificationRead}
         onMarkAllNotificationsRead={onMarkAllNotificationsRead}
+        onDeleteNotification={onDeleteNotification}
+        onClearReadNotifications={onClearReadNotifications}
+        onLoadMoreNotifications={onLoadMoreNotifications}
         onOpenNotification={onOpenNotification}
       />
 

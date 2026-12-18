@@ -1,4 +1,4 @@
-FROM node:26-bookworm-slim AS build
+FROM node:24-bookworm-slim AS build
 
 WORKDIR /app
 
@@ -12,7 +12,7 @@ COPY server ./server
 
 RUN npm run build
 
-FROM node:26-bookworm-slim AS runtime
+FROM node:24-bookworm-slim AS runtime
 
 ENV NODE_ENV=production \
     PORT=4173 \
@@ -26,6 +26,7 @@ COPY --from=build /app/server ./server
 COPY scripts/backup-db.mjs ./scripts/backup-db.mjs
 COPY scripts/check-health.mjs ./scripts/check-health.mjs
 COPY scripts/check-backup-age.mjs ./scripts/check-backup-age.mjs
+COPY scripts/send-alert.mjs ./scripts/send-alert.mjs
 
 RUN mkdir -p /data /backups /state && chown -R node:node /data /backups /state /app
 

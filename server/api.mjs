@@ -48,6 +48,7 @@ const LEGACY_KEYS = {
 const MAX_BODY_BYTES = 32 * 1024 * 1024;
 const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
 const MAX_LOGIN_ATTEMPTS = 5;
+const MAX_LOGIN_IP_ATTEMPTS = 25;
 const LOGIN_WINDOW_MS = 10 * 60 * 1000;
 const SESSION_TTL_REMEMBER_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_TTL_SESSION_MS = 24 * 60 * 60 * 1000;
@@ -495,6 +496,19 @@ function openDatabase(dbPath) {
       last_error TEXT NOT NULL DEFAULT '',
       next_attempt_at TEXT NOT NULL DEFAULT ''
     );
+    CREATE TABLE IF NOT EXISTS notification_preferences (
+      user_id TEXT PRIMARY KEY,
+      in_app INTEGER NOT NULL DEFAULT 1,
+      email INTEGER NOT NULL DEFAULT 1,
+      muted_types TEXT NOT NULL DEFAULT '',
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS notification_dedupe (
+      user_id TEXT NOT NULL,
+      dedupe_key TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, dedupe_key)
+    );
   `);
 
   const userColumns = db
@@ -579,8 +593,11 @@ function openDatabase(dbPath) {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     listNotificationsByUser: db.prepare(`
-      SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ?
+      SELECT * FROM notifications WHERE user_id = ? ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?
     `),
+    countNotificationsByUser: db.prepare(
+      'SELECT COUNT(*) AS count FROM notifications WHERE user_id = ?',
+    ),
     getNotification: db.prepare('SELECT * FROM notifications WHERE id = ?'),
     markNotificationRead: db.prepare(
       'UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL',
@@ -591,12 +608,33 @@ function openDatabase(dbPath) {
     countUnreadNotifications: db.prepare(
       'SELECT COUNT(*) AS count FROM notifications WHERE user_id = ? AND read_at IS NULL',
     ),
+    deleteNotification: db.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?'),
+    deleteReadNotifications: db.prepare(
+      'DELETE FROM notifications WHERE user_id = ? AND read_at IS NOT NULL',
+    ),
     deleteUserNotifications: db.prepare('DELETE FROM notifications WHERE user_id = ?'),
     deleteAllNotifications: db.prepare('DELETE FROM notifications'),
     deleteOldNotifications: db.prepare('DELETE FROM notifications WHERE created_at < ?'),
     deleteOrphanNotifications: db.prepare(
       'DELETE FROM notifications WHERE user_id NOT IN (SELECT id FROM users)',
     ),
+    getNotificationPreferences: db.prepare(
+      'SELECT * FROM notification_preferences WHERE user_id = ?',
+    ),
+    upsertNotificationPreferences: db.prepare(`
+      INSERT INTO notification_preferences (user_id, in_app, email, muted_types, updated_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(user_id) DO UPDATE SET
+        in_app = excluded.in_app,
+        email = excluded.email,
+        muted_types = excluded.muted_types,
+        updated_at = excluded.updated_at
+    `),
+    insertNotificationDedupe: db.prepare(`
+      INSERT OR IGNORE INTO notification_dedupe (user_id, dedupe_key, created_at)
+      VALUES (?, ?, ?)
+    `),
+    deleteOldNotificationDedupe: db.prepare('DELETE FROM notification_dedupe WHERE created_at < ?'),
 
     insertOutbox: db.prepare(`
       INSERT INTO email_outbox (id, to_email, subject, text, created_at)
@@ -1111,10 +1149,49 @@ export function createApiMiddleware(options = {}) {
     };
   }
 
-  function loadNotificationsForUser(userId, limit = NOTIFICATIONS_LIMIT) {
+  const NOTIFICATION_TYPE_IDS = ['project', 'task', 'account', 'welcome', 'reminder'];
+
+  function loadNotificationsForUser(userId, limit = NOTIFICATIONS_LIMIT, offset = 0) {
+    const safeLimit = Math.min(
+      Math.max(1, Number(limit) || NOTIFICATIONS_LIMIT),
+      NOTIFICATIONS_LIMIT,
+    );
+    const safeOffset = Math.max(0, Number(offset) || 0);
     return statements.listNotificationsByUser
-      .all(userId, Math.min(Math.max(1, Number(limit) || NOTIFICATIONS_LIMIT), NOTIFICATIONS_LIMIT))
+      .all(userId, safeLimit, safeOffset)
       .map(mapNotificationRow);
+  }
+
+  function getNotificationPreferences(userId) {
+    const row = statements.getNotificationPreferences.get(userId);
+    return {
+      inApp: row ? row.in_app === 1 : true,
+      email: row ? row.email === 1 : true,
+      mutedTypes: row
+        ? String(row.muted_types || '')
+            .split(',')
+            .map((item) => item.trim())
+            .filter(Boolean)
+        : [],
+    };
+  }
+
+  function saveNotificationPreferences(userId, input) {
+    const current = getNotificationPreferences(userId);
+    const inApp = typeof input.inApp === 'boolean' ? input.inApp : current.inApp;
+    const email = typeof input.email === 'boolean' ? input.email : current.email;
+    const muted = Array.isArray(input.mutedTypes)
+      ? input.mutedTypes.filter((type) => NOTIFICATION_TYPE_IDS.includes(type))
+      : current.mutedTypes;
+    const mutedTypes = [...new Set(muted)];
+    statements.upsertNotificationPreferences.run(
+      userId,
+      inApp ? 1 : 0,
+      email ? 1 : 0,
+      mutedTypes.join(','),
+      nowIso(),
+    );
+    return { inApp, email, mutedTypes };
   }
 
   function createNotifications({
@@ -1125,6 +1202,7 @@ export function createApiMiddleware(options = {}) {
     projectId = '',
     taskId = '',
     actorId = '',
+    dedupeKey = '',
   }) {
     const recipients = [
       ...new Set(
@@ -1143,19 +1221,31 @@ export function createApiMiddleware(options = {}) {
       const user = statements.getUserById.get(userId);
       if (!user) continue;
       const createdAt = nowIso();
-      statements.insertNotification.run(
-        `notification-${randomUUID()}`,
-        userId,
-        type,
-        title,
-        message,
-        projectId,
-        taskId,
-        actorId,
-        createdAt,
-      );
-      created += 1;
-      if (mailEnabled && user.email) {
+      if (dedupeKey) {
+        const dedupeResult = statements.insertNotificationDedupe.run(userId, dedupeKey, createdAt);
+        if ((dedupeResult?.changes ?? 0) === 0) continue;
+      }
+      const isAlert = type === 'alert';
+      const preferences = isAlert
+        ? { inApp: true, email: false, mutedTypes: [] }
+        : getNotificationPreferences(userId);
+      if (preferences.mutedTypes.includes(type)) continue;
+      if (!preferences.inApp && !preferences.email) continue;
+      if (preferences.inApp) {
+        statements.insertNotification.run(
+          `notification-${randomUUID()}`,
+          userId,
+          type,
+          title,
+          message,
+          projectId,
+          taskId,
+          actorId,
+          createdAt,
+        );
+        created += 1;
+      }
+      if (mailEnabled && preferences.email && user.email) {
         const text = [message, appUrl ? `Открыть витрину: ${appUrl}` : '']
           .filter(Boolean)
           .join('\n\n');
@@ -1169,6 +1259,91 @@ export function createApiMiddleware(options = {}) {
       }
     }
     if (created > 0) bumpRevision('notifications_revision');
+    return created;
+  }
+
+  function generateDeadlineReminders(now = new Date()) {
+    const today = toLocalIsoDate(now);
+    const tomorrowDate = new Date(now);
+    tomorrowDate.setDate(tomorrowDate.getDate() + 1);
+    const tomorrow = toLocalIsoDate(tomorrowDate);
+    let created = 0;
+    const createReminder = (options) => {
+      created += createNotifications({
+        ...options,
+        type: 'reminder',
+        actorId: 'system',
+      });
+    };
+    for (const project of loadAllProjects()) {
+      if (!project.completed && project.endDate) {
+        const recipients = [project.ownerId, ...project.memberIds];
+        if (project.endDate < today) {
+          createReminder({
+            recipientIds: recipients,
+            title: 'Проект просрочен',
+            message: `Проект «${project.name}» просрочен: срок был ${formatDateIso(project.endDate)}.`,
+            projectId: project.id,
+            dedupeKey: `project-overdue:${project.id}:${today}`,
+          });
+        } else if (project.endDate === today) {
+          createReminder({
+            recipientIds: recipients,
+            title: 'Срок проекта сегодня',
+            message: `Проект «${project.name}» должен быть завершён сегодня.`,
+            projectId: project.id,
+            dedupeKey: `project-due:${project.id}:${project.endDate}`,
+          });
+        } else if (project.endDate === tomorrow) {
+          createReminder({
+            recipientIds: recipients,
+            title: 'Срок проекта завтра',
+            message: `Проект «${project.name}» должен быть завершён завтра.`,
+            projectId: project.id,
+            dedupeKey: `project-due:${project.id}:${project.endDate}`,
+          });
+        }
+      }
+      const visitTasks = (tasks) => {
+        for (const task of tasks) {
+          if (!task.completed) {
+            const assignees = (task.assigneeIds ?? []).filter(Boolean);
+            const baseRecipients = [...assignees, task.creatorId].filter(Boolean);
+            const recipients = baseRecipients.length > 0 ? baseRecipients : [project.ownerId];
+            if (task.endDate < today) {
+              createReminder({
+                recipientIds: recipients,
+                title: 'Задача просрочена',
+                message: `Задача «${task.title}» в проекте «${project.name}» просрочена: срок был ${formatDateIso(task.endDate)}.`,
+                projectId: project.id,
+                taskId: task.id,
+                dedupeKey: `task-overdue:${task.id}:${today}`,
+              });
+            } else if (task.endDate === today) {
+              createReminder({
+                recipientIds: recipients,
+                title: 'Срок задачи сегодня',
+                message: `Задача «${task.title}» в проекте «${project.name}» должна быть завершена сегодня.`,
+                projectId: project.id,
+                taskId: task.id,
+                dedupeKey: `task-due:${task.id}:${task.endDate}`,
+              });
+            } else if (task.endDate === tomorrow) {
+              createReminder({
+                recipientIds: recipients,
+                title: 'Срок задачи завтра',
+                message: `Задача «${task.title}» в проекте «${project.name}» должна быть завершена завтра.`,
+                projectId: project.id,
+                taskId: task.id,
+                dedupeKey: `task-due:${task.id}:${task.endDate}`,
+              });
+            }
+          }
+          visitTasks(task.children ?? []);
+        }
+      };
+      visitTasks(project.tasks);
+    }
     return created;
   }
 
@@ -1315,6 +1490,7 @@ export function createApiMiddleware(options = {}) {
     statements.deleteExpiredSessions.run(nowIsoValue);
     statements.deleteExpiredLoginAttempts.run(nowIsoValue);
     statements.deleteOrphanNotifications.run();
+    statements.deleteOldNotificationDedupe.run(cutoff(30));
     if (notificationRetentionDays > 0) {
       statements.deleteOldNotifications.run(cutoff(notificationRetentionDays));
     }
@@ -1339,6 +1515,21 @@ export function createApiMiddleware(options = {}) {
     }
   }, historyCleanupIntervalMs);
   historyCleanupTimer.unref?.();
+
+  const reminderIntervalMs = Math.max(60 * 1000, envNumber('REMINDER_INTERVAL_MS', 60 * 60 * 1000));
+  try {
+    generateDeadlineReminders();
+  } catch (error) {
+    console.error('[reminders] ошибка генерации напоминаний:', error);
+  }
+  const reminderTimer = setInterval(() => {
+    try {
+      generateDeadlineReminders();
+    } catch (error) {
+      console.error('[reminders] ошибка генерации напоминаний:', error);
+    }
+  }, reminderIntervalMs);
+  reminderTimer.unref?.();
 
   function getMailDiagnostics() {
     const config = getMailConfig();
@@ -1376,6 +1567,56 @@ export function createApiMiddleware(options = {}) {
         items: recent,
       },
     };
+  }
+
+  function normalizeAuditDateBound(raw, endOfDay) {
+    const value = String(raw || '').trim();
+    if (!value) return '';
+    if (/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+      return `${value}T${endOfDay ? '23:59:59.999' : '00:00:00.000'}Z`;
+    }
+    const parsed = new Date(value);
+    return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString();
+  }
+
+  function buildAuditFilter(url) {
+    const action = (url.searchParams.get('action') || '').trim();
+    const query = (url.searchParams.get('q') || '').trim().slice(0, 120);
+    const actor = (url.searchParams.get('actor') || '').trim().slice(0, 120);
+    const from = normalizeAuditDateBound(url.searchParams.get('from'), false);
+    const to = normalizeAuditDateBound(url.searchParams.get('to'), true);
+    const where = [];
+    const params = [];
+    if (action) {
+      where.push('action = ?');
+      params.push(action);
+    }
+    if (query) {
+      const like = `%${query}%`;
+      where.push(
+        '(summary LIKE ? OR actor_login LIKE ? OR actor_name LIKE ? OR entity_name LIKE ?)',
+      );
+      params.push(like, like, like, like);
+    }
+    if (actor) {
+      const like = `%${actor}%`;
+      where.push('(actor_login LIKE ? OR actor_name LIKE ?)');
+      params.push(like, like);
+    }
+    if (from) {
+      where.push('created_at >= ?');
+      params.push(from);
+    }
+    if (to) {
+      where.push('created_at <= ?');
+      params.push(to);
+    }
+    return { whereSql: where.length > 0 ? `WHERE ${where.join(' AND ')}` : '', params };
+  }
+
+  function csvCell(value) {
+    const text = value === null || value === undefined ? '' : String(value);
+    return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   }
 
   function withTransaction(fn) {
@@ -1830,32 +2071,48 @@ export function createApiMiddleware(options = {}) {
     return auth;
   }
 
-  function checkLoginRateLimit(req, loginLower) {
-    const key = `${clientIp(req, proxyConfig)}|${loginLower}`;
+  function getAttemptState(key) {
     const row = statements.getAttempt.get(key);
     const now = Date.now();
-    if (!row) return { key, row: null };
+    if (!row) return { key, row: null, now };
     if (new Date(row.reset_at).getTime() <= now) {
       statements.deleteAttempt.run(key);
-      return { key, row: null };
+      return { key, row: null, now };
     }
-    if (row.attempts >= MAX_LOGIN_ATTEMPTS) {
-      const retryAfter = Math.max(1, Math.ceil((new Date(row.reset_at).getTime() - now) / 1000));
-      throw Object.assign(
-        httpError(
-          429,
-          `Слишком много попыток входа. Попробуйте через ${Math.ceil(retryAfter / 60)} мин.`,
-        ),
-        { retryAfter },
-      );
-    }
-    return { key, row };
+    return { key, row, now };
   }
 
-  function registerFailedLogin(key, row) {
-    const attempts = (row?.attempts ?? 0) + 1;
-    const resetAt = row ? row.reset_at : new Date(Date.now() + LOGIN_WINDOW_MS).toISOString();
-    statements.upsertAttempt.run(key, attempts, resetAt);
+  function assertAttemptLimit(state, maxAttempts, messagePrefix) {
+    if (!state.row || state.row.attempts < maxAttempts) return;
+    const retryAfter = Math.max(
+      1,
+      Math.ceil((new Date(state.row.reset_at).getTime() - state.now) / 1000),
+    );
+    throw Object.assign(
+      httpError(429, `${messagePrefix} Попробуйте через ${Math.ceil(retryAfter / 60)} мин.`),
+      { retryAfter },
+    );
+  }
+
+  function checkLoginRateLimit(req, loginLower) {
+    const ip = clientIp(req, proxyConfig);
+    const loginState = getAttemptState(`${ip}|${loginLower}`);
+    const ipState = getAttemptState(`ip-limit|${ip}`);
+    assertAttemptLimit(loginState, MAX_LOGIN_ATTEMPTS, 'Слишком много попыток входа.');
+    assertAttemptLimit(
+      ipState,
+      MAX_LOGIN_IP_ATTEMPTS,
+      'Слишком много неудачных попыток входа с этого IP.',
+    );
+    return { login: loginState, ip: ipState };
+  }
+
+  function registerFailedLogin(state) {
+    const attempts = (state.row?.attempts ?? 0) + 1;
+    const resetAt = state.row
+      ? state.row.reset_at
+      : new Date(Date.now() + LOGIN_WINDOW_MS).toISOString();
+    statements.upsertAttempt.run(state.key, attempts, resetAt);
   }
 
   async function handleApi(req, res, url) {
@@ -1901,11 +2158,11 @@ export function createApiMiddleware(options = {}) {
         }
         throw error;
       }
-      const { key, row } = rateLimit;
       const user = statements.getUserByLoginLower.get(loginLower);
       const passwordOk = Boolean(user) && verifyPassword(password, user.password_hash);
       if (!user || !passwordOk) {
-        registerFailedLogin(key, row);
+        registerFailedLogin(rateLimit.login);
+        registerFailedLogin(rateLimit.ip);
         writeAudit(req, {
           actorLogin: loginLower,
           action: 'auth.login_failed',
@@ -1914,7 +2171,7 @@ export function createApiMiddleware(options = {}) {
         });
         throw httpError(401, 'Неверный логин или пароль');
       }
-      statements.deleteAttempt.run(key);
+      statements.deleteAttempt.run(rateLimit.login.key);
       writeAudit(req, {
         actor: user,
         action: 'auth.login',
@@ -2229,10 +2486,48 @@ export function createApiMiddleware(options = {}) {
     /* ── Notifications (current user) ─────────────────────────── */
     if (pathname === '/api/notifications' && method === 'GET') {
       const auth = requireAuth(req);
-      const limit = Number(url.searchParams.get('limit')) || 50;
-      const notifications = loadNotificationsForUser(auth.user.id, limit);
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const notifications = loadNotificationsForUser(auth.user.id, limit, offset);
+      const total = statements.countNotificationsByUser.get(auth.user.id)?.count ?? 0;
       const unreadCount = statements.countUnreadNotifications.get(auth.user.id)?.count ?? 0;
-      sendJson(res, 200, { notifications, unreadCount, revision: getRevisions() });
+      sendJson(res, 200, {
+        notifications,
+        unreadCount,
+        total,
+        limit,
+        offset,
+        revision: getRevisions(),
+      });
+      return;
+    }
+
+    if (pathname === '/api/notifications/preferences' && method === 'GET') {
+      const auth = requireAuth(req);
+      sendJson(res, 200, {
+        preferences: getNotificationPreferences(auth.user.id),
+        availableTypes: NOTIFICATION_TYPE_IDS,
+      });
+      return;
+    }
+
+    if (pathname === '/api/notifications/preferences' && method === 'PATCH') {
+      const auth = requireAuth(req);
+      const body = await readJsonBody(req);
+      const preferences = saveNotificationPreferences(auth.user.id, body);
+      writeAudit(req, {
+        actor: auth.user,
+        action: 'notification.preferences_updated',
+        entityType: 'user',
+        entityId: auth.user.id,
+        entityName: auth.user.login,
+        summary: `Обновлены настройки уведомлений: ${auth.user.login}`,
+        details: preferences,
+      });
+      sendJson(res, 200, {
+        preferences,
+        availableTypes: NOTIFICATION_TYPE_IDS,
+      });
       return;
     }
 
@@ -2243,6 +2538,22 @@ export function createApiMiddleware(options = {}) {
       sendJson(res, 200, {
         ok: true,
         unreadCount: 0,
+        total: statements.countNotificationsByUser.get(auth.user.id)?.count ?? 0,
+        revision: getRevisions(),
+      });
+      return;
+    }
+
+    if (pathname === '/api/notifications/clear-read' && method === 'POST') {
+      const auth = requireAuth(req);
+      const result = statements.deleteReadNotifications.run(auth.user.id);
+      const removed = result?.changes ?? 0;
+      if (removed > 0) bumpRevision('notifications_revision');
+      sendJson(res, 200, {
+        ok: true,
+        removed,
+        unreadCount: statements.countUnreadNotifications.get(auth.user.id)?.count ?? 0,
+        total: statements.countNotificationsByUser.get(auth.user.id)?.count ?? 0,
         revision: getRevisions(),
       });
       return;
@@ -2265,6 +2576,25 @@ export function createApiMiddleware(options = {}) {
       sendJson(res, 200, {
         notification: mapNotificationRow(updated),
         unreadCount,
+        total: statements.countNotificationsByUser.get(auth.user.id)?.count ?? 0,
+        revision: getRevisions(),
+      });
+      return;
+    }
+
+    const notificationDeleteMatch = pathname.match(/^\/api\/notifications\/([^/]+)$/);
+    if (notificationDeleteMatch && method === 'DELETE') {
+      const auth = requireAuth(req);
+      const notificationId = decodeURIComponent(notificationDeleteMatch[1]);
+      const result = statements.deleteNotification.run(notificationId, auth.user.id);
+      if ((result?.changes ?? 0) === 0) {
+        throw httpError(404, 'Уведомление не найдено');
+      }
+      bumpRevision('notifications_revision');
+      sendJson(res, 200, {
+        ok: true,
+        unreadCount: statements.countUnreadNotifications.get(auth.user.id)?.count ?? 0,
+        total: statements.countNotificationsByUser.get(auth.user.id)?.count ?? 0,
         revision: getRevisions(),
       });
       return;
@@ -2275,34 +2605,96 @@ export function createApiMiddleware(options = {}) {
       requireAdmin(req);
       const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50));
       const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
-      const action = (url.searchParams.get('action') || '').trim();
-      const query = (url.searchParams.get('q') || '').trim().slice(0, 120);
-      const where = [];
-      const params = [];
-      if (action) {
-        where.push('action = ?');
-        params.push(action);
-      }
-      if (query) {
-        const like = `%${query}%`;
-        where.push(
-          '(summary LIKE ? OR actor_login LIKE ? OR actor_name LIKE ? OR entity_name LIKE ?)',
-        );
-        params.push(like, like, like, like);
-      }
-      const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+      const filter = buildAuditFilter(url);
       const total =
-        db.prepare(`SELECT COUNT(*) AS count FROM audit_log ${whereSql}`).get(...params)?.count ??
-        0;
+        db
+          .prepare(`SELECT COUNT(*) AS count FROM audit_log ${filter.whereSql}`)
+          .get(...filter.params)?.count ?? 0;
       const entries = db
-        .prepare(`SELECT * FROM audit_log ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
-        .all(...params, limit, offset)
+        .prepare(`SELECT * FROM audit_log ${filter.whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
+        .all(...filter.params, limit, offset)
         .map(mapAuditRow);
       const actions = db
         .prepare('SELECT DISTINCT action FROM audit_log ORDER BY action')
         .all()
         .map((row) => row.action);
       sendJson(res, 200, { entries, total, limit, offset, actions });
+      return;
+    }
+
+    if (pathname === '/api/audit/export' && method === 'GET') {
+      const auth = requireAdmin(req);
+      const format = (url.searchParams.get('format') || 'csv').toLowerCase();
+      if (format !== 'csv' && format !== 'json') {
+        throw httpError(400, 'Формат экспорта должен быть csv или json');
+      }
+      const filter = buildAuditFilter(url);
+      const entries = db
+        .prepare(`SELECT * FROM audit_log ${filter.whereSql} ORDER BY id DESC LIMIT 10000`)
+        .all(...filter.params)
+        .map(mapAuditRow);
+      writeAudit(req, {
+        actor: auth.user,
+        action: 'audit.exported',
+        entityType: 'audit',
+        entityName: format,
+        summary: `Экспорт журнала аудита (${format.toUpperCase()}, записей: ${entries.length})`,
+        details: { format, entries: entries.length },
+      });
+      const stamp = todayIso();
+      res.statusCode = 200;
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      if (format === 'json') {
+        res.setHeader('Content-Type', 'application/json; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="showcase-audit-${stamp}.json"`);
+        res.end(
+          JSON.stringify(
+            {
+              exportedAt: nowIso(),
+              total: entries.length,
+              entries,
+            },
+            null,
+            2,
+          ),
+        );
+      } else {
+        const header = [
+          'createdAt',
+          'actorLogin',
+          'actorName',
+          'action',
+          'summary',
+          'entityType',
+          'entityId',
+          'entityName',
+          'ip',
+          'details',
+        ];
+        const lines = [header.join(',')];
+        for (const entry of entries) {
+          lines.push(
+            [
+              entry.createdAt,
+              entry.actorLogin,
+              entry.actorName,
+              entry.action,
+              entry.summary,
+              entry.entityType,
+              entry.entityId,
+              entry.entityName,
+              entry.ip,
+              JSON.stringify(entry.details ?? {}),
+            ]
+              .map(csvCell)
+              .join(','),
+          );
+        }
+        res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+        res.setHeader('Content-Disposition', `attachment; filename="showcase-audit-${stamp}.csv"`);
+        res.end(`\ufeff${lines.join('\r\n')}\r\n`);
+      }
       return;
     }
 
@@ -2605,7 +2997,8 @@ export function createApiMiddleware(options = {}) {
       sendJson(res, 200, {
         projects: loadAllProjects(),
         directions: loadDirections(),
-        notifications: loadNotificationsForUser(auth.user.id),
+        notifications: loadNotificationsForUser(auth.user.id, NOTIFICATIONS_LIMIT, 0),
+        notificationsTotal: statements.countNotificationsByUser.get(auth.user.id)?.count ?? 0,
         revision: getRevisions(),
       });
       return;
@@ -3346,6 +3739,31 @@ export function createApiMiddleware(options = {}) {
       if (status >= 500) {
         console.error(`[api] ${req.method} ${req.url}:`, error);
       }
+      if (status === 403 || status === 400) {
+        try {
+          const auth = getAuth(req);
+          const message = error instanceof Error ? error.message : String(error);
+          writeAudit(req, {
+            actor: auth?.user ?? null,
+            actorLogin: auth?.user?.login ?? '',
+            action: status === 403 ? 'security.access_denied' : 'validation.error',
+            entityType: 'api',
+            entityName: `${req.method} ${url.pathname}`,
+            summary:
+              status === 403
+                ? `Доступ запрещён: ${req.method} ${url.pathname}`
+                : `Ошибка валидации: ${req.method} ${url.pathname}`,
+            details: {
+              method: req.method,
+              path: url.pathname,
+              status,
+              error: message.slice(0, 300),
+            },
+          });
+        } catch {
+          // audit logging must never mask the original API error
+        }
+      }
       const headers = {};
       if (status === 429 && error.retryAfter) headers['Retry-After'] = String(error.retryAfter);
       sendJson(
@@ -3363,10 +3781,12 @@ export function createApiMiddleware(options = {}) {
   middleware.close = () => {
     clearInterval(outboxTimer);
     clearInterval(historyCleanupTimer);
+    clearInterval(reminderTimer);
     db.close();
   };
   middleware.db = db;
   middleware.cleanupHistory = cleanupHistory;
   middleware.processEmailOutbox = processEmailOutbox;
+  middleware.generateDeadlineReminders = generateDeadlineReminders;
   return middleware;
 }

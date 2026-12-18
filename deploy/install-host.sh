@@ -28,6 +28,8 @@ cp "${SOURCE_DIR}/Caddyfile" "${APP_DIR}/Caddyfile"
 cp "${SOURCE_DIR}/scripts/deploy-host.sh" "${APP_DIR}/scripts/deploy-host.sh"
 cp "${SOURCE_DIR}/scripts/backup-db.mjs" "${APP_DIR}/scripts/backup-db.mjs"
 cp "${SOURCE_DIR}/scripts/check-health.mjs" "${APP_DIR}/scripts/check-health.mjs"
+cp "${SOURCE_DIR}/scripts/check-backup-age.mjs" "${APP_DIR}/scripts/check-backup-age.mjs"
+cp "${SOURCE_DIR}/scripts/send-alert.mjs" "${APP_DIR}/scripts/send-alert.mjs"
 cp "${SOURCE_DIR}/deploy/project-showcase.service" "${APP_DIR}/deploy/project-showcase.service"
 chmod +x "${APP_DIR}/scripts/deploy-host.sh"
 

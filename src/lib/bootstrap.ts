@@ -19,6 +19,7 @@ let bootstrapAccounts: AccountOption[] = [];
 let bootstrapProjects: ProjectRecord[] = [];
 let bootstrapDirections: DirectionRecord[] = [];
 let bootstrapNotifications: AppNotification[] = [];
+let bootstrapNotificationsTotal = 0;
 let bootstrapDefaultAdminPassword = false;
 
 export function getBootstrapSession(): Session | null {
@@ -39,6 +40,10 @@ export function getBootstrapDirections(): DirectionRecord[] {
 
 export function getBootstrapNotifications(): AppNotification[] {
   return bootstrapNotifications;
+}
+
+export function getBootstrapNotificationsTotal(): number {
+  return bootstrapNotificationsTotal;
 }
 
 export function getBootstrapDefaultAdminPassword(): boolean {
@@ -67,6 +72,7 @@ export async function bootstrapApp(): Promise<void> {
     bootstrapProjects = data.projects;
     bootstrapDirections = data.directions;
     bootstrapNotifications = data.notifications ?? [];
+    bootstrapNotificationsTotal = data.notificationsTotal ?? bootstrapNotifications.length;
     clearSyncNotice();
   } catch {
     showSyncNotice('Не удалось загрузить данные с сервера.', 'offline');

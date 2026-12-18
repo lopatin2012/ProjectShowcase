@@ -14,8 +14,13 @@ interface AppHeaderProps {
   onOpenAdmin?: () => void;
   onBackToProjects?: () => void;
   notifications?: AppNotification[];
+  notificationsTotal?: number;
+  notificationsLoadingMore?: boolean;
   onMarkNotificationRead?: (notificationId: string) => void | Promise<void>;
   onMarkAllNotificationsRead?: () => void | Promise<void>;
+  onDeleteNotification?: (notificationId: string) => void | Promise<void>;
+  onClearReadNotifications?: () => void | Promise<void>;
+  onLoadMoreNotifications?: () => void | Promise<void>;
   onOpenNotification?: (notification: AppNotification) => void | Promise<void>;
 }
 
@@ -28,8 +33,13 @@ export function AppHeader({
   onOpenAdmin,
   onBackToProjects,
   notifications = [],
+  notificationsTotal = notifications.length,
+  notificationsLoadingMore = false,
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
+  onDeleteNotification,
+  onClearReadNotifications,
+  onLoadMoreNotifications,
   onOpenNotification,
 }: AppHeaderProps) {
   const displayName = getAccountDisplayName(currentAccount);
@@ -52,8 +62,13 @@ export function AppHeader({
       <div className="app-header__actions">
         <NotificationsMenu
           notifications={notifications}
+          total={notificationsTotal}
+          loadingMore={notificationsLoadingMore}
           onMarkRead={onMarkNotificationRead ?? (() => undefined)}
           onMarkAllRead={onMarkAllNotificationsRead ?? (() => undefined)}
+          onDelete={onDeleteNotification ?? (() => undefined)}
+          onClearRead={onClearReadNotifications ?? (() => undefined)}
+          onLoadMore={onLoadMoreNotifications ?? (() => undefined)}
           onOpenNotification={onOpenNotification ?? (() => undefined)}
         />
 

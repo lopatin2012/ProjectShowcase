@@ -24,8 +24,23 @@ export interface BootstrapData {
   projects: ProjectRecord[];
   directions: DirectionRecord[];
   notifications: AppNotification[];
+  notificationsTotal?: number;
   revision: Revision;
 }
+
+export interface NotificationPreferences {
+  inApp: boolean;
+  email: boolean;
+  mutedTypes: string[];
+}
+
+export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
+  project: 'Проекты',
+  task: 'Задачи',
+  account: 'Учётная запись',
+  welcome: 'Приветствие',
+  reminder: 'Напоминания о сроках',
+};
 
 export class ApiError extends Error {
   status: number;
@@ -146,12 +161,16 @@ export async function fetchRevision(): Promise<Revision> {
   return data.revision;
 }
 
-export async function fetchNotifications(): Promise<{
+export async function fetchNotifications(
+  limit = 50,
+  offset = 0,
+): Promise<{
   notifications: AppNotification[];
   unreadCount: number;
+  total: number;
 }> {
-  return apiRequest<{ notifications: AppNotification[]; unreadCount: number }>(
-    '/api/notifications',
+  return apiRequest<{ notifications: AppNotification[]; unreadCount: number; total: number }>(
+    `/api/notifications?limit=${limit}&offset=${offset}`,
     undefined,
     { trackRevision: false },
   );
@@ -160,19 +179,71 @@ export async function fetchNotifications(): Promise<{
 export async function markNotificationRead(notificationId: string): Promise<{
   notification: AppNotification;
   unreadCount: number;
+  total: number;
 }> {
-  return apiRequest<{ notification: AppNotification; unreadCount: number }>(
+  return apiRequest<{ notification: AppNotification; unreadCount: number; total: number }>(
     `/api/notifications/${encodeURIComponent(notificationId)}/read`,
     { method: 'POST' },
     { trackRevision: false },
   );
 }
 
-export async function markAllNotificationsRead(): Promise<{ ok: boolean; unreadCount: number }> {
-  return apiRequest<{ ok: boolean; unreadCount: number }>(
+export async function markAllNotificationsRead(): Promise<{
+  ok: boolean;
+  unreadCount: number;
+  total: number;
+}> {
+  return apiRequest<{ ok: boolean; unreadCount: number; total: number }>(
     '/api/notifications/read-all',
     {
       method: 'POST',
+    },
+    { trackRevision: false },
+  );
+}
+
+export async function deleteNotification(
+  notificationId: string,
+): Promise<{ ok: boolean; unreadCount: number; total: number }> {
+  return apiRequest<{ ok: boolean; unreadCount: number; total: number }>(
+    `/api/notifications/${encodeURIComponent(notificationId)}`,
+    { method: 'DELETE' },
+    { trackRevision: false },
+  );
+}
+
+export async function clearReadNotifications(): Promise<{
+  ok: boolean;
+  removed: number;
+  unreadCount: number;
+  total: number;
+}> {
+  return apiRequest<{ ok: boolean; removed: number; unreadCount: number; total: number }>(
+    '/api/notifications/clear-read',
+    { method: 'POST' },
+    { trackRevision: false },
+  );
+}
+
+export async function fetchNotificationPreferences(): Promise<{
+  preferences: NotificationPreferences;
+  availableTypes: string[];
+}> {
+  return apiRequest<{ preferences: NotificationPreferences; availableTypes: string[] }>(
+    '/api/notifications/preferences',
+    undefined,
+    { trackRevision: false },
+  );
+}
+
+export async function updateNotificationPreferences(
+  patch: Partial<NotificationPreferences>,
+): Promise<{ preferences: NotificationPreferences; availableTypes: string[] }> {
+  return apiRequest<{ preferences: NotificationPreferences; availableTypes: string[] }>(
+    '/api/notifications/preferences',
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
     },
     { trackRevision: false },
   );
@@ -229,6 +300,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'mail.test_failed': 'Ошибка теста почты',
   'mail.outbox_retried': 'Повтор очереди писем',
   'mail.outbox_failed': 'Письмо не отправлено',
+  'notification.preferences_updated': 'Настройки уведомлений',
+  'audit.exported': 'Экспорт аудита',
+  'security.access_denied': 'Отказ доступа',
+  'validation.error': 'Ошибка валидации',
 };
 
 export interface MailOutboxItem {
@@ -290,19 +365,56 @@ export async function retryMailOutbox(): Promise<{
   );
 }
 
-export async function fetchAuditLog(params: {
-  limit?: number;
-  offset?: number;
+export interface AuditFilterParams {
   action?: string;
   query?: string;
-}): Promise<AuditResponse> {
+  actor?: string;
+  from?: string;
+  to?: string;
+}
+
+function buildAuditSearch(params: AuditFilterParams & { limit?: number; offset?: number }): string {
   const search = new URLSearchParams();
   if (params.limit) search.set('limit', String(params.limit));
   if (params.offset) search.set('offset', String(params.offset));
   if (params.action) search.set('action', params.action);
   if (params.query) search.set('q', params.query);
-  const suffix = search.toString() ? `?${search.toString()}` : '';
-  return apiRequest<AuditResponse>(`/api/audit${suffix}`, undefined, { trackRevision: false });
+  if (params.actor) search.set('actor', params.actor);
+  if (params.from) search.set('from', params.from);
+  if (params.to) search.set('to', params.to);
+  return search.toString();
+}
+
+export async function fetchAuditLog(
+  params: AuditFilterParams & { limit?: number; offset?: number },
+): Promise<AuditResponse> {
+  const search = buildAuditSearch(params);
+  return apiRequest<AuditResponse>(`/api/audit${search ? `?${search}` : ''}`, undefined, {
+    trackRevision: false,
+  });
+}
+
+export async function downloadAuditExport(
+  format: 'csv' | 'json',
+  params: AuditFilterParams,
+): Promise<Blob> {
+  const search = buildAuditSearch(params);
+  const query = search ? `format=${format}&${search}` : `format=${format}`;
+  const response = await fetch(`/api/audit/export?${query}`, {
+    credentials: 'same-origin',
+    cache: 'no-store',
+  });
+  if (!response.ok) {
+    let message = `Не удалось экспортировать журнал (${response.status})`;
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload?.error) message = payload.error;
+    } catch {
+      // ignore parse errors
+    }
+    throw new ApiError(message, response.status);
+  }
+  return response.blob();
 }
 
 export async function createProject(data: ProjectInput): Promise<ProjectRecord> {

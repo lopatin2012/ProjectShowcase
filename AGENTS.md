@@ -101,6 +101,14 @@
   и `EMAIL_RETRY_BACKOFF_SECONDS` (60,300,900,3600) — backoff, после 5 попыток in-app/audit/email
   алерт админу (`mail.outbox_failed`). `backup-db.mjs` проверяет `PRAGMA integrity_check` и копирует
   в `BACKUP_OFFSITE_DIR`; `check-backup-age.mjs` проверяет целостность, таблицы и админа в копии.
+  **Итерация 4:** общий лимит входа `MAX_LOGIN_IP_ATTEMPTS=25` на IP + 5 на IP+логин; Node 24
+  в Dockerfile/CI; job `container-smoke` (Caddy validate, compose config, docker run health/login/
+  bootstrap) перед публикацией образа; `deploy-host.sh` делает pre-deploy бэкап, шлёт алерты
+  через `send-alert.mjs` и откатывает образ по `PREV_IMAGE_ID`; уведомления — `notification_preferences`,
+  `notification_dedupe`, `generateDeadlineReminders` (`REMINDER_INTERVAL_MS`), delete/clear-read/
+  pagination/preferences API, настройки/фильтр в `NotificationsMenu`, `document.title`; аудит —
+  фильтры `actor`/`from`/`to`, `GET /api/audit/export?format=csv|json`, запись `400`/`403` в
+  middleware catch, UI экспорт/детали. Тесты — `tests/server/notifications-audit.test.mjs`.
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.

@@ -70,6 +70,14 @@ test('UI: notifications bell, audit log and role matrix in admin', {
     const auditText = await page.locator('.audit-list').textContent();
     assert.match(auditText, /Создан проект/);
     assert.match(auditText, /Создан пользователь/);
+    await page.locator('#audit-actor').waitFor();
+    await page.locator('#audit-period').waitFor();
+    await page.getByRole('button', { name: 'Экспорт CSV' }).waitFor();
+    await page.getByRole('button', { name: 'Экспорт JSON' }).waitFor();
+    const detailsToggle = page.locator('.audit-row__details-toggle').first();
+    await detailsToggle.waitFor();
+    await detailsToggle.click();
+    await page.locator('.audit-row__details').first().waitFor();
     await page.locator('#audit-action').selectOption('project.created');
     await page.getByRole('button', { name: 'Применить' }).click();
     await page.waitForFunction(() => {
@@ -84,12 +92,18 @@ test('UI: notifications bell, audit log and role matrix in admin', {
     await page.locator('#password').fill('ivanpass1');
     await page.locator('button[type="submit"]').click();
     await page.locator('.workspace-shell').waitFor({ timeout: 15_000 });
+    assert.match(await page.title(), /^\(\d+\) Витрина проектов/);
     const bell = page.locator('.notifications-menu__trigger');
     await bell.waitFor();
     assert.match((await bell.getAttribute('aria-label')) ?? '', /непрочитанных/);
     await page.locator('.notifications-menu__badge').waitFor();
     await bell.click();
     await page.locator('.notifications-panel').waitFor();
+    await page.getByRole('button', { name: 'Только непрочитанные' }).waitFor();
+    await page.getByRole('button', { name: 'Настройки уведомлений' }).click();
+    await page.locator('.notifications-settings').waitFor();
+    await page.locator('.notifications-settings').getByText('Показывать в интерфейсе').waitFor();
+    await page.getByRole('button', { name: 'Настройки уведомлений' }).click();
     const notificationsText = await page.locator('.notifications-list').textContent();
     assert.match(notificationsText, /Добро пожаловать/);
     assert.match(notificationsText, /Новый проект/);
@@ -101,6 +115,7 @@ test('UI: notifications bell, audit log and role matrix in admin', {
     await bell.click();
     await page.getByRole('button', { name: 'Прочитать все' }).click();
     await page.locator('.notifications-menu__badge').waitFor({ state: 'detached' });
+    await page.waitForFunction(() => document.title === 'Витрина проектов');
     await bell.click();
 
     assert.deepEqual(errors, [], `no page errors: ${errors.join('\n')}`);

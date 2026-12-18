@@ -681,6 +681,51 @@ processEmailOutbox` для тестов.
     `/api/accounts`, `check-backup-age` (fresh/stale/missing/corrupt), `backup-db.mjs` (integrity +
     offsite), backoff + алерт после 5 попыток; `tests/server/mailer.test.mjs` — отказ plaintext при
     `SMTP_REQUIRE_TLS` по умолчанию. Всего 19 серверных тестов + 3 E2E.
+- **Итерация 4 (оставшиеся рекомендованные пункты):**
+  - **Rate limit:** к лимиту 5 попыток на IP+логин добавлен общий лимит `MAX_LOGIN_IP_ATTEMPTS = 25`
+    неудачных попыток за 10 мин на IP (ключ `ip-limit|<ip>`, отдельный от ключа `ip|login`);
+    `checkLoginRateLimit` проверяет оба, `registerFailedLogin` инкрементит оба, успешный вход чистит
+    только ключ логина; сообщение при IP-лимите содержит «с этого IP».
+  - **Node/CI:** `Dockerfile` возвращён на `node:24-bookworm-slim` (совпадает с CI, `.nvmrc`,
+    `engines`). В `ci-cd.yml` добавлена job `container-smoke` (после `build-test`): `caddy validate`
+    Caddyfile, `docker compose config --quiet`, `docker build`, запуск контейнера, проверка
+    `/api/health` (`ok:true`, нет `path`), логина admin/admin и `/api/bootstrap`; job `docker` теперь
+    `needs: [build-test, container-smoke]`, deploy зависит от docker.
+  - **Деплой:** `scripts/send-alert.mjs` (CLI-обёртка `sendAlert`, вызывается в образе через
+    `docker compose run --rm --no-deps --entrypoint node backup scripts/send-alert.mjs`). `scripts/deploy-host.sh`
+    перед обновлением делает pre-deploy бэкап (`docker compose run ... backup scripts/backup-db.mjs`,
+    можно пропустить `DEPLOY_SKIP_BACKUP=true`; ошибка бэкапа останавливает деплой и шлёт алерт),
+    запоминает `IMAGE_REF` и `PREV_IMAGE_ID` контейнера showcase; при ошибке `docker compose pull`
+    шлёт алерт и продолжает на локальных образах; при неудачном `up`/healthcheck перетегирует
+    предыдущий image ID в `IMAGE_REF`, пересоздаёт стек и снова проверяет health (алерты о откате/
+    провале отката). `install-host.sh` и deploy-workflow копируют/загружают
+    `check-backup-age.mjs` и `send-alert.mjs`.
+  - **Уведомления:** таблицы `notification_preferences` (`in_app`, `email`, `muted_types`) и
+    `notification_dedupe` (`user_id`, `dedupe_key`, `created_at`; чистка в `cleanupHistory` >30 дней).
+    `createNotifications` принимает `dedupeKey`, уважает prefs (muted types, inApp/email отдельно;
+    алерты `alert` всегда in-app) и возвращает число созданных in-app. API:
+    `GET /api/notifications?limit=&offset=` (теперь с `total`), `DELETE /api/notifications/:id`,
+    `POST /api/notifications/clear-read`, `GET|PATCH /api/notifications/preferences` (аудит
+    `notification.preferences_updated`). `generateDeadlineReminders()` запускается при старте и раз
+    в `REMINDER_INTERVAL_MS` (по умолчанию час; `middleware.generateDeadlineReminders` для тестов):
+    задачи/проекты со сроком сегодня, завтра или просроченные → уведомления `reminder` с dedupe
+    ключами (`task-due:<id>:<endDate>`, `task-overdue:<id>:<today>`, аналогично проектам);
+    получатели — исполнители+создатель (fallback владелец проекта) / владелец+участники проекта.
+    Bootstrap отдаёт `notificationsTotal`; UI `NotificationsMenu` — фильтр «Только непрочитанные»,
+    удаление, «Очистить прочитанные», «Показать ещё», настройки in-app/email/категорий;
+    `App` показывает число непрочитанных в `document.title` (`(N) Витрина проектов`).
+  - **Аудит:** `buildAuditFilter(url)` поддерживает `action`, `q`, `actor` (LIKE по логину/ФИО),
+    `from`/`to` (ISO date или timestamp; date-only expands до начала/конца UTC-дня). Новый
+    `GET /api/audit/export?format=csv|json` (admin-only, attachment, CSV с BOM, аудит
+    `audit.exported`). Middleware в catch для `400`/`403` пишет `validation.error`/
+    `security.access_denied` (actor из cookie, method/path/status/error в details); не маскирует
+    исходную ошибку. UI админки: фильтры автор/период, кнопки экспорта CSV/JSON, раскрытие
+    `entry.details` (`.audit-row__details-toggle`/`.audit-row__details`). В `dataApi.ts` —
+    `downloadAuditExport`, `AuditFilterParams`, подписи новых действий.
+  - **Тесты:** новый `tests/server/notifications-audit.test.mjs` (prefs/удаление/clear-read/
+    пагинация, напоминания и дедупликация, общий IP-лимит, аудит 403/400/фильтры/CSV/JSON);
+    `tests/e2e/features.test.mjs` дополнен проверками title фильтра/настроек уведомлений, фильтров
+    и деталей аудита. Всего 23 серверных теста + 3 E2E. CI Run проверяет container-smoke/Caddy.
 - **Тесты:** `tests/server/roles-audit-notifications.test.mjs` (матрица ролей, аудит/фильтры,
   уведомления/прочтение/ревизии), `tests/server/mailer.test.mjs` (фейковый SMTP, AUTH PLAIN, UTF-8),
   `tests/server/ops.test.mjs` (очистка истории, `check-backup-age.mjs`, `TRUST_PROXY` и forwarded
@@ -697,11 +742,12 @@ HTTPS/Caddy, автобэкапы, линтер/форматтер, Dependabot, 
 1. **Эксплуатация:** настроить на сервере домен/DNS, `DEPLOY_*`/`DEPLOY_ENABLED=true`,
    `DEPLOY_HEALTH_URL`, внешний uptime-монитор; при приватном GHCR — `sudo docker login ghcr.io`
    или `GHCR_USER`/`GHCR_TOKEN` в `.env`; проверить живой HTTPS/ACME на реальном домене; заполнить
-   SMTP/`ALERT_EMAIL_TO`/`APP_URL`/`TRUST_PROXY` в `.env` и проверить доставку писем.
+   SMTP/`SMTP_REQUIRE_TLS`/`ALERT_EMAIL_TO`/`APP_URL`/`TRUST_PROXY`/`BACKUP_OFFSITE_DIR` в `.env` и
+   проверить доставку писем/алертов.
 2. **Windows-автозапуск:** отложен пользователем; скрипты `deploy/windows/*` готовы, нужно один раз
    запустить `install-autostart.ps1` от администратора на целевом ПК. Для Windows без Docker
    автобэкап можно повесить отдельной задачей планировщика на `npm run backup` + `check-backup-age`.
-3. **Опциональные улучшения:** настройки уведомлений по типам в профиле, экспорт аудита CSV/JSON и
-   фильтр по датам, единый декларативный источник матрицы ролей для UI, HTML-шаблоны писем,
-   автотесты `backup-db.mjs`/`check-health.mjs` с фейковым SMTP и состоянием, визуальная регрессия,
-   `docker compose` smoke в CI. Ручные сценарии — вне репозитория в `visual-check`.
+3. **Опциональные улучшения:** HTML-шаблоны писем и дайджесты, `npm audit`/CodeQL/secret scanning в
+   CI, разбиение `server/api.mjs` на модули, единый декларативный источник матрицы ролей для UI,
+   unit-тесты `projectsStore`/`check-health.mjs`, визуальная регрессия. Ручные сценарии — вне
+   репозитория в `visual-check`.

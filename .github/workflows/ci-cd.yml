@@ -49,9 +49,63 @@ jobs:
       - name: E2E UI tests (Chromium)
         run: npm run test:e2e
 
+  container-smoke:
+    name: Docker container smoke test and Caddy validate
+    needs: build-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Validate Caddyfile
+        run: |
+          docker run --rm \
+            -v "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" \
+            -e APP_DOMAIN=showcase.example.com \
+            -e ACME_EMAIL=admin@example.com \
+            caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+      - name: Validate docker compose config
+        run: docker compose config --quiet
+
+      - name: Build Docker image
+        run: docker build -t project-showcase:ci .
+
+      - name: Run container and check health/API
+        run: |
+          set -euo pipefail
+          docker run -d --name showcase-ci -p 127.0.0.1:4199:4173 \
+            -e PORT=4173 -e HOST=0.0.0.0 -e SHOWCASE_DB_PATH=/data/showcase.sqlite \
+            project-showcase:ci
+          cleanup() {
+            docker logs showcase-ci >&2 || true
+            docker rm -f showcase-ci >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4199/api/health >/tmp/health.json; then
+              break
+            fi
+            sleep 1
+          done
+          cat /tmp/health.json
+          grep -q '"ok":true' /tmp/health.json
+          if grep -q '"path"' /tmp/health.json; then
+            echo "health response exposes database path" >&2
+            exit 1
+          fi
+          curl -fsS -c /tmp/showcase-cookies \
+            -H 'Content-Type: application/json' \
+            -d '{"login":"admin","password":"admin"}' \
+            http://127.0.0.1:4199/api/auth/login | grep -q '"role":"admin"'
+          curl -fsS -b /tmp/showcase-cookies http://127.0.0.1:4199/api/bootstrap | grep -q '"projects"'
+          echo "Container smoke OK"
+
   docker:
     name: Build and publish Docker image
-    needs: build-test
+    needs: [build-test, container-smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 20
 
@@ -131,7 +185,7 @@ jobs:
             docker-compose.yml Caddyfile \
             "$DEPLOY_USER@$DEPLOY_HOST:$APP_DIR/"
           scp -i ~/.ssh/deploy_key -P "$SSH_PORT" \
-            scripts/deploy-host.sh scripts/backup-db.mjs scripts/check-health.mjs \
+            scripts/deploy-host.sh scripts/backup-db.mjs scripts/check-health.mjs scripts/check-backup-age.mjs scripts/send-alert.mjs \
             "$DEPLOY_USER@$DEPLOY_HOST:$APP_DIR/scripts/"
 
       - name: Pull image and restart compose stack

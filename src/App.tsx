@@ -22,6 +22,7 @@ import {
   getBootstrapDefaultAdminPassword,
   getBootstrapDirections,
   getBootstrapNotifications,
+  getBootstrapNotificationsTotal,
   getBootstrapProjects,
   getBootstrapSession,
 } from './lib/bootstrap';
@@ -29,10 +30,13 @@ import {
   ApiError,
   type AppNotification,
   type BootstrapData,
+  clearReadNotifications,
   createDirection,
   deleteDirection,
+  deleteNotification,
   deleteProject,
   fetchBootstrap,
+  fetchNotifications,
   fetchRevision,
   getKnownRevision,
   markAllNotificationsRead,
@@ -148,6 +152,10 @@ export default function App() {
   const [notifications, setNotifications] = useState<AppNotification[]>(() =>
     getBootstrapNotifications(),
   );
+  const [notificationsTotal, setNotificationsTotal] = useState(() =>
+    getBootstrapNotificationsTotal(),
+  );
+  const [notificationsLoadingMore, setNotificationsLoadingMore] = useState(false);
   const [focusProjectId, setFocusProjectId] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
   const [notice, setNotice] = useState<SyncNotice | null>(() => getSyncNotice());
@@ -157,6 +165,11 @@ export default function App() {
   const pollBusyRef = useRef(false);
 
   useEffect(() => subscribeSyncNotice(setNotice), []);
+
+  useEffect(() => {
+    const unread = notifications.filter((item) => !item.readAt).length;
+    document.title = unread > 0 ? `(${unread}) Витрина проектов` : 'Витрина проектов';
+  }, [notifications]);
 
   useEffect(() => {
     if (notice?.kind !== 'info') return;
@@ -175,6 +188,7 @@ export default function App() {
     setProjects([]);
     setDirections([]);
     setNotifications([]);
+    setNotificationsTotal(0);
     setFocusProjectId(null);
     setProfileOpen(false);
     setAdminDefaultPassword(false);
@@ -196,6 +210,7 @@ export default function App() {
         setProjects(data.projects);
         setDirections(data.directions);
         setNotifications(data.notifications ?? []);
+        setNotificationsTotal(data.notificationsTotal ?? (data.notifications ?? []).length);
         if (announce && dataChanged) showSyncNotice('Данные обновлены с сервера.', 'info');
       } else if (getSyncNotice()?.kind === 'offline') {
         clearSyncNotice();
@@ -326,6 +341,7 @@ export default function App() {
       setProjects(data.projects);
       setDirections(data.directions);
       setNotifications(data.notifications ?? []);
+      setNotificationsTotal(data.notificationsTotal ?? (data.notifications ?? []).length);
       await refreshAccounts();
       const current = await fetchCurrentAuth();
       if (current) {
@@ -364,6 +380,7 @@ export default function App() {
     setProjects(data.projects);
     setDirections(data.directions);
     setNotifications(data.notifications ?? []);
+    setNotificationsTotal(data.notificationsTotal ?? (data.notifications ?? []).length);
     setFocusProjectId(null);
     const nextAccounts = await fetchAccounts();
     setAccounts(
@@ -386,10 +403,20 @@ export default function App() {
     setProjects([]);
     setDirections([]);
     setNotifications([]);
+    setNotificationsTotal(0);
     setFocusProjectId(null);
     setProfileOpen(false);
     setAdminDefaultPassword(false);
     setView('workspace');
+  };
+
+  const handleNotificationError = (error: unknown, fallback: string): boolean => {
+    if (error instanceof ApiError && error.status === 401) {
+      expireSession();
+      return true;
+    }
+    showSyncNotice(error instanceof Error ? error.message : fallback);
+    return false;
   };
 
   const handleMarkNotificationRead = async (notificationId: string): Promise<void> => {
@@ -398,32 +425,59 @@ export default function App() {
       setNotifications((current) =>
         current.map((item) => (item.id === notificationId ? result.notification : item)),
       );
+      if (typeof result.total === 'number') setNotificationsTotal(result.total);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      showSyncNotice(
-        error instanceof Error ? error.message : 'Не удалось отметить уведомление прочитанным',
-      );
+      handleNotificationError(error, 'Не удалось отметить уведомление прочитанным');
     }
   };
 
   const handleMarkAllNotificationsRead = async (): Promise<void> => {
     try {
-      await markAllNotificationsRead();
+      const result = await markAllNotificationsRead();
       const now = new Date().toISOString();
       setNotifications((current) =>
         current.map((item) => (item.readAt ? item : { ...item, readAt: now })),
       );
+      if (typeof result.total === 'number') setNotificationsTotal(result.total);
     } catch (error) {
-      if (error instanceof ApiError && error.status === 401) {
-        expireSession();
-        return;
-      }
-      showSyncNotice(
-        error instanceof Error ? error.message : 'Не удалось отметить уведомления прочитанными',
-      );
+      handleNotificationError(error, 'Не удалось отметить уведомления прочитанными');
+    }
+  };
+
+  const handleDeleteNotification = async (notificationId: string): Promise<void> => {
+    try {
+      const result = await deleteNotification(notificationId);
+      setNotifications((current) => current.filter((item) => item.id !== notificationId));
+      if (typeof result.total === 'number') setNotificationsTotal(result.total);
+    } catch (error) {
+      handleNotificationError(error, 'Не удалось удалить уведомление');
+    }
+  };
+
+  const handleClearReadNotifications = async (): Promise<void> => {
+    try {
+      const result = await clearReadNotifications();
+      setNotifications((current) => current.filter((item) => !item.readAt));
+      if (typeof result.total === 'number') setNotificationsTotal(result.total);
+    } catch (error) {
+      handleNotificationError(error, 'Не удалось очистить прочитанные уведомления');
+    }
+  };
+
+  const handleLoadMoreNotifications = async (): Promise<void> => {
+    if (notificationsLoadingMore) return;
+    setNotificationsLoadingMore(true);
+    try {
+      const result = await fetchNotifications(50, notifications.length);
+      setNotifications((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...result.notifications.filter((item) => !seen.has(item.id))];
+      });
+      setNotificationsTotal(result.total);
+    } catch (error) {
+      handleNotificationError(error, 'Не удалось загрузить уведомления');
+    } finally {
+      setNotificationsLoadingMore(false);
     }
   };
 
@@ -485,8 +539,13 @@ export default function App() {
         onAdminPasswordChanged={() => setAdminDefaultPassword(false)}
         onRestoreBackup={handleRestoreBackup}
         notifications={notifications}
+        notificationsTotal={notificationsTotal}
+        notificationsLoadingMore={notificationsLoadingMore}
         onMarkNotificationRead={handleMarkNotificationRead}
         onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+        onDeleteNotification={handleDeleteNotification}
+        onClearReadNotifications={handleClearReadNotifications}
+        onLoadMoreNotifications={handleLoadMoreNotifications}
         onOpenNotification={handleOpenNotification}
       />
     ) : (
@@ -504,8 +563,13 @@ export default function App() {
         }}
         onLogout={handleLogout}
         notifications={notifications}
+        notificationsTotal={notificationsTotal}
+        notificationsLoadingMore={notificationsLoadingMore}
         onMarkNotificationRead={handleMarkNotificationRead}
         onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+        onDeleteNotification={handleDeleteNotification}
+        onClearReadNotifications={handleClearReadNotifications}
+        onLoadMoreNotifications={handleLoadMoreNotifications}
         onOpenNotification={handleOpenNotification}
         focusProjectId={focusProjectId}
         onFocusProjectConsumed={() => setFocusProjectId(null)}

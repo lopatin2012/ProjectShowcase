@@ -18,6 +18,8 @@ import {
   AUDIT_ACTION_LABELS,
   type AppNotification,
   type AuditEntry,
+  type AuditFilterParams,
+  downloadAuditExport,
   downloadDatabaseBackup,
   fetchAuditLog,
   fetchMailStatus,
@@ -78,8 +80,13 @@ interface AdminPanelProps {
   onAdminPasswordChanged: () => void;
   onRestoreBackup: (file: File) => Promise<{ ok: boolean; error?: string }>;
   notifications: AppNotification[];
+  notificationsTotal: number;
+  notificationsLoadingMore: boolean;
   onMarkNotificationRead: (notificationId: string) => void | Promise<void>;
   onMarkAllNotificationsRead: () => void | Promise<void>;
+  onDeleteNotification: (notificationId: string) => void | Promise<void>;
+  onClearReadNotifications: () => void | Promise<void>;
+  onLoadMoreNotifications: () => void | Promise<void>;
   onOpenNotification: (notification: AppNotification) => void | Promise<void>;
 }
 
@@ -108,8 +115,13 @@ export function AdminPanel({
   onAdminPasswordChanged,
   onRestoreBackup,
   notifications,
+  notificationsTotal,
+  notificationsLoadingMore,
   onMarkNotificationRead,
   onMarkAllNotificationsRead,
+  onDeleteNotification,
+  onClearReadNotifications,
+  onLoadMoreNotifications,
   onOpenNotification,
 }: AdminPanelProps) {
   const [currentPassword, setCurrentPassword] = useState('');
@@ -161,8 +173,13 @@ export function AdminPanel({
   const [auditTotal, setAuditTotal] = useState(0);
   const [auditQuery, setAuditQuery] = useState('');
   const [auditAction, setAuditAction] = useState('');
+  const [auditActor, setAuditActor] = useState('');
+  const [auditPeriod, setAuditPeriod] = useState('');
   const [auditLoading, setAuditLoading] = useState(false);
   const [auditError, setAuditError] = useState('');
+  const [auditMessage, setAuditMessage] = useState('');
+  const [auditExportBusy, setAuditExportBusy] = useState<'csv' | 'json' | ''>('');
+  const [expandedAuditIds, setExpandedAuditIds] = useState<Set<number>>(() => new Set());
   const AUDIT_PAGE_SIZE = 50;
 
   const [mailStatus, setMailStatus] = useState<MailDiagnostics | null>(null);
@@ -183,15 +200,31 @@ export function AdminPanel({
     }
   };
 
+  const getAuditFilterParams = (): AuditFilterParams => {
+    const hoursByPeriod: Record<string, number> = {
+      '24h': 24,
+      '7d': 24 * 7,
+      '30d': 24 * 30,
+      '90d': 24 * 90,
+    };
+    const hours = hoursByPeriod[auditPeriod];
+    return {
+      action: auditAction,
+      query: auditQuery,
+      actor: auditActor,
+      ...(hours ? { from: new Date(Date.now() - hours * 60 * 60 * 1000).toISOString() } : {}),
+    };
+  };
+
   const loadAudit = async (offset = 0, append = false) => {
     setAuditLoading(true);
     setAuditError('');
+    setAuditMessage('');
     try {
       const data = await fetchAuditLog({
         limit: AUDIT_PAGE_SIZE,
         offset,
-        action: auditAction,
-        query: auditQuery,
+        ...getAuditFilterParams(),
       });
       setAuditEntries((current) => (append ? [...current, ...data.entries] : data.entries));
       setAuditTotal(data.total);
@@ -200,6 +233,41 @@ export function AdminPanel({
     } finally {
       setAuditLoading(false);
     }
+  };
+
+  const handleAuditExport = async (format: 'csv' | 'json') => {
+    if (auditExportBusy) return;
+    setAuditError('');
+    setAuditMessage('');
+    setAuditExportBusy(format);
+    try {
+      const blob = await downloadAuditExport(format, getAuditFilterParams());
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `showcase-audit-${toLocalIsoDate()}.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      setAuditMessage(`Журнал аудита экспортирован в ${format.toUpperCase()}.`);
+      void loadAudit(0, false);
+    } catch (error) {
+      setAuditError(
+        error instanceof Error ? error.message : 'Не удалось экспортировать журнал аудита',
+      );
+    } finally {
+      setAuditExportBusy('');
+    }
+  };
+
+  const toggleAuditDetails = (id: number) => {
+    setExpandedAuditIds((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
   };
 
   const loadMailStatus = async () => {
@@ -594,8 +662,13 @@ export function AdminPanel({
         onLogout={onLogout}
         onBackToProjects={onBack}
         notifications={notifications}
+        notificationsTotal={notificationsTotal}
+        notificationsLoadingMore={notificationsLoadingMore}
         onMarkNotificationRead={onMarkNotificationRead}
         onMarkAllNotificationsRead={onMarkAllNotificationsRead}
+        onDeleteNotification={onDeleteNotification}
+        onClearReadNotifications={onClearReadNotifications}
+        onLoadMoreNotifications={onLoadMoreNotifications}
         onOpenNotification={onOpenNotification}
       />
 
@@ -1414,8 +1487,59 @@ export function AdminPanel({
                   ))}
                 </select>
               </div>
+              <div className="form-field">
+                <label className="form-label" htmlFor="audit-actor">
+                  Автор
+                </label>
+                <input
+                  id="audit-actor"
+                  name="audit-actor"
+                  type="text"
+                  className="form-input"
+                  placeholder="Логин или ФИО"
+                  value={auditActor}
+                  maxLength={120}
+                  onChange={(event) => setAuditActor(event.target.value)}
+                />
+              </div>
+              <div className="form-field form-field--audit-period">
+                <label className="form-label" htmlFor="audit-period">
+                  Период
+                </label>
+                <select
+                  id="audit-period"
+                  name="audit-period"
+                  className="form-input form-select"
+                  value={auditPeriod}
+                  onChange={(event) => setAuditPeriod(event.target.value)}
+                >
+                  <option value="">За всё время</option>
+                  <option value="24h">За 24 часа</option>
+                  <option value="7d">За 7 дней</option>
+                  <option value="30d">За 30 дней</option>
+                  <option value="90d">За 90 дней</option>
+                </select>
+              </div>
               <button type="submit" className="btn btn--primary btn--sm" disabled={auditLoading}>
                 {auditLoading ? 'Загрузка…' : 'Применить'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => void handleAuditExport('csv')}
+                disabled={Boolean(auditExportBusy)}
+              >
+                <DownloadIcon />
+                <span>{auditExportBusy === 'csv' ? 'Экспорт…' : 'Экспорт CSV'}</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => void handleAuditExport('json')}
+                disabled={Boolean(auditExportBusy)}
+              >
+                <DownloadIcon />
+                <span>{auditExportBusy === 'json' ? 'Экспорт…' : 'Экспорт JSON'}</span>
               </button>
             </form>
 
@@ -1423,6 +1547,13 @@ export function AdminPanel({
               <p className="form-error-banner form-error-banner--compact" role="alert">
                 <AlertIcon />
                 <span>{auditError}</span>
+              </p>
+            ) : null}
+
+            {auditMessage ? (
+              <p className="form-success-banner form-success-banner--compact" role="status">
+                <ShieldIcon />
+                <span>{auditMessage}</span>
               </p>
             ) : null}
 
@@ -1458,11 +1589,29 @@ export function AdminPanel({
                         </span>
                       </span>
                       <span className="audit-row__summary">{entry.summary}</span>
-                      {entry.entityName ? (
+                      {entry.entityName || entry.ip ? (
                         <span className="audit-row__meta">
-                          Объект: {entry.entityName}
-                          {entry.ip ? ` · IP: ${entry.ip}` : ''}
+                          {entry.entityName ? `Объект: ${entry.entityName}` : ''}
+                          {entry.entityName && entry.ip ? ' · ' : ''}
+                          {entry.ip ? `IP: ${entry.ip}` : ''}
                         </span>
+                      ) : null}
+                      {entry.details && Object.keys(entry.details).length > 0 ? (
+                        <>
+                          <button
+                            type="button"
+                            className="audit-row__details-toggle"
+                            onClick={() => toggleAuditDetails(entry.id)}
+                            aria-expanded={expandedAuditIds.has(entry.id)}
+                          >
+                            {expandedAuditIds.has(entry.id) ? 'Скрыть детали' : 'Показать детали'}
+                          </button>
+                          {expandedAuditIds.has(entry.id) ? (
+                            <pre className="audit-row__details">
+                              {JSON.stringify(entry.details, null, 2)}
+                            </pre>
+                          ) : null}
+                        </>
                       ) : null}
                     </span>
                   </li>
