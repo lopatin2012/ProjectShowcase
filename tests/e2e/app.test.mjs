@@ -189,12 +189,6 @@ test('UI: admin backup download/restore and concurrent edit conflict notice', {
       .locator('.db-banner')
       .filter({ hasText: 'Проект изменён другим пользователем' })
       .waitFor({ timeout: 5_000 });
-    if ((await pageB.locator('.project-hero__customer').count()) === 0) {
-      await pageB.waitForTimeout(1000);
-      console.log('DEBUG_BODY_START');
-      console.log((await pageB.locator('body').innerText()).slice(0, 3000));
-      console.log('DEBUG_BODY_END');
-    }
     assert.match(
       normalize(await pageB.locator('.project-hero__customer').textContent()),
       /Заказчик A/,
