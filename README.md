@@ -44,9 +44,12 @@
 
 ### Пользователи и админка
 
-- Роли и права: администратор, разработчик, инженер, сменный. Полная матрица прав и уточнения —
-  в отдельном файле [`docs/roles-and-permissions.md`](./docs/roles-and-permissions.md); краткая
-  таблица также показана в админке в блоке «Пользователи» → «Права ролей».
+- Роли и права: администратор, разработчик, инженер, сменный. Единый источник данных —
+  `shared/role-matrix.json` (capabilities, строки матрицы и примечания); из него работают сервер
+  (`server/roles.mjs`, API `GET /api/roles`), клиент (`src/lib/roleMatrix.ts`, `src/lib/permissions.ts`,
+  таблица в админке) и документация. Полная матрица прав и уточнения — в отдельном файле
+  [`docs/roles-and-permissions.md`](./docs/roles-and-permissions.md); после изменения JSON выполните
+  `npm run roles:doc` (проверка `roles:doc:check` входит в `npm test`).
 
 - Только администратор может создавать, редактировать и удалять пользователей (ФИО, логин, пароль,
   роль, **email**, аватар), управлять направлениями и смотреть журнал аудита. Создавать новые
@@ -232,7 +235,14 @@ npm run lan
 │  ├─ styles/                 CSS: вход, рабочее пространство, модалки
 │  └─ data/projects.ts        форматирование дат, длительности и периодов
 ├─ server/
-│  ├─ api.mjs                 нормализованный SQLite-репозиторий, REST API, версии и права
+│  ├─ api.mjs                 REST API, бизнес-правила, версии, права, фоновые задачи
+│  ├─ database.mjs            схема SQLite, миграции и prepared statements
+│  ├─ http.mjs                HTTP-ответы, чтение тела, proxy/client IP, Origin-check
+│  ├─ validation.mjs          серверная валидация и sanitize проектов/задач/направлений
+│  ├─ audit.mjs               фильтры, маппинг и CSV-хелперы журнала аудита
+│  ├─ notifications.mjs       типы/маппинг уведомлений и backoff писем
+│  ├─ roles.mjs               загрузка shared/role-matrix.json для сервера
+│  ├─ serializers.mjs         публичные представления пользователей и сессий
 │  ├─ security.mjs            scrypt-хеши паролей, сессии, cookie, валидация профилей
 │  ├─ index.mjs               production-сервер: dist/ + API + security-заголовки (npm run start/lan)
 │  └─ api.d.mts               типы middleware для Vite
@@ -242,6 +252,8 @@ npm run lan
 │  └─ helpers/                запуск тестового API-сервера на временной БД
 ├─ scripts/smoke-test.mjs     smoke-тест авторизации, RBAC, REST, конфликтов версий и SQLite
 ├─ scripts/migration-test.mjs тест миграции старых паролей/JSON в нормализованные таблицы и rate limit
+├─ shared/role-matrix.json    единый источник ролей, capabilities и матрицы прав
+├─ scripts/generate-roles-doc.mjs генерация/проверка docs/roles-and-permissions.md из JSON
 ├─ scripts/backup-db.mjs      автоматическая резервная копия SQLite (VACUUM INTO) с ротацией
 ├─ scripts/check-health.mjs   проверка /api/health с алертом по почте (cron/мониторинг)
 ├─ scripts/check-backup-age.mjs проверка свежести резервных копий с алертом по почте
@@ -418,10 +430,14 @@ health-check. Таким образом стек **автоматически р
 powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
 ```
 
-Скрипт собирает `dist/` (если нужно), регистрирует задачу планировщика `ProjectShowcase` с
-триггером «При запуске» (от SYSTEM, с перезапуском при сбое), открывает входящий порт TCP 4173 в
-брандмауэре и сразу запускает сервер. Логи пишутся в `data\logs\server.log`. HTTPS в этом режиме
-можно добавить отдельным reverse proxy (Caddy/Nginx/IIS), либо использовать Docker-стек выше.
+Скрипт собирает `dist/` (если нужно) и регистрирует три задачи планировщика (от SYSTEM):
+`ProjectShowcase` — сервер при запуске (перезапуск при сбое, порт TCP 4173 открывается в
+брандмауэре); `ProjectShowcaseBackup` — ежедневный `backup-db.mjs` в 03:00; `ProjectShowcaseHealthCheck`
+— каждые 5 минут `check-health.mjs` и `check-backup-age.mjs` с алертами по почте. Задачи читают
+необязательный `.env` через `load-env.ps1`, логи пишутся в `data\logs\server.log`,
+`data\logs\backup.log` и `data\logs\health.log`. Скрипты `run-backup.ps1` и `run-healthcheck.ps1`
+можно запускать вручную. HTTPS в этом режиме можно добавить отдельным reverse proxy
+(Caddy/Nginx/IIS), либо использовать Docker-стек выше.
 
 Добавьте в GitHub → **Settings → Secrets and variables → Actions**:
 

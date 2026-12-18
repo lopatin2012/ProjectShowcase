@@ -6,17 +6,12 @@ const MAX_NAME_LENGTH = 60;
 const MAX_EMAIL_LENGTH = 120;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export type UserRole = 'admin' | 'developer' | 'engineer' | 'shift';
+import { ASSIGNABLE_ROLES, ROLE_LABELS, type RoleId } from './roleMatrix';
+
+export type UserRole = RoleId;
 export type AssignableRole = Exclude<UserRole, 'admin'>;
 
-export const ROLE_LABELS: Record<UserRole, string> = {
-  admin: 'Администратор',
-  developer: 'Разработчик',
-  engineer: 'Инженер',
-  shift: 'Сменный',
-};
-
-export const ASSIGNABLE_ROLES: readonly AssignableRole[] = ['developer', 'engineer', 'shift'];
+export { ASSIGNABLE_ROLES, ROLE_LABELS };
 
 export interface ProfileInput {
   lastName: string;

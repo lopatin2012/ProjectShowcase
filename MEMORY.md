@@ -733,6 +733,31 @@ processEmailOutbox` для тестов.
   переход к проекту, журнал аудита, матрица ролей, панель диагностики почты). `tests/helpers/api-server.mjs`
   возвращает `middleware`/`db` для тестов; `tests/helpers/fake-smtp.mjs` — общий фейковый SMTP.
 
+- **Итерация 5 (первые 4 предложенных пункта):**
+  - **Windows-контур:** добавлены `deploy/windows/load-env.ps1` (читает `.env`), `run-backup.ps1`
+    (ежедневный `backup-db.mjs` + лог `data/logs/backup.log`), `run-healthcheck.ps1`
+    (`check-health.mjs` + `check-backup-age.mjs`, лог `data/logs/health.log`). `install-autostart.ps1`
+    регистрирует три задачи: `ProjectShowcase` (при старте), `ProjectShowcaseBackup` (ежедневно
+    03:00) и `ProjectShowcaseHealthCheck` (каждые 5 минут); скрипты сохранены в UTF-8 с BOM,
+    проверены парсером PowerShell; `run-backup.ps1` проверен на временной БД.
+  - **Стабилизация E2E:** в `tests/e2e/app.test.mjs` добавлены явные ожидания обновления заказчика
+    после сохранения pageA и появления заказчика A после конфликта pageB, а также `retry: 1` для
+    всех E2E-тестов (`app.test.mjs`, `features.test.mjs`) на случай редкого флейка CI (наблюдался
+    в Run #33: тест конфликта падал на `.project-hero__customer`, после перезапуска проходил).
+  - **Единый источник ролей:** `shared/role-matrix.json` (roles/labels, capabilities, matrix, notes)
+    читается сервером через `server/roles.mjs` (capabilities/`ROLE_LABELS` в `api.mjs`, новый
+    `GET /api/roles`), клиентом через `src/lib/roleMatrix.ts`/`src/lib/permissions.ts` (таблица в
+    `AdminPanel` генерируется из JSON), документация — `scripts/generate-roles-doc.mjs`
+    (`npm run roles:doc`, `roles:doc:check` в `npm test`); `tsconfig` включает `resolveJsonModule`,
+    Dockerfile копирует `shared/` в build/runtime.
+  - **Рефакторинг `server/api.mjs`:** из ~3600 строк вынесены `server/http.mjs` (httpError,
+    sendJson, readBody/readJsonBody, proxy/client IP, isSecureRequest, assertSameOrigin),
+    `server/validation.mjs` (sanitize/validator helpers), `server/database.mjs` (openDatabase,
+    миграции, schema, resolveDbPath), `server/serializers.mjs` (publicAccount/publicUser/
+    sessionPayload/isDefaultAdminPassword), `server/audit.mjs` (фильтры/CSV/map), `server/notifications.mjs`
+    (mapNotificationRow, backoff parser, типы), `server/roles.mjs`. В `api.mjs` осталось ~2600 строк
+    (createApiMiddleware и маршруты), все 23 серверных + 3 E2E зелёные.
+
 ## Что ещё остаётся (актуальный бэклог)
 
 Сделано: роли/права, аудит, in-app уведомления, email-уведомления и алерты, монитор с сохраняемым
@@ -744,10 +769,8 @@ HTTPS/Caddy, автобэкапы, линтер/форматтер, Dependabot, 
    или `GHCR_USER`/`GHCR_TOKEN` в `.env`; проверить живой HTTPS/ACME на реальном домене; заполнить
    SMTP/`SMTP_REQUIRE_TLS`/`ALERT_EMAIL_TO`/`APP_URL`/`TRUST_PROXY`/`BACKUP_OFFSITE_DIR` в `.env` и
    проверить доставку писем/алертов.
-2. **Windows-автозапуск:** отложен пользователем; скрипты `deploy/windows/*` готовы, нужно один раз
-   запустить `install-autostart.ps1` от администратора на целевом ПК. Для Windows без Docker
-   автобэкап можно повесить отдельной задачей планировщика на `npm run backup` + `check-backup-age`.
+2. **Windows-автозапуск:** скрипты готовы (сервер + ежедневный бэкап + health-check раз в 5 минут),
+   осталось один раз выполнить `install-autostart.ps1` от администратора на целевом ПК.
 3. **Опциональные улучшения:** HTML-шаблоны писем и дайджесты, `npm audit`/CodeQL/secret scanning в
-   CI, разбиение `server/api.mjs` на модули, единый декларативный источник матрицы ролей для UI,
-   unit-тесты `projectsStore`/`check-health.mjs`, визуальная регрессия. Ручные сценарии — вне
+   CI, unit-тесты `projectsStore`/`check-health.mjs`, визуальная регрессия. Ручные сценарии — вне
    репозитория в `visual-check`.

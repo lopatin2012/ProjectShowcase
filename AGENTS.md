@@ -69,6 +69,7 @@
   без перезагрузки (info-баннер). `Workspace` все мутации async через `dataApi`; при 409 заменяет
   проект на `error.currentProject`, закрывает модалку и показывает баннер; при 401 — сессия
   истекла. `ProjectRecord`/`DirectionRecord` имеют `version` (fallback 1 в sanitize).
+- **Модули сервера**: `server/api.mjs` (маршруты/бизнес-правила), `server/database.mjs` (схема/миграции/statements), `server/http.mjs` (proxy/HTTP), `server/validation.mjs` (sanitize), `server/audit.mjs`, `server/notifications.mjs`, `server/roles.mjs` (`shared/role-matrix.json`), `server/serializers.mjs`. Windows-задачи (`deploy/windows/install-autostart.ps1`) регистрируют сервер, ежедневный `run-backup.ps1` и `run-healthcheck.ps1` (раз в 5 минут); все `.ps1` — UTF-8 с BOM.
 - **Права на API и роли**: `ROLE_CAPABILITIES` в `server/api.mjs` и `src/lib/permissions.ts`:
   admin — всё; developer — создаёт направления/проекты, удаляет свои проекты; engineer — создаёт
   проекты, но не удаляет проекты и не создаёт направления; shift — не создаёт проекты/направления и
@@ -77,8 +78,9 @@
   владелец проекта или создатель, и роль не shift. Не-админ создаёт проект только с собой владельцем
   и в `memberIds`, удаляет/изменяет только свой проект, не меняет `ownerId`; reopen и
   изменения/удаление направлений — только админ. В UI кнопки скрыты по тем же `capabilities`.
-  Матрица для пользователей/коллег — `docs/roles-and-permissions.md`; при изменении прав обновлять
-  её и `tests/server/roles-audit-notifications.test.mjs`.
+  Источник матрицы — `shared/role-matrix.json`; UI/API/документация читают его, `docs/roles-and-permissions.md`
+  генерируется `npm run roles:doc` (проверка `roles:doc:check` в `npm test`). Тесты ролей —
+  `tests/server/roles-audit-notifications.test.mjs`.
 - **Аудит/уведомления/почта**: `audit_log` (до 10000 записей, `writeAudit`, `GET /api/audit` только
   админ, UI «Журнал аудита» в `AdminPanel`), `notifications` + `email_outbox` (`createNotifications`,
   `notifications_revision` в `/api/revision` и `/api/bootstrap`, API `/api/notifications*`, колокольчик

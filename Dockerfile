@@ -7,6 +7,7 @@ RUN npm ci
 
 COPY index.html tsconfig.json vite.config.ts ./
 COPY public ./public
+COPY shared ./shared
 COPY src ./src
 COPY server ./server
 
@@ -23,6 +24,7 @@ WORKDIR /app
 
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/server ./server
+COPY --from=build /app/shared ./shared
 COPY scripts/backup-db.mjs ./scripts/backup-db.mjs
 COPY scripts/check-health.mjs ./scripts/check-health.mjs
 COPY scripts/check-backup-age.mjs ./scripts/check-backup-age.mjs

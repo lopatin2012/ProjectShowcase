@@ -1,4 +1,7 @@
 import type { UserRole } from './auth';
+import { ROLE_MATRIX } from './roleMatrix';
+
+export { ROLE_MATRIX };
 
 export interface RoleCapabilities {
   createProject: boolean;
@@ -12,55 +15,7 @@ export interface RoleCapabilities {
   backup: boolean;
 }
 
-const ALL_CAPABILITIES: RoleCapabilities = {
-  createProject: true,
-  deleteProject: true,
-  createDirection: true,
-  deleteTask: true,
-  manageUsers: true,
-  viewAudit: true,
-  manageDirections: true,
-  reopenProject: true,
-  backup: true,
-};
-
-const ROLE_CAPABILITIES: Record<UserRole, RoleCapabilities> = {
-  admin: ALL_CAPABILITIES,
-  developer: {
-    createProject: true,
-    deleteProject: true,
-    createDirection: true,
-    deleteTask: true,
-    manageUsers: false,
-    viewAudit: false,
-    manageDirections: false,
-    reopenProject: false,
-    backup: false,
-  },
-  engineer: {
-    createProject: true,
-    deleteProject: false,
-    createDirection: false,
-    deleteTask: true,
-    manageUsers: false,
-    viewAudit: false,
-    manageDirections: false,
-    reopenProject: false,
-    backup: false,
-  },
-  shift: {
-    createProject: false,
-    deleteProject: false,
-    createDirection: false,
-    deleteTask: false,
-    manageUsers: false,
-    viewAudit: false,
-    manageDirections: false,
-    reopenProject: false,
-    backup: false,
-  },
-};
-
 export function getRoleCapabilities(role: UserRole): RoleCapabilities {
-  return ROLE_CAPABILITIES[role] ?? ROLE_CAPABILITIES.shift;
+  return (ROLE_MATRIX.capabilities[role] ??
+    ROLE_MATRIX.capabilities.shift) as unknown as RoleCapabilities;
 }

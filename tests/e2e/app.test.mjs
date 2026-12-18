@@ -21,6 +21,7 @@ const normalize = (text) =>
 
 test('UI: login, default password warning, project lifecycle, owner permissions and password change', {
   timeout: 120_000,
+  retry: 1,
 }, async () => {
   const server = await startPreviewServer();
   const browser = await launchBrowser();
@@ -131,6 +132,7 @@ test('UI: login, default password warning, project lifecycle, owner permissions 
 
 test('UI: admin backup download/restore and concurrent edit conflict notice', {
   timeout: 120_000,
+  retry: 1,
 }, async () => {
   const server = await startPreviewServer();
   const browser = await launchBrowser();
@@ -181,6 +183,10 @@ test('UI: admin backup download/restore and concurrent edit conflict notice', {
     await dialogA.locator('#project-customer').fill('Заказчик A');
     await dialogA.getByRole('button', { name: 'Сохранить изменения' }).click();
     await dialogA.waitFor({ state: 'detached' });
+    await pageA
+      .locator('.project-hero__customer')
+      .filter({ hasText: 'Заказчик A' })
+      .waitFor({ timeout: 10_000 });
 
     await dialogB.locator('#project-customer').fill('Заказчик B');
     await dialogB.getByRole('button', { name: 'Сохранить изменения' }).click();
@@ -189,6 +195,10 @@ test('UI: admin backup download/restore and concurrent edit conflict notice', {
       .locator('.db-banner')
       .filter({ hasText: 'Проект изменён другим пользователем' })
       .waitFor({ timeout: 5_000 });
+    await pageB
+      .locator('.project-hero__customer')
+      .filter({ hasText: 'Заказчик A' })
+      .waitFor({ timeout: 15_000 });
     assert.match(
       normalize(await pageB.locator('.project-hero__customer').textContent()),
       /Заказчик A/,

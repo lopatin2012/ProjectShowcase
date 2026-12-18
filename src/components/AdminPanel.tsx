@@ -27,6 +27,7 @@ import {
   retryMailOutbox,
   sendTestMail,
 } from '../lib/dataApi';
+import { ROLE_MATRIX } from '../lib/permissions';
 import {
   type DirectionRecord,
   getDirectionAccent,
@@ -1143,71 +1144,20 @@ export function AdminPanel({
                   <thead>
                     <tr>
                       <th>Действие</th>
-                      <th>Админ</th>
-                      <th>Разработчик</th>
-                      <th>Инженер</th>
-                      <th>Сменный</th>
+                      {ROLE_MATRIX.roles.map((role) => (
+                        <th key={role.id}>{role.shortLabel}</th>
+                      ))}
                     </tr>
                   </thead>
                   <tbody>
-                    <tr>
-                      <td>
-                        Пользователи, аудит, бэкапы, направления (изм/удаление), возврат проекта
-                      </td>
-                      <td>Да</td>
-                      <td>—</td>
-                      <td>—</td>
-                      <td>—</td>
-                    </tr>
-                    <tr>
-                      <td>Создать направление</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>—</td>
-                      <td>—</td>
-                    </tr>
-                    <tr>
-                      <td>Создать проект</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>—</td>
-                    </tr>
-                    <tr>
-                      <td>Редактировать / завершить свой проект</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                    </tr>
-                    <tr>
-                      <td>Удалить проект</td>
-                      <td>Да</td>
-                      <td>Да (свой)</td>
-                      <td>—</td>
-                      <td>—</td>
-                    </tr>
-                    <tr>
-                      <td>Добавить задачу (участник проекта)</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                    </tr>
-                    <tr>
-                      <td>Редактировать / завершить задачу (владелец, создатель, исполнитель)</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                    </tr>
-                    <tr>
-                      <td>Удалить задачу</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>Да</td>
-                      <td>—</td>
-                    </tr>
+                    {ROLE_MATRIX.matrix.map((row) => (
+                      <tr key={row.label}>
+                        <td>{row.label}</td>
+                        {ROLE_MATRIX.roles.map((role) => (
+                          <td key={role.id}>{row.values[role.id] ?? '—'}</td>
+                        ))}
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>

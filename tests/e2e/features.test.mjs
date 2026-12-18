@@ -12,6 +12,7 @@ import {
 
 test('UI: notifications bell, audit log and role matrix in admin', {
   timeout: 120_000,
+  retry: 1,
 }, async () => {
   const server = await startPreviewServer();
   const browser = await launchBrowser();

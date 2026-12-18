@@ -67,6 +67,14 @@ test('roles matrix restricts project/direction/task deletion and audit access', 
     const engSession = await api.login('enguser', 'engpass12');
     const shiftSession = await api.login('shiftuser', 'shiftpass1');
 
+    const rolesResponse = await api.request('/api/roles', { cookie: admin.cookie });
+    assert.equal(rolesResponse.status, 200);
+    assert.equal(rolesResponse.data.roles.length, 4);
+    assert.equal(rolesResponse.data.capabilities.shift.createProject, false);
+    assert.equal(rolesResponse.data.capabilities.developer.createDirection, true);
+    assert.ok(rolesResponse.data.matrix.length >= 8);
+    assert.equal((await api.request('/api/roles')).status, 401);
+
     const direction = await createDirection(api, admin.cookie);
     const directionId = direction.data.direction.id;
 
