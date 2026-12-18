@@ -25,6 +25,7 @@ export function getMailConfig(env = process.env) {
     user: String(env.SMTP_USER || '').trim(),
     pass: String(env.SMTP_PASS || ''),
     rejectUnauthorized: normalizeBool(env.SMTP_TLS_REJECT_UNAUTHORIZED, true),
+    requireTls: normalizeBool(env.SMTP_REQUIRE_TLS, true),
     timeoutMs: Math.max(1000, Number(env.SMTP_TIMEOUT_MS) || 15000),
   };
 }
@@ -272,10 +273,17 @@ export async function sendMail({ to, subject, text, from, env = process.env }) {
 
     const clientName = 'project-showcase.local';
     let capabilities = parseCapabilities(await session.command(`EHLO ${clientName}`, [250]));
-    if (!config.secure && capabilities.some((item) => item.startsWith('STARTTLS'))) {
+    let encrypted = config.secure;
+    if (!encrypted && capabilities.some((item) => item.startsWith('STARTTLS'))) {
       await session.command('STARTTLS', [220]);
       session = await session.upgradeToTls();
       capabilities = parseCapabilities(await session.command(`EHLO ${clientName}`, [250]));
+      encrypted = true;
+    }
+    if (config.requireTls && !encrypted) {
+      throw new Error(
+        'SMTP: сервер не поддерживает STARTTLS, а SMTP_REQUIRE_TLS=true (используйте TLS или явно разрешите SMTP_REQUIRE_TLS=false)',
+      );
     }
 
     if (config.user) {

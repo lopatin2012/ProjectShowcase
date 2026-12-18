@@ -654,6 +654,33 @@ position, ..., creator_id, version)`, `task_assignees(task_id,user_id,position)`
     `AdminPanel` — секция «Диагностика почты» (`mail-facts`, `mail-outbox-list`, тестовая отправка,
     «Повторить очередь»). В `dataApi.ts` — `fetchMailStatus`, `sendTestMail`, `retryMailOutbox` и
     подписи действий аудита `mail.*`.
+- **Итерация 3 (первые 5 улучшений):**
+  - **SMTP TLS:** `getMailConfig` читает `SMTP_REQUIRE_TLS` (по умолчанию `true`); `sendMail`
+    после EHLO/STARTTLS проверяет `encrypted` и при `requireTls && !encrypted` бросает ошибку до
+    `AUTH`/`MAIL FROM`. В compose/`.env.example` проброшен `SMTP_REQUIRE_TLS`; в тестах plaintext
+    фейкового SMTP включается только с `SMTP_REQUIRE_TLS=false`.
+  - **Приватность:** `/api/health` больше не отдаёт `path` к БД; `publicAccount(user, { includeEmail })`
+    отдаёт email только для login/me/profile/self в `/api/accounts`, `/api/users` (админ) — как раньше
+    с email.
+  - **Бэкапы:** `backup-db.mjs` после `VACUUM INTO` проверяет копию `PRAGMA integrity_check`
+    (readOnly), при `BACKUP_OFFSITE_DIR` (отличном от основного каталога) копирует туда файл с
+    chmod 600 и той же ротацией; ошибка проверки/копирования → алерт и exit 1.
+    `check-backup-age.mjs` проверяет свежесть, `integrity_check`, наличие таблиц (`users`,
+    `projects`, `project_members`, `tasks`, `task_assignees`, `directions`, `app_meta`) и админа;
+    повреждённая копия даёт сообщение «повреждена или несовместима».
+  - **Очередь писем с backoff:** в `email_outbox` добавлена колонка `next_attempt_at` (миграция
+    `ALTER TABLE`); `listPendingOutbox` учитывает `next_attempt_at <= now`; `markOutboxFailed`
+    ставит `next_attempt_at` по `EMAIL_RETRY_BACKOFF_SECONDS` (по умолчанию `60,300,900,3600`),
+    после 5-й попытки — пусто (failed). При окончательном провале `notifyAdminsAboutOutboxFailure`
+    создаёт in-app уведомление админам (`Письмо не отправлено`), пишет аудит
+    `mail.outbox_failed` (с `actorLogin='system'`, `writeAudit` допускает `req=null`) и запускает
+    `sendAlert` (best-effort). `resetOutboxAttempts` сбрасывает и `next_attempt_at`;
+    `getMailDiagnostics` отдаёт `nextAttemptAt` и `requireTls`; `middleware.processEmailOutbox =
+processEmailOutbox` для тестов.
+  - **Тесты:** `tests/server/ops.test.mjs` расширен проверками health без path, email-приватности
+    `/api/accounts`, `check-backup-age` (fresh/stale/missing/corrupt), `backup-db.mjs` (integrity +
+    offsite), backoff + алерт после 5 попыток; `tests/server/mailer.test.mjs` — отказ plaintext при
+    `SMTP_REQUIRE_TLS` по умолчанию. Всего 19 серверных тестов + 3 E2E.
 - **Тесты:** `tests/server/roles-audit-notifications.test.mjs` (матрица ролей, аудит/фильтры,
   уведомления/прочтение/ревизии), `tests/server/mailer.test.mjs` (фейковый SMTP, AUTH PLAIN, UTF-8),
   `tests/server/ops.test.mjs` (очистка истории, `check-backup-age.mjs`, `TRUST_PROXY` и forwarded

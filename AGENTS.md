@@ -95,7 +95,12 @@
   `TRUST_PROXY=${TRUST_PROXY:-true}`. Admin-only диагностика почты: `GET /api/admin/mail/status`,
   `POST /api/admin/mail/test`, `POST /api/admin/mail/retry`, UI-секция «Диагностика почты» в
   `AdminPanel`. Новые поля/таблицы не забывать в `restore` (уведомления/outbox чистятся, аудит
-  сохраняется) и в `publicAccount/publicUser`.
+  сохраняется) и в `publicAccount/publicUser`; `publicAccount` отдаёт email только с
+  `{ includeEmail: true }` (login/me/profile/self). `/api/health` не раскрывает путь к БД.
+  `SMTP_REQUIRE_TLS` (default true) запрещает отправку без TLS/STARTTLS; `email_outbox.next_attempt_at`
+  и `EMAIL_RETRY_BACKOFF_SECONDS` (60,300,900,3600) — backoff, после 5 попыток in-app/audit/email
+  алерт админу (`mail.outbox_failed`). `backup-db.mjs` проверяет `PRAGMA integrity_check` и копирует
+  в `BACKUP_OFFSITE_DIR`; `check-backup-age.mjs` проверяет целостность, таблицы и админа в копии.
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.

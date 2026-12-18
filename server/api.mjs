@@ -25,6 +25,7 @@ import {
   validateProfile,
   verifyPassword,
 } from './security.mjs';
+import { sendAlert } from './alerting.mjs';
 import {
   getAlertRecipients,
   getMailConfig,
@@ -58,6 +59,7 @@ const DEFAULT_NOTIFICATION_RETENTION_DAYS = 90;
 const DEFAULT_EMAIL_OUTBOX_RETENTION_DAYS = 30;
 const DEFAULT_AUDIT_RETENTION_DAYS = 365;
 const DEFAULT_HISTORY_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_EMAIL_RETRY_BACKOFF_SECONDS = [60, 300, 900, 3600];
 
 const ROLE_CAPABILITIES = {
   developer: { createProject: true, deleteProject: true, createDirection: true, deleteTask: true },
@@ -490,7 +492,8 @@ function openDatabase(dbPath) {
       created_at TEXT NOT NULL,
       sent_at TEXT,
       attempts INTEGER NOT NULL DEFAULT 0,
-      last_error TEXT NOT NULL DEFAULT ''
+      last_error TEXT NOT NULL DEFAULT '',
+      next_attempt_at TEXT NOT NULL DEFAULT ''
     );
   `);
 
@@ -500,6 +503,13 @@ function openDatabase(dbPath) {
     .map((row) => row.name);
   if (!userColumns.includes('email')) {
     db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+  }
+  const outboxColumns = db
+    .prepare('PRAGMA table_info(email_outbox)')
+    .all()
+    .map((row) => row.name);
+  if (!outboxColumns.includes('next_attempt_at')) {
+    db.exec("ALTER TABLE email_outbox ADD COLUMN next_attempt_at TEXT NOT NULL DEFAULT ''");
   }
 
   const statements = {
@@ -594,16 +604,20 @@ function openDatabase(dbPath) {
     `),
     listPendingOutbox: db.prepare(`
       SELECT * FROM email_outbox
-      WHERE sent_at IS NULL AND attempts < ?
+      WHERE sent_at IS NULL AND attempts < ? AND (next_attempt_at = '' OR next_attempt_at <= ?)
       ORDER BY created_at ASC
       LIMIT 10
     `),
-    markOutboxSent: db.prepare(
-      'UPDATE email_outbox SET sent_at = ?, attempts = attempts + 1, last_error = ? WHERE id = ?',
-    ),
-    markOutboxFailed: db.prepare(
-      'UPDATE email_outbox SET attempts = attempts + 1, last_error = ? WHERE id = ?',
-    ),
+    markOutboxSent: db.prepare(`
+      UPDATE email_outbox
+      SET sent_at = ?, attempts = attempts + 1, last_error = '', next_attempt_at = ''
+      WHERE id = ?
+    `),
+    markOutboxFailed: db.prepare(`
+      UPDATE email_outbox
+      SET attempts = attempts + 1, last_error = ?, next_attempt_at = ?
+      WHERE id = ?
+    `),
     deleteAllOutbox: db.prepare('DELETE FROM email_outbox'),
     deleteOldSentOutbox: db.prepare(
       'DELETE FROM email_outbox WHERE sent_at IS NOT NULL AND sent_at < ?',
@@ -621,8 +635,13 @@ function openDatabase(dbPath) {
       'SELECT COUNT(*) AS count FROM email_outbox WHERE sent_at IS NOT NULL',
     ),
     listRecentOutbox: db.prepare('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT ?'),
-    resetOutboxAttempts: db.prepare(
-      "UPDATE email_outbox SET attempts = 0, last_error = '' WHERE sent_at IS NULL",
+    resetOutboxAttempts: db.prepare(`
+      UPDATE email_outbox
+      SET attempts = 0, last_error = '', next_attempt_at = ''
+      WHERE sent_at IS NULL
+    `),
+    listAdminUsers: db.prepare(
+      "SELECT id, login FROM users WHERE is_admin = 1 OR role = 'admin' ORDER BY created_at ASC",
     ),
     deleteOldAudit: db.prepare('DELETE FROM audit_log WHERE created_at < ?'),
     ping: db.prepare('SELECT 1 AS ok'),
@@ -895,7 +914,7 @@ function openDatabase(dbPath) {
   return { db, statements, nowIso };
 }
 
-function publicAccount(user) {
+function publicAccount(user, { includeEmail = false } = {}) {
   return {
     id: user.id,
     login: user.login,
@@ -903,7 +922,7 @@ function publicAccount(user) {
     lastName: user.last_name ?? '',
     firstName: user.first_name ?? '',
     middleName: user.middle_name ?? '',
-    email: user.email ?? '',
+    email: includeEmail ? (user.email ?? '') : '',
     avatar: user.avatar ?? null,
   };
 }
@@ -1046,7 +1065,7 @@ export function createApiMiddleware(options = {}) {
       entry.entityName ?? '',
       entry.summary ?? '',
       JSON.stringify(entry.details ?? {}),
-      clientIp(req, proxyConfig),
+      req ? clientIp(req, proxyConfig) : '',
     );
     statements.trimAudit.run(AUDIT_LOG_LIMIT);
   }
@@ -1153,20 +1172,109 @@ export function createApiMiddleware(options = {}) {
     return created;
   }
 
+  function parseRetryBackoffSeconds(raw) {
+    if (raw === undefined || raw === null || String(raw).trim() === '') {
+      return DEFAULT_EMAIL_RETRY_BACKOFF_SECONDS;
+    }
+    const parsed = String(raw)
+      .split(',')
+      .map((item) => Number(item.trim()))
+      .filter((value) => Number.isFinite(value) && value > 0);
+    return parsed.length > 0 ? parsed : DEFAULT_EMAIL_RETRY_BACKOFF_SECONDS;
+  }
+
+  const emailRetryBackoffSeconds = parseRetryBackoffSeconds(
+    process.env.EMAIL_RETRY_BACKOFF_SECONDS,
+  );
+
+  function getOutboxRetryDelayMs(attemptsAfterFailure) {
+    const index = Math.min(
+      Math.max(attemptsAfterFailure - 1, 0),
+      emailRetryBackoffSeconds.length - 1,
+    );
+    return (emailRetryBackoffSeconds[index] ?? 60) * 1000;
+  }
+
+  function notifyAdminsAboutOutboxFailure(item, errorMessage, attempts) {
+    const admins = statements.listAdminUsers.all();
+    if (admins.length === 0) return;
+    const createdAt = nowIso();
+    const title = 'Письмо не отправлено';
+    const message = `Не удалось отправить письмо на ${item.to_email} («${item.subject}») после ${attempts} попыток: ${errorMessage.slice(0, 200)}`;
+    for (const admin of admins) {
+      statements.insertNotification.run(
+        `notification-${randomUUID()}`,
+        admin.id,
+        'alert',
+        title,
+        message,
+        '',
+        '',
+        'system',
+        createdAt,
+      );
+    }
+    bumpRevision('notifications_revision');
+    writeAudit(null, {
+      actorLogin: 'system',
+      action: 'mail.outbox_failed',
+      entityType: 'mail',
+      entityId: item.id,
+      entityName: item.to_email,
+      summary: `Письмо не отправлено после ${attempts} попыток: ${item.to_email}`,
+      details: {
+        outboxId: item.id,
+        to: item.to_email,
+        subject: item.subject,
+        attempts,
+        error: errorMessage,
+      },
+    });
+    void sendAlert({
+      subject: 'Письмо не отправлено',
+      text: [
+        'Очередь писем «Витрины проектов» исчерпала попытки отправки.',
+        `Получатель: ${item.to_email}`,
+        `Тема: ${item.subject}`,
+        `Попыток: ${attempts}`,
+        `Ошибка: ${errorMessage}`,
+        `Время: ${new Date().toISOString()}`,
+      ].join('\n'),
+    })
+      .then((result) => {
+        if (result.sent) console.error('Алерт о письме отправлен по почте.');
+      })
+      .catch((alertError) => {
+        console.error(
+          `Не удалось отправить алерт о письме: ${alertError instanceof Error ? alertError.message : String(alertError)}`,
+        );
+      });
+  }
+
   let outboxBusy = false;
   async function processEmailOutbox() {
     if (outboxBusy || !isMailConfigured()) return;
     outboxBusy = true;
     try {
-      const pending = statements.listPendingOutbox.all(EMAIL_OUTBOX_MAX_ATTEMPTS);
+      const pending = statements.listPendingOutbox.all(EMAIL_OUTBOX_MAX_ATTEMPTS, nowIso());
       for (const item of pending) {
         try {
           await sendMail({ to: item.to_email, subject: item.subject, text: item.text });
-          statements.markOutboxSent.run(nowIso(), '', item.id);
+          statements.markOutboxSent.run(nowIso(), item.id);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          statements.markOutboxFailed.run(message.slice(0, 500), item.id);
-          console.error(`[mail] не удалось отправить письмо на ${item.to_email}: ${message}`);
+          const attemptsAfterFailure = (Number(item.attempts) || 0) + 1;
+          const finalFailed = attemptsAfterFailure >= EMAIL_OUTBOX_MAX_ATTEMPTS;
+          const nextAttemptAt = finalFailed
+            ? ''
+            : new Date(Date.now() + getOutboxRetryDelayMs(attemptsAfterFailure)).toISOString();
+          statements.markOutboxFailed.run(message.slice(0, 500), nextAttemptAt, item.id);
+          console.error(
+            `[mail] не удалось отправить письмо на ${item.to_email} (попытка ${attemptsAfterFailure}/${EMAIL_OUTBOX_MAX_ATTEMPTS}): ${message}`,
+          );
+          if (finalFailed) {
+            notifyAdminsAboutOutboxFailure(item, message, attemptsAfterFailure);
+          }
         }
       }
     } finally {
@@ -1242,6 +1350,7 @@ export function createApiMiddleware(options = {}) {
       sentAt: row.sent_at ?? null,
       attempts: row.attempts,
       lastError: row.last_error ?? '',
+      nextAttemptAt: row.next_attempt_at ?? '',
       status: row.sent_at
         ? 'sent'
         : row.attempts >= EMAIL_OUTBOX_MAX_ATTEMPTS
@@ -1256,6 +1365,7 @@ export function createApiMiddleware(options = {}) {
       from: config?.from ?? '',
       user: config?.user ?? '',
       rejectUnauthorized: config?.rejectUnauthorized ?? true,
+      requireTls: config?.requireTls ?? true,
       alertRecipients: getAlertRecipients(),
       appUrl: String(process.env.APP_URL || ''),
       outboxIntervalSeconds: EMAIL_OUTBOX_INTERVAL_MS / 1000,
@@ -1758,7 +1868,6 @@ export function createApiMiddleware(options = {}) {
         sendJson(res, 200, {
           ok: true,
           storage: 'sqlite',
-          path: dbPathLabel,
           uptimeSeconds: Math.round(process.uptime()),
           timestamp: nowIso(),
         });
@@ -1835,7 +1944,7 @@ export function createApiMiddleware(options = {}) {
         200,
         {
           session: sessionPayload(user),
-          account: publicAccount(user),
+          account: publicAccount(user, { includeEmail: true }),
           isDefaultAdminPassword: isDefaultAdminPassword(user),
         },
         { 'Set-Cookie': cookie },
@@ -1875,7 +1984,7 @@ export function createApiMiddleware(options = {}) {
       }
       sendJson(res, 200, {
         session: sessionPayload(auth.user),
-        account: publicAccount(auth.user),
+        account: publicAccount(auth.user, { includeEmail: true }),
         isDefaultAdminPassword: isDefaultAdminPassword(auth.user),
       });
       return;
@@ -1936,15 +2045,19 @@ export function createApiMiddleware(options = {}) {
         summary: `Профиль обновлён: ${userDisplayName(updated)} (${updated.login})`,
         details: { email: updated.email || '' },
       });
-      sendJson(res, 200, { account: publicAccount(updated) });
+      sendJson(res, 200, { account: publicAccount(updated, { includeEmail: true }) });
       return;
     }
 
     /* ── Accounts / users ─────────────────────────────────────── */
     if (pathname === '/api/accounts' && method === 'GET') {
-      requireAuth(req);
+      const auth = requireAuth(req);
       const users = statements.listUsers.all();
-      sendJson(res, 200, { accounts: users.map((user) => publicAccount(user)) });
+      sendJson(res, 200, {
+        accounts: users.map((user) =>
+          publicAccount(user, { includeEmail: user.id === auth.user.id }),
+        ),
+      });
       return;
     }
 
@@ -3213,8 +3326,6 @@ export function createApiMiddleware(options = {}) {
     sendJson(res, 404, { error: 'Not found' });
   }
 
-  const dbPathLabel = resolveDbPath(options.dbPath);
-
   const middleware = async (req, res, next) => {
     const rawUrl = req.url || '/';
     if (!rawUrl.startsWith('/api/')) {
@@ -3256,5 +3367,6 @@ export function createApiMiddleware(options = {}) {
   };
   middleware.db = db;
   middleware.cleanupHistory = cleanupHistory;
+  middleware.processEmailOutbox = processEmailOutbox;
   return middleware;
 }

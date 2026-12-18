@@ -933,6 +933,7 @@ export function AdminPanel({
                       {mailStatus.rejectUnauthorized
                         ? 'сертификат проверяется'
                         : 'проверка отключена'}
+                      {mailStatus.requireTls ? ' · TLS обязателен' : ' · TLS не обязателен'}
                     </dd>
                   </div>
                 </dl>
@@ -1022,6 +1023,17 @@ export function AdminPanel({
                           </span>
                         </span>
                         <span className="mail-outbox-row__subject">{item.subject}</span>
+                        {item.status === 'pending' && item.nextAttemptAt ? (
+                          <span className="mail-outbox-row__meta">
+                            Следующая попытка:{' '}
+                            {new Date(item.nextAttemptAt).toLocaleString('ru-RU', {
+                              day: '2-digit',
+                              month: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                            })}
+                          </span>
+                        ) : null}
                         {item.lastError ? (
                           <span className="mail-outbox-row__error">{item.lastError}</span>
                         ) : null}

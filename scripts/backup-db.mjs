@@ -5,8 +5,43 @@ import { sendAlert } from '../server/alerting.mjs';
 
 const dbPath = path.resolve(process.env.SHOWCASE_DB_PATH || 'data/showcase.sqlite');
 const backupDir = path.resolve(process.env.SHOWCASE_BACKUP_DIR || 'data/backups');
+const offsiteDirRaw = String(process.env.BACKUP_OFFSITE_DIR || '').trim();
+const offsiteDir = offsiteDirRaw ? path.resolve(offsiteDirRaw) : '';
 const retentionDays = Math.max(0, Number(process.env.BACKUP_RETENTION_DAYS || 30));
 const prefix = process.env.BACKUP_FILE_PREFIX || 'backup';
+
+function verifyBackup(filePath) {
+  const db = new DatabaseSync(filePath, { readOnly: true });
+  try {
+    const rows = db.prepare('PRAGMA integrity_check').all();
+    const values = rows.map((row) => String(Object.values(row)[0]).toLowerCase());
+    if (values.length === 0 || values.some((value) => value !== 'ok')) {
+      throw new Error(`Проверка целостности не пройдена: ${values.join(', ').slice(0, 300)}`);
+    }
+  } finally {
+    db.close();
+  }
+}
+
+function pruneOldBackups(dir) {
+  let removed = 0;
+  if (retentionDays <= 0 || !dir) return removed;
+  const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
+  for (const file of fs.readdirSync(dir)) {
+    if (!file.startsWith(`${prefix}-`) || !file.endsWith('.sqlite')) continue;
+    const filePath = path.join(dir, file);
+    try {
+      const stat = fs.statSync(filePath);
+      if (stat.isFile() && stat.mtimeMs < cutoff) {
+        fs.rmSync(filePath, { force: true });
+        removed += 1;
+      }
+    } catch {
+      // ignore unreadable files
+    }
+  }
+  return removed;
+}
 
 async function main() {
   if (!fs.existsSync(dbPath)) {
@@ -27,31 +62,43 @@ async function main() {
   }
 
   try {
+    verifyBackup(targetPath);
+  } catch (error) {
+    throw new Error(
+      `Созданная резервная копия повреждена: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
+  try {
     fs.chmodSync(targetPath, 0o600);
   } catch {
     // chmod is not supported on every filesystem/platform
   }
 
-  let removed = 0;
-  if (retentionDays > 0) {
-    const cutoff = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
-    for (const file of fs.readdirSync(backupDir)) {
-      if (!file.startsWith(`${prefix}-`) || !file.endsWith('.sqlite')) continue;
-      const filePath = path.join(backupDir, file);
+  const removed = pruneOldBackups(backupDir);
+  let offsiteNote = '';
+
+  if (offsiteDir && offsiteDir !== backupDir) {
+    try {
+      fs.mkdirSync(offsiteDir, { recursive: true });
+      const offsitePath = path.join(offsiteDir, path.basename(targetPath));
+      fs.copyFileSync(targetPath, offsitePath);
       try {
-        const stat = fs.statSync(filePath);
-        if (stat.isFile() && stat.mtimeMs < cutoff) {
-          fs.rmSync(filePath, { force: true });
-          removed += 1;
-        }
+        fs.chmodSync(offsitePath, 0o600);
       } catch {
-        // ignore unreadable files
+        // ignore chmod errors
       }
+      const removedOffsite = pruneOldBackups(offsiteDir);
+      offsiteNote = `; offsite: ${offsitePath}${removedOffsite > 0 ? ` (удалено старых: ${removedOffsite})` : ''}`;
+    } catch (error) {
+      throw new Error(
+        `Резервная копия создана локально (${targetPath}), но не скопирована в offsite-каталог ${offsiteDir}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 
   console.log(
-    `Резервная копия создана: ${targetPath}${removed > 0 ? ` (удалено старых: ${removed})` : ''}`,
+    `Резервная копия создана и проверена: ${targetPath}${removed > 0 ? ` (удалено старых: ${removed})` : ''}${offsiteNote}`,
   );
 }
 
@@ -64,9 +111,10 @@ try {
     const result = await sendAlert({
       subject: 'Ошибка резервного копирования базы данных',
       text: [
-        `Не удалось создать резервную копию базы данных.`,
+        `Не удалось создать/проверить/скопировать резервную копию базы данных.`,
         `База: ${dbPath}`,
         `Каталог копий: ${backupDir}`,
+        `Offsite-каталог: ${offsiteDir || 'не настроен'}`,
         `Ошибка: ${message}`,
         `Время: ${new Date().toISOString()}`,
       ].join('\n'),

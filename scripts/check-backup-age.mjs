@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import {
   isAlertingConfigured,
   loadAlertState,
@@ -19,6 +20,43 @@ const stateKey = `backup-age:${backupDir}`;
 const state = loadAlertState(statePath);
 const entry = state[stateKey] && typeof state[stateKey] === 'object' ? state[stateKey] : {};
 let stateChanged = false;
+
+const REQUIRED_TABLES = [
+  'users',
+  'projects',
+  'project_members',
+  'tasks',
+  'task_assignees',
+  'directions',
+  'app_meta',
+];
+
+function verifyBackup(filePath) {
+  const db = new DatabaseSync(filePath, { readOnly: true });
+  try {
+    const integrity = db
+      .prepare('PRAGMA integrity_check')
+      .all()
+      .map((row) => String(Object.values(row)[0]).toLowerCase());
+    if (integrity.length === 0 || integrity.some((value) => value !== 'ok')) {
+      throw new Error(`integrity_check: ${integrity.join(', ').slice(0, 200)}`);
+    }
+    const tables = new Set(
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all()
+        .map((row) => String(row.name)),
+    );
+    const missing = REQUIRED_TABLES.filter((table) => !tables.has(table));
+    if (missing.length > 0) {
+      throw new Error(`нет таблиц: ${missing.join(', ')}`);
+    }
+    const admin = db.prepare("SELECT id FROM users WHERE id = 'admin' AND is_admin = 1").get();
+    if (!admin) throw new Error('нет учётной записи администратора');
+  } finally {
+    db.close();
+  }
+}
 
 function findLatestBackup() {
   if (!fs.existsSync(backupDir)) return null;
@@ -50,9 +88,14 @@ if (!latest) {
   if (ageHours > maxAgeHours) {
     errorMessage = `Последняя резервная копия устарела: ${latest.file} (возраст ${ageHours.toFixed(1)} ч, допустимо ${maxAgeHours} ч)`;
   } else {
-    console.log(
-      `OK backup ${latest.file} (возраст ${ageHours.toFixed(1)} ч, размер ${latest.size} байт)`,
-    );
+    try {
+      verifyBackup(latest.filePath);
+      console.log(
+        `OK backup ${latest.file} (возраст ${ageHours.toFixed(1)} ч, размер ${latest.size} байт, целостность подтверждена)`,
+      );
+    } catch (error) {
+      errorMessage = `Последняя резервная копия повреждена или несовместима: ${latest.file} (${error instanceof Error ? error.message : String(error)})`;
+    }
   }
 }
 

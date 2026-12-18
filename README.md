@@ -149,7 +149,7 @@ npm run lan
 | `npm run format` / `format:check` | Форматирование Biome (код) + Prettier (CSS/MD/YAML/HTML)                                                                 |
 | `npm run backup`                  | Ручная резервная копия SQLite (`SHOWCASE_DB_PATH`, `SHOWCASE_BACKUP_DIR`)                                                |
 | `npm run healthcheck`             | Проверка `/api/health` (`HEALTHCHECK_URL`, по умолчанию localhost:4173)                                                  |
-| `npm run check-backup-age`        | Проверка свежести резервных копий (`BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS`, по умолчанию 36 ч)                              |
+| `npm run check-backup-age`        | Проверка свежести и целостности резервных копий (`BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS`, по умолчанию 36 ч)                |
 | `npm run typecheck`               | Только проверка типов TypeScript                                                                                         |
 
 ## База данных и API
@@ -282,7 +282,18 @@ npm run lan
   При смене или сбросе пароля остальные сессии пользователя завершаются.
 - Полные резервные копии базы доступны только администратору; файл копии содержит хеши паролей и
   должен храниться так же бережно, как сама база. При восстановлении проверяются целостность
-  SQLite и схема, все текущие данные заменяются атомарно.
+  SQLite и схема, все текущие данные заменяются атомарно. Созданная `scripts/backup-db.mjs` копия
+  сразу проверяется `PRAGMA integrity_check`; при заданном `BACKUP_OFFSITE_DIR` она копируется во
+  второй каталог/смонтированную сетевую папку, а `scripts/check-backup-age.mjs` дополнительно
+  проверяет целостность и наличие таблиц/администратора в последней копии.
+- Публичный `/api/health` не раскрывает путь к файлу базы; `/api/accounts` возвращает email только
+  текущему пользователю (полные email всех пользователей видны только администратору в `/api/users`).
+- SMTP по умолчанию требует TLS: `SMTP_REQUIRE_TLS=true` не даёт отправлять письма и пароль SMTP
+  через сервер без STARTTLS; `false` допустим только для явно доверенного локального SMTP.
+- Очередь писем повторяет отправку с backoff `EMAIL_RETRY_BACKOFF_SECONDS` (по умолчанию
+  60, 300, 900, 3600 с). После 5-й неудачной попытки письмо помечается `failed`, администратор
+  получает уведомление в интерфейсе, запись в аудите `mail.outbox_failed` и письмо-алерт (если SMTP
+  доступен).
 - Все изменяющие API-запросы проверяют авторизацию, роль/владельца и валидируют структуру данных.
 - Есть ограничение попыток входа (5 неудачных за 10 минут на IP+логин), проверка `Origin` для
   изменяющих запросов и security-заголовки (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`,
@@ -303,9 +314,9 @@ npm run lan
   например `127.0.0.1,::1`). Без настройки заголовки клиента игнорируются, `Secure`-cookie и rate
   limit работают по реальному сокету/адресу клиента.
 - **Что остаётся на стороне эксплуатации:** используйте HTTPS/reverse proxy (Caddy/Nginx) при
-  доступе из интернета, смените пароль администратора по умолчанию, настройте SMTP/`ALERT_EMAIL_TO`
-  для писем и алертов, не публикуйте файл базы и делайте его резервные копии (вручную через
-  админку или автоматическим скриптом/снапшотами volume).
+  доступе из интернета, смените пароль администратора по умолчанию, настройте
+  SMTP/`ALERT_EMAIL_TO`/`BACKUP_OFFSITE_DIR` для писем, алертов и offsite-копий, не публикуйте
+  файл базы и делайте его резервные копии (вручную через админку или автоматическим скриптом).
 
 ## CI/CD, Docker и деплой
 
@@ -422,14 +433,16 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
 - Docker healthcheck встроен в `Dockerfile` и `docker-compose.yml` (`/api/health`), статус виден в
   `docker compose ps`; Caddy стартует только после healthy-состояния приложения.
 - **Алертинг по почте:** настройте в `.env` `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`,
-  `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` и `ALERT_EMAIL_TO` (один или несколько адресов через
-  запятую). Тогда `scripts/check-health.mjs` (`monitor` в Docker или cron/timer на хосте) шлёт
-  письмо при падении health-check и восстановлении, `scripts/backup-db.mjs` — при ошибке
-  резервного копирования, а `scripts/check-backup-age.mjs` — если последняя копия старше
-  `BACKUP_MAX_AGE_HOURS` или копии не найдены. `ALERT_COOLDOWN_SECONDS` (по умолчанию 900)
-  ограничивает частоту писем; состояние хранится в `ALERT_STATE_FILE`
-  (по умолчанию `data/alert-state.json`). Диагностика SMTP и очереди писем доступна в
-  «Админка → Диагностика почты».
+  `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM`, `SMTP_REQUIRE_TLS=true` и `ALERT_EMAIL_TO` (один или
+  несколько адресов через запятую). Тогда `scripts/check-health.mjs` (`monitor` в Docker или
+  cron/timer на хосте) шлёт письмо при падении health-check и восстановлении,
+  `scripts/backup-db.mjs` — при ошибке создания/проверки/offsite-копирования резервной копии, а
+  `scripts/check-backup-age.mjs` — если последняя копия старше `BACKUP_MAX_AGE_HOURS`, не найдена
+  или повреждена (проверка `integrity_check`, таблиц и администратора). `ALERT_COOLDOWN_SECONDS`
+  (по умолчанию 900) ограничивает частоту писем; состояние хранится в `ALERT_STATE_FILE`
+  (по умолчанию `data/alert-state.json`). Offsite-копия настраивается `BACKUP_OFFSITE_DIR` (в
+  Docker — смонтированный внешний том, например `/offsite`). Диагностика SMTP и очереди писем
+  доступна в «Админка → Диагностика почты» (включая время следующей попытки при backoff).
 - `npm run healthcheck` (или `HEALTHCHECK_URL=https://<домен>/api/health npm run healthcheck`)
   проверяет `/api/health`, возвращает ненулевой код при ошибке и, если заданы SMTP и
   `ALERT_EMAIL_TO`, отправляет алерт — удобно для cron, systemd timer или внешнего монитора

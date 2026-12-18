@@ -228,6 +228,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'mail.test_sent': 'Тест почты',
   'mail.test_failed': 'Ошибка теста почты',
   'mail.outbox_retried': 'Повтор очереди писем',
+  'mail.outbox_failed': 'Письмо не отправлено',
 };
 
 export interface MailOutboxItem {
@@ -238,6 +239,7 @@ export interface MailOutboxItem {
   sentAt: string | null;
   attempts: number;
   lastError: string;
+  nextAttemptAt: string;
   status: 'sent' | 'pending' | 'failed';
 }
 
@@ -249,6 +251,7 @@ export interface MailDiagnostics {
   from: string;
   user: string;
   rejectUnauthorized: boolean;
+  requireTls: boolean;
   alertRecipients: string[];
   appUrl: string;
   outboxIntervalSeconds: number;

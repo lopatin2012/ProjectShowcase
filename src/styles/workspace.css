@@ -5101,6 +5101,11 @@ button.app-header__user:focus-visible {
   overflow-wrap: anywhere;
 }
 
+.mail-outbox-row__meta {
+  color: rgba(190, 212, 255, 0.55);
+  font-size: 11px;
+}
+
 .mail-outbox-row__error {
   color: #ffb3b3;
   font-size: 11px;

@@ -3,6 +3,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createUser, startApiServer } from '../helpers/api-server.mjs';
@@ -18,7 +19,9 @@ const SMTP_ENV_KEYS = [
   'SMTP_PASS',
   'SMTP_FROM',
   'SMTP_TLS_REJECT_UNAUTHORIZED',
+  'SMTP_REQUIRE_TLS',
   'ALERT_EMAIL_TO',
+  'EMAIL_RETRY_BACKOFF_SECONDS',
 ];
 
 function saveEnv(keys) {
@@ -125,7 +128,25 @@ test('history cleanup removes old notifications, outbox, audit, sessions and log
   }
 });
 
-test('backup age check script reports fresh, stale and missing backups', () => {
+function createValidBackupFile(filePath) {
+  const db = new DatabaseSync(filePath);
+  try {
+    db.exec(`
+      CREATE TABLE users (id TEXT PRIMARY KEY, is_admin INTEGER NOT NULL DEFAULT 0);
+      INSERT INTO users (id, is_admin) VALUES ('admin', 1);
+      CREATE TABLE projects (id TEXT PRIMARY KEY);
+      CREATE TABLE project_members (project_id TEXT, user_id TEXT);
+      CREATE TABLE tasks (id TEXT PRIMARY KEY);
+      CREATE TABLE task_assignees (task_id TEXT, user_id TEXT);
+      CREATE TABLE directions (id TEXT PRIMARY KEY);
+      CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT);
+    `);
+  } finally {
+    db.close();
+  }
+}
+
+test('backup age check script reports fresh, stale, missing and corrupted backups', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-backup-age-'));
   const script = path.join(ROOT, 'scripts', 'check-backup-age.mjs');
   const statePath = path.join(dir, 'alert-state.json');
@@ -144,10 +165,11 @@ test('backup age check script reports fresh, stale and missing backups', () => {
     });
   try {
     const backupFile = path.join(dir, 'backup-fresh.sqlite');
-    fs.writeFileSync(backupFile, 'sqlite');
+    createValidBackupFile(backupFile);
     const fresh = run();
     assert.equal(fresh.status, 0, fresh.stderr);
     assert.match(fresh.stdout, /OK backup backup-fresh\.sqlite/);
+    assert.match(fresh.stdout, /целостность подтверждена/);
 
     const oldTime = new Date(Date.now() - 48 * 60 * 60 * 1000);
     fs.utimesSync(backupFile, oldTime, oldTime);
@@ -159,8 +181,143 @@ test('backup age check script reports fresh, stale and missing backups', () => {
     const missing = run();
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /не найдены/);
+
+    fs.writeFileSync(backupFile, 'not a sqlite database');
+    const corrupted = run();
+    assert.equal(corrupted.status, 1);
+    assert.match(corrupted.stderr, /повреждена/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('backup script verifies integrity and copies backup to offsite directory', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-backup-script-'));
+  const sourceDb = path.join(dir, 'source.sqlite');
+  const backupDir = path.join(dir, 'backups');
+  const offsiteDir = path.join(dir, 'offsite');
+  try {
+    const db = new DatabaseSync(sourceDb);
+    try {
+      db.exec("CREATE TABLE t (value TEXT); INSERT INTO t VALUES ('ok');");
+    } finally {
+      db.close();
+    }
+    const result = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'backup-db.mjs')], {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        SHOWCASE_DB_PATH: sourceDb,
+        SHOWCASE_BACKUP_DIR: backupDir,
+        BACKUP_OFFSITE_DIR: offsiteDir,
+        BACKUP_RETENTION_DAYS: '30',
+        SMTP_HOST: '',
+        ALERT_EMAIL_TO: '',
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /создана и проверена/);
+    assert.match(result.stdout, /offsite:/);
+    const localFiles = fs.readdirSync(backupDir).filter((file) => file.endsWith('.sqlite'));
+    const offsiteFiles = fs.readdirSync(offsiteDir).filter((file) => file.endsWith('.sqlite'));
+    assert.equal(localFiles.length, 1);
+    assert.deepEqual(offsiteFiles, localFiles);
+    const copy = new DatabaseSync(path.join(backupDir, localFiles[0]), { readOnly: true });
+    try {
+      const integrity = copy
+        .prepare('PRAGMA integrity_check')
+        .all()
+        .map((row) => String(Object.values(row)[0]).toLowerCase());
+      assert.deepEqual(integrity, ['ok']);
+    } finally {
+      copy.close();
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('public health hides database path and accounts hide other users emails', async () => {
+  const api = await startApiServer();
+  try {
+    const health = await fetch(`${api.baseUrl}/api/health`).then((response) => response.json());
+    assert.equal(health.ok, true);
+    assert.equal('path' in health, false);
+
+    const admin = await api.login('admin', 'admin');
+    const ivan = await createUser(api, admin.cookie, {
+      login: 'ivan',
+      password: 'ivanpass1',
+      email: 'ivan@example.com',
+    });
+    const petr = await createUser(api, admin.cookie, {
+      login: 'petr',
+      password: 'petrpass1',
+      role: 'engineer',
+      email: 'petr@example.com',
+    });
+    const ivanSession = await api.login('ivan', 'ivanpass1');
+    const accounts = await api.request('/api/accounts', { cookie: ivanSession.cookie });
+    assert.equal(accounts.status, 200);
+    const self = accounts.data.accounts.find((account) => account.id === ivan.data.user.id);
+    const other = accounts.data.accounts.find((account) => account.id === petr.data.user.id);
+    assert.equal(self.email, 'ivan@example.com');
+    assert.equal(other.email, '');
+
+    const users = await api.request('/api/users', { cookie: admin.cookie });
+    assert.equal(
+      users.data.users.find((user) => user.id === petr.data.user.id).email,
+      'petr@example.com',
+    );
+  } finally {
+    await api.close();
+  }
+});
+
+test('outbox retries with backoff and alerts admin after final failure', async () => {
+  const restoreEnv = saveEnv(SMTP_ENV_KEYS);
+  const api = await startApiServer();
+  try {
+    process.env.SMTP_HOST = '127.0.0.1';
+    process.env.SMTP_PORT = '1';
+    process.env.SMTP_SECURE = 'false';
+    process.env.SMTP_FROM = 'showcase@example.com';
+    process.env.SMTP_REQUIRE_TLS = 'false';
+    process.env.EMAIL_RETRY_BACKOFF_SECONDS = '60,300,900,3600';
+    const admin = await api.login('admin', 'admin');
+    const created = await createUser(api, admin.cookie, {
+      login: 'ivan',
+      password: 'ivanpass1',
+      email: 'ivan@example.com',
+    });
+    assert.equal(created.status, 201);
+    const table = api.db.prepare('SELECT * FROM email_outbox WHERE sent_at IS NULL').get();
+    assert.ok(table);
+    await api.middleware.processEmailOutbox();
+    let row = api.db.prepare('SELECT * FROM email_outbox WHERE id = ?').get(table.id);
+    assert.equal(row.attempts, 1);
+    assert.ok(row.next_attempt_at);
+    assert.ok(Date.parse(row.next_attempt_at) > Date.now());
+    for (let index = 0; index < 4; index += 1) {
+      api.db.prepare("UPDATE email_outbox SET next_attempt_at = '' WHERE id = ?").run(table.id);
+      await api.middleware.processEmailOutbox();
+      row = api.db.prepare('SELECT * FROM email_outbox WHERE id = ?').get(table.id);
+    }
+    assert.equal(row.attempts, 5);
+    assert.equal(row.next_attempt_at, '');
+    const notifications = api.db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM notifications WHERE user_id = 'admin' AND title = 'Письмо не отправлено'",
+      )
+      .get().c;
+    assert.equal(notifications, 1);
+    const audit = await api.request('/api/audit?action=mail.outbox_failed', {
+      cookie: admin.cookie,
+    });
+    assert.ok(audit.data.entries.length >= 1);
+  } finally {
+    await api.close();
+    restoreEnv();
   }
 });
 
@@ -246,6 +403,7 @@ test('mail diagnostics: admin status, test email, outbox retry and audit', async
     process.env.SMTP_PASS = 'secret';
     process.env.SMTP_FROM = 'showcase@example.com';
     process.env.SMTP_TLS_REJECT_UNAUTHORIZED = 'true';
+    process.env.SMTP_REQUIRE_TLS = 'false';
     process.env.ALERT_EMAIL_TO = 'ops@example.com';
 
     const admin = await api.login('admin', 'admin');
