@@ -10,6 +10,8 @@ services:
       HOST: 0.0.0.0
       SHOWCASE_DB_PATH: /data/showcase.sqlite
       TRUST_PROXY: ${TRUST_PROXY:-true}
+      ACCESS_LOG: ${ACCESS_LOG:-true}
+      ERROR_ALERT_COOLDOWN_SECONDS: ${ERROR_ALERT_COOLDOWN_SECONDS:-900}
       NOTIFICATION_RETENTION_DAYS: ${NOTIFICATION_RETENTION_DAYS:-90}
       EMAIL_OUTBOX_RETENTION_DAYS: ${EMAIL_OUTBOX_RETENTION_DAYS:-30}
       AUDIT_RETENTION_DAYS: ${AUDIT_RETENTION_DAYS:-365}
@@ -26,6 +28,7 @@ services:
       SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-true}
       SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-15000}
       EMAIL_RETRY_BACKOFF_SECONDS: ${EMAIL_RETRY_BACKOFF_SECONDS:-60,300,900,3600}
+      EMAIL_DIGEST_INTERVAL_MS: ${EMAIL_DIGEST_INTERVAL_MS:-1800000}
     ports:
       - '127.0.0.1:${SHOWCASE_PORT:-4173}:4173'
     volumes:
@@ -100,11 +103,25 @@ services:
     command:
       - |
         while true; do
-          node scripts/backup-db.mjs || echo "backup failed" >&2
+          if node scripts/backup-db.mjs; then
+            node -e "require('fs').writeFileSync('/tmp/backup-heartbeat', String(Date.now()))"
+          else
+            echo "backup failed" >&2
+          fi
           sleep "$$BACKUP_INTERVAL_SECONDS"
         done
     healthcheck:
-      disable: true
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "const fs=require('fs');try{const t=Number(fs.readFileSync('/tmp/backup-heartbeat','utf8'));const interval=Number(process.env.BACKUP_INTERVAL_SECONDS||86400)*1000;process.exit(Date.now()-t < interval+3600000 ? 0 : 1)}catch{process.exit(1)}",
+        ]
+      interval: 60s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
     logging:
       driver: json-file
       options:
@@ -124,6 +141,10 @@ services:
       HEALTHCHECK_INTERVAL_SECONDS: ${HEALTHCHECK_INTERVAL_SECONDS:-300}
       BACKUP_DIR: /backups
       BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-36}
+      SHOWCASE_DB_PATH: /data/showcase.sqlite
+      DB_MAX_SIZE_MB: ${DB_MAX_SIZE_MB:-500}
+      DISK_MIN_FREE_MB: ${DISK_MIN_FREE_MB:-1024}
+      DISK_PATH: /data
       ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
       ALERT_COOLDOWN_SECONDS: ${ALERT_COOLDOWN_SECONDS:-900}
       ALERT_STATE_FILE: /state/alert-state.json
@@ -137,6 +158,7 @@ services:
       SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-true}
       SMTP_TIMEOUT_MS: ${SMTP_TIMEOUT_MS:-15000}
     volumes:
+      - showcase-data:/data:ro
       - showcase-backups:/backups:ro
       - showcase-monitor:/state
     entrypoint: ['sh', '-c']
@@ -146,10 +168,22 @@ services:
         while true; do
           node scripts/check-health.mjs || true
           node scripts/check-backup-age.mjs || true
+          node scripts/check-system.mjs || true
+          node -e "require('fs').writeFileSync('/tmp/monitor-heartbeat', String(Date.now()))"
           sleep "$$HEALTHCHECK_INTERVAL_SECONDS"
         done
     healthcheck:
-      disable: true
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "const fs=require('fs');try{const t=Number(fs.readFileSync('/tmp/monitor-heartbeat','utf8'));const interval=Number(process.env.HEALTHCHECK_INTERVAL_SECONDS||300)*1000;process.exit(Date.now()-t < interval+300000 ? 0 : 1)}catch{process.exit(1)}",
+        ]
+      interval: 60s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     logging:
       driver: json-file
       options:

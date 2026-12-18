@@ -758,19 +758,26 @@ processEmailOutbox` для тестов.
     (mapNotificationRow, backoff parser, типы), `server/roles.mjs`. В `api.mjs` осталось ~2600 строк
     (createApiMiddleware и маршруты), все 23 серверных + 3 E2E зелёные.
 
+- **Итерация 6 (наблюдаемость, почта/уведомления, качество CI, продуктовые фильтры, E2E):**
+  - **Наблюдаемость:** `ACCESS_LOG` в `api.mjs` — JSON access-логи по `res.finish` (method/path/status/durationMs/ip); `server/index.mjs` включает `ACCESS_LOG=true` по умолчанию, compose пробрасывает `ACCESS_LOG`/`ERROR_ALERT_COOLDOWN_SECONDS`. `GET /api/admin/metrics` (admin-only) отдаёт uptime, память, размер БД/WAL, diskFreeBytes, счётчики сущностей, HTTP requests/4xx/5xx/lastError; 5xx пишут in-app уведомление админу, аудит `server.error`, письмо-алерт с кулдауном. `scripts/check-system.mjs` (`npm run check-system`) проверяет размер БД (`DB_MAX_SIZE_MB`) и свободное место (`DISK_MIN_FREE_MB`, `DISK_PATH`) с алертом/восстановлением; включён в monitor и Windows health-check. В compose у `backup` и `monitor` добавлены healthcheck по heartbeat-файлам, `monitor` монтирует `showcase-data:/data:ro`, `Dockerfile` копирует `check-system.mjs`.
+  - **Почта/уведомления:** `server/emailTemplates.mjs` — HTML-шаблоны уведомлений и дайджеста; `mailer.mjs` поддерживает `html` и формирует `multipart/alternative`. В `email_outbox` добавлена колонка `html`; `email_digest_queue` + предпочтение `digest` в `notification_preferences` (миграции `ALTER TABLE`). `processEmailDigests()` раз в `EMAIL_DIGEST_INTERVAL_MS` собирает накопленные уведомления пользователя в одно письмо «Дайджест уведомлений (N)» и ставит в outbox; expose `middleware.processEmailDigests`; очистка старых digest-записей в `cleanupHistory`, очистка при restore. UI: чекбокс «Собирать письма в дайджест», в диагностике почты счётчик `digestQueued`.
+  - **Качество/безопасность CI:** шаг `npm audit --audit-level=high` в `build-test`; workflow `.github/workflows/codeql.yml` (JS/TS) и `.github/workflows/dependency-review.yml` (PR, fail-on-severity high). `npm test` теперь включает unit-тесты `tests/unit/projectsStore.test.mjs` (Node 24 импортирует TS напрямую; `projectsStore.ts` импортирует `../data/projects.ts`) и `roles:doc:check`. E2E `tests/e2e/layout.test.mjs` — layout-регрессия (нет горизонтального скролла на 1366×768 и 390×844, модалка проекта помещается в 768 px, мобильные фильтры/empty state); во всех E2E `retry: 1`, добавлены явные ожидания в тесте конфликта.
+  - **Продуктовые фильтры:** в `projectsStore.ts` добавлены `filterProjects` (query по названию/описанию/заказчику, направление, статус, исполнитель задач с учётом подзадач) и `filterTaskTree` (query/status/assignee с сохранением контекста родителей). В `Workspace` — панель `.board-filters` (`#board-search`, `#board-direction`, `#board-status`, `#board-assignee`, сброс, empty-state с кнопкой сброса); в `ProjectDetail` — `.task-filters` (`#task-search`, `#task-status-filter`, `#task-assignee-filter`, счётчик, сброс при смене проекта).
+  - **Тесты:** 27 серверных тестов + 3 unit + 4 E2E; добавлены проверки `check-system`, `check-health` (алерт/кулдаун/восстановление через фейковый SMTP), метрик/access-логов, HTML-письма, дайджеста.
+
 ## Что ещё остаётся (актуальный бэклог)
 
 Сделано: роли/права, аудит, in-app уведомления, email-уведомления и алерты, монитор с сохраняемым
 состоянием, алерт устаревания бэкапов, очистка истории, TRUST_PROXY, диагностика почты в админке,
 HTTPS/Caddy, автобэкапы, линтер/форматтер, Dependabot, автозапуск Linux.
 
-1. **Эксплуатация:** настроить на сервере домен/DNS, `DEPLOY_*`/`DEPLOY_ENABLED=true`,
-   `DEPLOY_HEALTH_URL`, внешний uptime-монитор; при приватном GHCR — `sudo docker login ghcr.io`
-   или `GHCR_USER`/`GHCR_TOKEN` в `.env`; проверить живой HTTPS/ACME на реальном домене; заполнить
-   SMTP/`SMTP_REQUIRE_TLS`/`ALERT_EMAIL_TO`/`APP_URL`/`TRUST_PROXY`/`BACKUP_OFFSITE_DIR` в `.env` и
-   проверить доставку писем/алертов.
-2. **Windows-автозапуск:** скрипты готовы (сервер + ежедневный бэкап + health-check раз в 5 минут),
-   осталось один раз выполнить `install-autostart.ps1` от администратора на целевом ПК.
-3. **Опциональные улучшения:** HTML-шаблоны писем и дайджесты, `npm audit`/CodeQL/secret scanning в
-   CI, unit-тесты `projectsStore`/`check-health.mjs`, визуальная регрессия. Ручные сценарии — вне
-   репозитория в `visual-check`.
+1. **Эксплуатация (прод):** домен/DNS, `DEPLOY_*`/`DEPLOY_ENABLED=true`, `DEPLOY_HEALTH_URL`,
+   внешний uptime-монитор, GHCR-доступ, живой HTTPS/ACME; заполнить и проверить
+   SMTP/`SMTP_REQUIRE_TLS`/`ALERT_EMAIL_TO`/`APP_URL`/`TRUST_PROXY`/`BACKUP_OFFSITE_DIR`/`ACCESS_LOG`
+   и пороги `DB_MAX_SIZE_MB`/`DISK_MIN_FREE_MB`.
+2. **Windows-автозапуск:** скрипты готовы (сервер + ежедневный бэкап + health/backup/system-check
+   раз в 5 минут), осталось один раз выполнить `install-autostart.ps1` от администратора.
+3. **Опционально:** прямая доставка бэкапов в S3/rsync (сейчас только каталог/сетевая папка),
+   `PRAGMA optimize`/`VACUUM` SQLite по расписанию, дальнейшее дробление маршрутов `server/api.mjs`
+   (~2600 строк), скриншотная визуальная регрессия (сейчас layout-проверки в E2E), secret scanning
+   в настройках GitHub.

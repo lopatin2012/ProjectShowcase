@@ -13,8 +13,11 @@
 - Проекты группируются в блоки по пользовательским направлениям; предустановленных направлений нет.
 - **Размер плитки зависит только от коэффициента важности** (1–10): более важные проекты шире в паре
   плиток, а ряды с важностью ≥ 6 выше.
-- Фильтр по периоду («За месяц», «За квартал», **«За год»** по умолчанию, «За всё время») и
-  сортировка по дате начала («Сначала новые» / «Сначала старые»).
+- Фильтр по периоду («За месяц», «За квартал», **«За год»** по умолчанию, «За всё время»),
+  сортировка по дате начала («Сначала новые» / «Сначала старые»), а также **поиск и фильтры** по
+  проектам: запрос (название/описание/заказчик), направление, статус и исполнитель задач.
+- На странице проекта есть **поиск и фильтры задач** по названию/описанию, статусу и исполнителю с
+  сохранением иерархии подзадач и контекста родителей.
 - Внизу плитки кратко показаны участники: аватары первых трёх человек и значок **«+N»**.
 - Расчётная сумма проекта = `важность × дни × Σ базовых стоимостей задач`.
 
@@ -82,8 +85,11 @@
   сегодня, завтра или уже истёк (без дублей за день). В панели уведомлений: фильтр «Только
   непрочитанные», удаление отдельного уведомления, «Очистить прочитанные», «Показать ещё»
   (пагинация), настройки — вкл/выкл показа в интерфейсе, дублирования на email и отключение
-  категорий событий (проекты, задачи, учётная запись, приветствие, напоминания). При настроенном
-  SMTP письма-дубли отправляются через очередь `email_outbox`.
+  категорий событий (проекты, задачи, учётная запись, приветствие, напоминания) и режима
+  **дайджеста** (одно письмо с накопленными уведомлениями раз в `EMAIL_DIGEST_INTERVAL_MS`). Письма
+  отправляются в формате multipart/alternative: текст + HTML-шаблон с фирменными цветами; очередь
+  `email_outbox` поддерживает backoff, а при окончательной ошибке админ получает уведомление и
+  алерт.
 
 ### Хранение, синхронизация и сеть
 
@@ -143,22 +149,23 @@ npm run lan
 
 ## Скрипты
 
-| Команда                           | Что делает                                                                                                               |
-| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `npm run dev`                     | Dev-сервер Vite с API и SQLite на порту 5173                                                                             |
-| `npm run build`                   | Проверка TypeScript и production-сборка в `dist/`                                                                        |
-| `npm run preview`                 | Просмотр production-сборки с API и SQLite на порту 4173                                                                  |
-| `npm run start` / `npm run serve` | Node-сервер `server/index.mjs`: раздача `dist/` + API/SQLite (порт 4173)                                                 |
-| `npm run lan`                     | Сборка и запуск Node-сервера на `0.0.0.0:4173` для коллег                                                                |
-| `npm test`                        | Серверные тесты (`node --test`) + smoke и migration-скрипты: права, версии, автозадачи, пароли, backup/restore, миграция |
-| `npm run test:server`             | Только серверные unit/integration-тесты (`tests/server`)                                                                 |
-| `npm run test:e2e`                | E2E-тесты Playwright (`tests/e2e`, нужен собранный `dist/` и Chrome/Chromium)                                            |
-| `npm run lint`                    | Линтер Biome (TS/TSX/JS/MJS)                                                                                             |
-| `npm run format` / `format:check` | Форматирование Biome (код) + Prettier (CSS/MD/YAML/HTML)                                                                 |
-| `npm run backup`                  | Ручная резервная копия SQLite (`SHOWCASE_DB_PATH`, `SHOWCASE_BACKUP_DIR`)                                                |
-| `npm run healthcheck`             | Проверка `/api/health` (`HEALTHCHECK_URL`, по умолчанию localhost:4173)                                                  |
-| `npm run check-backup-age`        | Проверка свежести и целостности резервных копий (`BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS`, по умолчанию 36 ч)                |
-| `npm run typecheck`               | Только проверка типов TypeScript                                                                                         |
+| Команда                           | Что делает                                                                                                |
+| --------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `npm run dev`                     | Dev-сервер Vite с API и SQLite на порту 5173                                                              |
+| `npm run build`                   | Проверка TypeScript и production-сборка в `dist/`                                                         |
+| `npm run preview`                 | Просмотр production-сборки с API и SQLite на порту 4173                                                   |
+| `npm run start` / `npm run serve` | Node-сервер `server/index.mjs`: раздача `dist/` + API/SQLite (порт 4173)                                  |
+| `npm run lan`                     | Сборка и запуск Node-сервера на `0.0.0.0:4173` для коллег                                                 |
+| `npm test`                        | Серверные тесты, unit-тесты (`tests/unit`), smoke/migration и проверка доки ролей                         |
+| `npm run test:unit`               | Unit-тесты чистых функций (`projectsStore`: статусы, суммы, фильтры проектов/задач)                       |
+| `npm run test:server`             | Только серверные unit/integration-тесты (`tests/server`)                                                  |
+| `npm run test:e2e`                | E2E-тесты Playwright (`tests/e2e`, нужен собранный `dist/` и Chrome/Chromium)                             |
+| `npm run lint`                    | Линтер Biome (TS/TSX/JS/MJS)                                                                              |
+| `npm run format` / `format:check` | Форматирование Biome (код) + Prettier (CSS/MD/YAML/HTML)                                                  |
+| `npm run backup`                  | Ручная резервная копия SQLite (`SHOWCASE_DB_PATH`, `SHOWCASE_BACKUP_DIR`)                                 |
+| `npm run healthcheck`             | Проверка `/api/health` (`HEALTHCHECK_URL`, по умолчанию localhost:4173)                                   |
+| `npm run check-backup-age`        | Проверка свежести и целостности резервных копий (`BACKUP_DIR`, `BACKUP_MAX_AGE_HOURS`, по умолчанию 36 ч) |
+| `npm run typecheck`               | Только проверка типов TypeScript                                                                          |
 
 ## База данных и API
 
@@ -256,9 +263,11 @@ npm run lan
 ├─ scripts/generate-roles-doc.mjs генерация/проверка docs/roles-and-permissions.md из JSON
 ├─ scripts/backup-db.mjs      автоматическая резервная копия SQLite (VACUUM INTO) с ротацией
 ├─ scripts/check-health.mjs   проверка /api/health с алертом по почте (cron/мониторинг)
-├─ scripts/check-backup-age.mjs проверка свежести резервных копий с алертом по почте
+├─ scripts/check-backup-age.mjs проверка свежести и целостности бэкапов с алертом по почте
+├─ scripts/check-system.mjs    проверка размера БД и свободного места с алертом по почте
 ├─ scripts/deploy-host.sh     pull + docker compose up + health-check (используется systemd и CI)
-├─ server/mailer.mjs          SMTP-клиент на встроенных модулях Node (письма и алерты)
+├─ server/mailer.mjs          SMTP-клиент (TLS, multipart HTML/текст, письма и алерты)
+├─ server/emailTemplates.mjs  HTML-шаблоны уведомлений и дайджеста
 ├─ server/alerting.mjs        состояние алертов и отправка алертов по почте
 ├─ deploy/                    systemd-юнит автозапуска и install-host.sh для сервера
 ├─ Caddyfile                  reverse proxy с автоматическим HTTPS
@@ -331,8 +340,14 @@ npm run lan
   (24 часа / 7 / 30 / 90 дней), раскрытие деталей, экспорт CSV и JSON. API:
   `GET /api/audit?action=&q=&actor=&from=&to=`, `GET /api/audit/export?format=csv|json&...`.
 - **Диагностика почты в админке:** статус SMTP (без пароля), получатели алертов, счётчики очереди
-  `email_outbox`, последние письма/ошибки доставки, кнопки «Обновить статус», «Повторить очередь»
-  и отправка тестового письма на указанный адрес.
+  `email_outbox` и дайджеста, последние письма/ошибки доставки, кнопки «Обновить статус»,
+  «Повторить очередь» и отправка тестового письма на указанный адрес.
+- **Наблюдаемость:** структурированные JSON access-логи API (`ACCESS_LOG=true`, включены в
+  `server/index.mjs` и Docker-стеке), admin-only метрики `GET /api/admin/metrics` (uptime, память,
+  размер БД/WAL, свободное место, счётчики сущностей, HTTP 4xx/5xx, последняя ошибка), алерты при
+  5xx (`ERROR_ALERT_COOLDOWN_SECONDS`) в in-app/аудит/почту, а также `scripts/check-system.mjs`
+  (`npm run check-system`) с контролем размера БД (`DB_MAX_SIZE_MB`) и свободного места на диске
+  (`DISK_MIN_FREE_MB`).
 - **Доверие прокси:** заголовки `X-Forwarded-Proto` и `X-Forwarded-For` учитываются только если
   запрос пришёл от доверенного прокси (`TRUST_PROXY`: `true` для Docker/Caddy или список IP/CIDR,
   например `127.0.0.1,::1`). Без настройки заголовки клиента игнорируются, `Secure`-cookie и rate
@@ -346,10 +361,12 @@ npm run lan
 
 В репозитории настроен GitHub Actions workflow [`.github/workflows/ci-cd.yml`](./.github/workflows/ci-cd.yml):
 
-1. **Build and test** — на каждый push и pull request: `npm ci`, `npm run lint`,
-   `npm run format:check`, `npm run build`, `npm test` (серверные тесты, smoke и migration-скрипты)
-   и `npm run test:e2e` (критические UI-сценарии Playwright на Chromium). Тесты поднимают
-   production-сервер на временных базах SQLite. Node в CI и Docker-образе выровнен на 24.
+1. **Build and test** — на каждый push и pull request: `npm ci`, `npm audit --audit-level=high`,
+   `npm run lint`, `npm run format:check`, `npm run build`, `npm test` (серверные и unit-тесты,
+   smoke/migration-скрипты, проверка доки ролей) и `npm run test:e2e` (критические UI-сценарии и
+   layout-регрессия Playwright на Chromium). Тесты поднимают production-сервер на временных базах
+   SQLite. Node в CI и Docker-образе выровнен на 24. Дополнительно работают workflow **CodeQL** и
+   **Dependency Review** (на PR).
 2. **Container smoke test** — отдельная job после `build-test`: проверяет `Caddyfile` через
    `caddy validate`, `docker compose config`, собирает образ, запускает контейнер и проверяет
    `/api/health` (без раскрытия пути к БД), вход администратора и `/api/bootstrap`.
@@ -379,11 +396,17 @@ npm run lan
   `scripts/backup-db.mjs` в volume `showcase-backups` и удаляет копии старше
   `BACKUP_RETENTION_DAYS` дней; при ошибке отправляет письмо-алерт;
 - `monitor` — каждые `HEALTHCHECK_INTERVAL_SECONDS` проверяет `http://showcase:4173/api/health`
-  через `scripts/check-health.mjs` и свежесть резервных копий через `scripts/check-backup-age.mjs`
-  (`BACKUP_MAX_AGE_HOURS`, по умолчанию 36 ч); при ошибке/восстановлении отправляет письмо на
+  (`check-health.mjs`), свежесть и целостность резервных копий (`check-backup-age.mjs`,
+  `BACKUP_MAX_AGE_HOURS` = 36 ч) и ресурсы (`check-system.mjs`: размер БД `DB_MAX_SIZE_MB` = 500 МБ,
+  свободное место `DISK_MIN_FREE_MB` = 1024 МБ); при ошибке/восстановлении отправляет письмо на
   `ALERT_EMAIL_TO` (повторные алерты не чаще `ALERT_COOLDOWN_SECONDS`). Состояние алертов хранится
-  в volume `showcase-monitor` (`/state/alert-state.json`), поэтому кулдаун и уведомление о
-  восстановлении переживают пересоздание контейнера.
+  в volume `showcase-monitor` (`/state/alert-state.json`). У сервисов `backup` и `monitor` есть
+  healthcheck по heartbeat-файлу, а `showcase`/`monitor` монтируют базу/бэкапы read-only там, где
+  это нужно для проверок.
+- **Access-логи:** при `ACCESS_LOG=true` API пишет JSON-строки (`{type:"access", time, method, path,
+status, durationMs, ip}`) в stdout; включается в `server/index.mjs` и Docker-стеке по умолчанию.
+  Ошибки 5xx логируются, создают in-app уведомление админу, запись аудита `server.error` и
+  письмо-алерт с кулдауном `ERROR_ALERT_COOLDOWN_SECONDS`.
 
 ```bash
 cp .env.example .env
@@ -433,7 +456,7 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
 Скрипт собирает `dist/` (если нужно) и регистрирует три задачи планировщика (от SYSTEM):
 `ProjectShowcase` — сервер при запуске (перезапуск при сбое, порт TCP 4173 открывается в
 брандмауэре); `ProjectShowcaseBackup` — ежедневный `backup-db.mjs` в 03:00; `ProjectShowcaseHealthCheck`
-— каждые 5 минут `check-health.mjs` и `check-backup-age.mjs` с алертами по почте. Задачи читают
+— каждые 5 минут `check-health.mjs`, `check-backup-age.mjs` и `check-system.mjs` с алертами по почте. Задачи читают
 необязательный `.env` через `load-env.ps1`, логи пишутся в `data\logs\server.log`,
 `data\logs\backup.log` и `data\logs\health.log`. Скрипты `run-backup.ps1` и `run-healthcheck.ps1`
 можно запускать вручную. HTTPS в этом режиме можно добавить отдельным reverse proxy

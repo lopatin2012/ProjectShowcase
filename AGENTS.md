@@ -111,6 +111,12 @@
   pagination/preferences API, настройки/фильтр в `NotificationsMenu`, `document.title`; аудит —
   фильтры `actor`/`from`/`to`, `GET /api/audit/export?format=csv|json`, запись `400`/`403` в
   middleware catch, UI экспорт/детали. Тесты — `tests/server/notifications-audit.test.mjs`.
+  **Итерация 6:** `ACCESS_LOG` (JSON access-логи) + `GET /api/admin/metrics` + алерты 5xx; `scripts/check-system.mjs`
+  (`DB_MAX_SIZE_MB`, `DISK_MIN_FREE_MB`) и healthcheck по heartbeat у `backup`/`monitor`; HTML-шаблоны
+  `server/emailTemplates.mjs`, multipart `mailer.mjs`, `email_digest_queue`/`digest` предпочтение и
+  `processEmailDigests`; `npm audit`/CodeQL/Dependency Review; unit-тесты `tests/unit/*.test.mjs`
+  (Node 24 TS; импорт `../data/projects.ts`), layout E2E `tests/e2e/layout.test.mjs`; фильтры проектов
+  и задач в `projectsStore.ts`/`Workspace`/`ProjectDetail` (`#board-*`, `#task-*`).
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.

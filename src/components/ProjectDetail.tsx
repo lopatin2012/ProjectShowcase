@@ -1,3 +1,4 @@
+import { useEffect, useMemo, useState } from 'react';
 import {
   formatDurationLabel,
   formatInteger,
@@ -8,12 +9,14 @@ import { type AccountOption, getAccountDisplayName, ROLE_LABELS } from '../lib/a
 import { type DirectionRecord, getDirectionAccent } from '../lib/directionsStore';
 import {
   countTasks,
+  filterTaskTree,
   getProjectCalculatedSum,
   getProjectStatus,
   type ProjectRecord,
   STATUS_LABELS,
   type TaskRecord,
   toLocalIsoDate,
+  type WorkStatus,
 } from '../lib/projectsStore';
 import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, TaskIcon, TrashIcon } from './icons';
 import { TaskTree } from './TaskTree';
@@ -68,6 +71,32 @@ export function ProjectDetail({
   const dotColor = direction ? getDirectionAccent(direction.colorId) : undefined;
   const todayIso = toLocalIsoDate();
   const projectStatus = getProjectStatus(project, todayIso);
+  const [taskQuery, setTaskQuery] = useState('');
+  const [taskStatusFilter, setTaskStatusFilter] = useState<WorkStatus | ''>('');
+  const [taskAssigneeFilter, setTaskAssigneeFilter] = useState('');
+  const hasTaskFilters = Boolean(taskQuery.trim() || taskStatusFilter || taskAssigneeFilter);
+  const filteredTasks = useMemo(
+    () =>
+      filterTaskTree(
+        project.tasks,
+        {
+          query: taskQuery,
+          status: taskStatusFilter,
+          assigneeId: taskAssigneeFilter,
+        },
+        todayIso,
+      ),
+    [project.tasks, taskQuery, taskStatusFilter, taskAssigneeFilter, todayIso],
+  );
+  const filteredTaskCount = countTasks(filteredTasks);
+  const resetTaskFilters = () => {
+    setTaskQuery('');
+    setTaskStatusFilter('');
+    setTaskAssigneeFilter('');
+  };
+  useEffect(() => {
+    resetTaskFilters();
+  }, [project.id]);
   const owner = accounts.find((account) => account.id === project.ownerId) ?? null;
   const members = accounts.filter(
     (account) => project.memberIds.includes(account.id) && account.id !== project.ownerId,
@@ -250,7 +279,76 @@ export function ProjectDetail({
           ) : null}
         </div>
 
-        {project.tasks.length === 0 ? (
+        {totalTasks > 0 ? (
+          <div className="task-filters" role="search" aria-label="Поиск и фильтры задач">
+            <div className="task-filters__group task-filters__group--search">
+              <label className="board-controls__label" htmlFor="task-search">
+                Поиск по задачам
+              </label>
+              <input
+                id="task-search"
+                name="task-search"
+                type="search"
+                className="form-input board-filter-input"
+                placeholder="Название или описание..."
+                value={taskQuery}
+                maxLength={120}
+                onChange={(event) => setTaskQuery(event.target.value)}
+              />
+            </div>
+            <div className="task-filters__group">
+              <label className="board-controls__label" htmlFor="task-status-filter">
+                Статус
+              </label>
+              <select
+                id="task-status-filter"
+                name="task-status-filter"
+                className="form-input form-select board-select"
+                value={taskStatusFilter}
+                onChange={(event) => setTaskStatusFilter(event.target.value as WorkStatus | '')}
+              >
+                <option value="">Все статусы</option>
+                <option value="active">В работе</option>
+                <option value="completed">Завершено</option>
+                <option value="overdue">Просрочено</option>
+              </select>
+            </div>
+            <div className="task-filters__group">
+              <label className="board-controls__label" htmlFor="task-assignee-filter">
+                Исполнитель
+              </label>
+              <select
+                id="task-assignee-filter"
+                name="task-assignee-filter"
+                className="form-input form-select board-select"
+                value={taskAssigneeFilter}
+                onChange={(event) => setTaskAssigneeFilter(event.target.value)}
+              >
+                <option value="">Все исполнители</option>
+                {accounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {getAccountDisplayName(account)}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              className="btn btn--ghost btn--sm"
+              onClick={resetTaskFilters}
+              disabled={!hasTaskFilters}
+            >
+              Сбросить фильтры
+            </button>
+            {hasTaskFilters ? (
+              <span className="task-filters__summary">
+                Показано: {filteredTaskCount} из {totalTasks}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+
+        {totalTasks === 0 ? (
           <div className="tasks-empty">
             <span className="tasks-empty__icon" aria-hidden="true">
               <TaskIcon />
@@ -261,9 +359,19 @@ export function ProjectDetail({
               Внутри неё можно будет добавлять подзадачи, а внутри них — ещё задачи.
             </p>
           </div>
+        ) : filteredTasks.length === 0 ? (
+          <div className="tasks-empty">
+            <h3 className="tasks-empty__title">Задачи по фильтру не найдены</h3>
+            <p className="tasks-empty__text">
+              Измените запрос или сбросьте фильтры, чтобы увидеть все задачи проекта.
+            </p>
+            <button type="button" className="btn btn--ghost" onClick={resetTaskFilters}>
+              Сбросить фильтры
+            </button>
+          </div>
         ) : (
           <TaskTree
-            tasks={project.tasks}
+            tasks={filteredTasks}
             accounts={accounts}
             viewerId={viewerId}
             viewerIsAdmin={viewerIsAdmin}

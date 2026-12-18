@@ -998,7 +998,8 @@ export function AdminPanel({
                     <dt>Очередь писем</dt>
                     <dd>
                       ожидают: {mailStatus.outbox.pending} · ошибок: {mailStatus.outbox.failed} ·
-                      отправлено: {mailStatus.outbox.sent}
+                      отправлено: {mailStatus.outbox.sent} · в дайджесте:{' '}
+                      {mailStatus.outbox.digestQueued}
                     </dd>
                   </div>
                   <div>

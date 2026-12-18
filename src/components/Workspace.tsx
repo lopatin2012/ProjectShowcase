@@ -1,6 +1,6 @@
 import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
 import { formatInteger, getTodayAnchor } from '../data/projects';
-import type { AccountOption, Session } from '../lib/auth';
+import { type AccountOption, getAccountDisplayName, type Session } from '../lib/auth';
 import {
   ApiError,
   type AppNotification,
@@ -16,6 +16,7 @@ import {
 import type { DirectionRecord } from '../lib/directionsStore';
 import {
   countTasks,
+  filterProjects,
   filterProjectsByPeriod,
   findTask,
   getProjectCalculatedSum,
@@ -25,6 +26,8 @@ import {
   type ProjectRecord,
   type TaskInput,
   type TaskRecord,
+  toLocalIsoDate,
+  type WorkStatus,
 } from '../lib/projectsStore';
 import { getRoleCapabilities } from '../lib/permissions';
 import { showSyncNotice } from '../lib/sync';
@@ -110,8 +113,13 @@ export function Workspace({
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [period, setPeriod] = useState<ProjectPeriod>('year');
   const [sort, setSort] = useState<ProjectDateSort>('date-desc');
+  const [projectQuery, setProjectQuery] = useState('');
+  const [projectDirectionFilter, setProjectDirectionFilter] = useState('');
+  const [projectStatusFilter, setProjectStatusFilter] = useState<WorkStatus | ''>('');
+  const [projectAssigneeFilter, setProjectAssigneeFilter] = useState('');
 
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
+  const todayIso = useMemo(() => toLocalIsoDate(), []);
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null;
   const projectAssignees = selectedProject
@@ -132,10 +140,40 @@ export function Workspace({
     onFocusProjectConsumed();
   }, [focusProjectId, projects, onFocusProjectConsumed]);
 
-  const visibleProjects = useMemo(
+  const hasProjectFilters = Boolean(
+    projectQuery.trim() || projectDirectionFilter || projectStatusFilter || projectAssigneeFilter,
+  );
+  const periodProjects = useMemo(
     () => filterProjectsByPeriod(projects, period, todayAnchor),
     [projects, period, todayAnchor],
   );
+  const visibleProjects = useMemo(
+    () =>
+      filterProjects(
+        periodProjects,
+        {
+          query: projectQuery,
+          directionId: projectDirectionFilter,
+          status: projectStatusFilter,
+          assigneeId: projectAssigneeFilter,
+        },
+        todayIso,
+      ),
+    [
+      periodProjects,
+      projectQuery,
+      projectDirectionFilter,
+      projectStatusFilter,
+      projectAssigneeFilter,
+      todayIso,
+    ],
+  );
+  const resetProjectFilters = () => {
+    setProjectQuery('');
+    setProjectDirectionFilter('');
+    setProjectStatusFilter('');
+    setProjectAssigneeFilter('');
+  };
   const visibleCalculatedSum = useMemo(
     () =>
       visibleProjects.reduce(
@@ -396,6 +434,89 @@ export function Workspace({
               ) : null}
             </div>
 
+            <div className="board-filters" role="search" aria-label="Поиск и фильтры проектов">
+              <div className="board-filters__group board-filters__group--search">
+                <label className="board-controls__label" htmlFor="board-search">
+                  Поиск по проектам
+                </label>
+                <input
+                  id="board-search"
+                  name="board-search"
+                  type="search"
+                  className="form-input board-filter-input"
+                  placeholder="Название, описание, заказчик..."
+                  value={projectQuery}
+                  maxLength={120}
+                  onChange={(event) => setProjectQuery(event.target.value)}
+                />
+              </div>
+              <div className="board-filters__group">
+                <label className="board-controls__label" htmlFor="board-direction">
+                  Направление
+                </label>
+                <select
+                  id="board-direction"
+                  name="board-direction"
+                  className="form-input form-select board-select"
+                  value={projectDirectionFilter}
+                  onChange={(event) => setProjectDirectionFilter(event.target.value)}
+                >
+                  <option value="">Все направления</option>
+                  {directions.map((direction) => (
+                    <option key={direction.id} value={direction.id}>
+                      {direction.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="board-filters__group">
+                <label className="board-controls__label" htmlFor="board-status">
+                  Статус
+                </label>
+                <select
+                  id="board-status"
+                  name="board-status"
+                  className="form-input form-select board-select"
+                  value={projectStatusFilter}
+                  onChange={(event) =>
+                    setProjectStatusFilter(event.target.value as WorkStatus | '')
+                  }
+                >
+                  <option value="">Все статусы</option>
+                  <option value="active">В работе</option>
+                  <option value="completed">Завершено</option>
+                  <option value="overdue">Просрочено</option>
+                </select>
+              </div>
+              <div className="board-filters__group">
+                <label className="board-controls__label" htmlFor="board-assignee">
+                  Исполнитель задач
+                </label>
+                <select
+                  id="board-assignee"
+                  name="board-assignee"
+                  className="form-input form-select board-select"
+                  value={projectAssigneeFilter}
+                  onChange={(event) => setProjectAssigneeFilter(event.target.value)}
+                >
+                  <option value="">Все исполнители</option>
+                  {accounts.map((account) => (
+                    <option key={account.id} value={account.id}>
+                      {getAccountDisplayName(account)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={resetProjectFilters}
+                disabled={!hasProjectFilters}
+              >
+                Сбросить фильтры
+              </button>
+            </div>
+
             <div className="board-controls" role="group" aria-label="Период и сортировка проектов">
               <div className="board-controls__group">
                 <label className="board-controls__label" htmlFor="board-period">
@@ -447,14 +568,32 @@ export function Workspace({
               />
             ) : (
               <div className="showcase-empty">
-                <h2 className="showcase-empty__title">За выбранный период проектов нет</h2>
+                <h2 className="showcase-empty__title">
+                  {hasProjectFilters
+                    ? 'По выбранным фильтрам проектов нет'
+                    : 'За выбранный период проектов нет'}
+                </h2>
                 <p className="showcase-empty__text">
-                  Проекты есть, но они завершились раньше выбранного периода. Увеличьте период или
-                  покажите все проекты.
+                  {hasProjectFilters
+                    ? 'Измените запрос или сбросьте фильтры, чтобы увидеть остальные проекты.'
+                    : 'Проекты есть, но они завершились раньше выбранного периода. Увеличьте период или покажите все проекты.'}
                 </p>
-                <button type="button" className="btn btn--ghost" onClick={() => setPeriod('all')}>
-                  Показать за всё время
-                </button>
+                <div className="showcase-empty__actions">
+                  {hasProjectFilters ? (
+                    <button type="button" className="btn btn--ghost" onClick={resetProjectFilters}>
+                      Сбросить фильтры
+                    </button>
+                  ) : null}
+                  {period !== 'all' ? (
+                    <button
+                      type="button"
+                      className="btn btn--ghost"
+                      onClick={() => setPeriod('all')}
+                    >
+                      Показать за всё время
+                    </button>
+                  ) : null}
+                </div>
               </div>
             )}
           </div>

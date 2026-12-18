@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -234,6 +235,163 @@ test('backup script verifies integrity and copies backup to offsite directory', 
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('check-system script reports okay and size limit failure', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-system-'));
+  const dbFile = path.join(dir, 'showcase.sqlite');
+  const statePath = path.join(dir, 'alert-state.json');
+  try {
+    fs.writeFileSync(dbFile, Buffer.alloc(1024));
+    const run = (maxMb) =>
+      spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'check-system.mjs')], {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          SHOWCASE_DB_PATH: dbFile,
+          DB_MAX_SIZE_MB: String(maxMb),
+          DISK_MIN_FREE_MB: '0',
+          ALERT_STATE_FILE: statePath,
+          SMTP_HOST: '',
+          ALERT_EMAIL_TO: '',
+        },
+      });
+    const ok = run(10);
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /OK system/);
+
+    fs.writeFileSync(dbFile, Buffer.alloc(2 * 1024 * 1024));
+    const tooBig = run(1);
+    assert.equal(tooBig.status, 1);
+    assert.match(tooBig.stderr, /превышает лимит/);
+
+    fs.rmSync(dbFile);
+    const missing = run(10);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /не найдена/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function runNodeScript(scriptPath, env, timeoutMs = 10000) {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [scriptPath], { env });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ status: code, stdout, stderr });
+    });
+  });
+}
+
+test('check-health script sends failure alert, respects cooldown and sends recovery', async () => {
+  const smtp = await startFakeSmtp();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-health-check-'));
+  const statePath = path.join(dir, 'alert-state.json');
+  let healthy = false;
+  const server = http.createServer((req, res) => {
+    if (req.url === '/api/health' && healthy) {
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ ok: true, storage: 'sqlite' }));
+      return;
+    }
+    res.statusCode = 503;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ ok: false }));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}/api/health`;
+  const env = {
+    ...process.env,
+    HEALTHCHECK_URL: url,
+    HEALTHCHECK_TIMEOUT_MS: '2000',
+    ALERT_EMAIL_TO: 'ops@example.com',
+    ALERT_COOLDOWN_SECONDS: '900',
+    ALERT_STATE_FILE: statePath,
+    SMTP_HOST: '127.0.0.1',
+    SMTP_PORT: String(smtp.port),
+    SMTP_SECURE: 'false',
+    SMTP_USER: '',
+    SMTP_PASS: '',
+    SMTP_FROM: 'showcase@example.com',
+    SMTP_REQUIRE_TLS: 'false',
+  };
+  const script = path.join(ROOT, 'scripts', 'check-health.mjs');
+  try {
+    const failed = await runNodeScript(script, env);
+    assert.equal(failed.status, 1);
+    assert.match(failed.stderr, /Health check failed/);
+    const messagesAfterFailure = smtp.received.filter((item) => item.data).length;
+    assert.equal(messagesAfterFailure, 1);
+    assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8'))[url].failing, true);
+
+    const duplicate = await runNodeScript(script, env);
+    assert.equal(duplicate.status, 1);
+    assert.equal(smtp.received.filter((item) => item.data).length, 1);
+
+    healthy = true;
+    const recovered = await runNodeScript(script, env);
+    assert.equal(recovered.status, 0);
+    assert.match(recovered.stdout, /OK /);
+    assert.equal(smtp.received.filter((item) => item.data).length, 2);
+    assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8'))[url].failing, false);
+  } finally {
+    await new Promise((resolve) => server.close(resolve));
+    await new Promise((resolve) => smtp.server.close(resolve));
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('admin metrics endpoint is admin-only and access log emits JSON', async () => {
+  const restoreEnv = saveEnv(['ACCESS_LOG']);
+  process.env.ACCESS_LOG = 'true';
+  const logs = [];
+  const originalLog = console.log;
+  console.log = (...args) => logs.push(args.join(' '));
+  const api = await startApiServer();
+  try {
+    await api.request('/api/health');
+    const admin = await api.login('admin', 'admin');
+    const user = await createUser(api, admin.cookie, {
+      login: 'ivan',
+      password: 'ivanpass1',
+    });
+    const userSession = await api.login('ivan', 'ivanpass1');
+    const forbidden = await api.request('/api/admin/metrics', { cookie: userSession.cookie });
+    assert.equal(forbidden.status, 403);
+    const metricsResponse = await api.request('/api/admin/metrics', { cookie: admin.cookie });
+    assert.equal(metricsResponse.status, 200);
+    assert.ok(metricsResponse.data.metrics.http.requests >= 1);
+    assert.ok(metricsResponse.data.metrics.db.users >= 2);
+    assert.equal(typeof metricsResponse.data.metrics.memory.rssBytes, 'number');
+    assert.equal(user.status, 201);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(
+      logs.some((line) => {
+        try {
+          const parsed = JSON.parse(line);
+          return parsed.type === 'access' && parsed.path === '/api/health';
+        } catch {
+          return false;
+        }
+      }),
+      'JSON access log for /api/health',
+    );
+  } finally {
+    console.log = originalLog;
+    await api.close();
+    restoreEnv();
   }
 });
 

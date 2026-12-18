@@ -28,6 +28,7 @@ COPY --from=build /app/shared ./shared
 COPY scripts/backup-db.mjs ./scripts/backup-db.mjs
 COPY scripts/check-health.mjs ./scripts/check-health.mjs
 COPY scripts/check-backup-age.mjs ./scripts/check-backup-age.mjs
+COPY scripts/check-system.mjs ./scripts/check-system.mjs
 COPY scripts/send-alert.mjs ./scripts/send-alert.mjs
 
 RUN mkdir -p /data /backups /state && chown -R node:node /data /backups /state /app

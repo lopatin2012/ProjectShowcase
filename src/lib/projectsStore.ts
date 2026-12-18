@@ -1,4 +1,4 @@
-import { getDurationDays, getTodayAnchor } from '../data/projects';
+import { getDurationDays, getTodayAnchor } from '../data/projects.ts';
 
 export interface TaskRecord {
   id: string;
@@ -163,6 +163,78 @@ export function filterProjectsByPeriod(
   const startIso = getPeriodStartIso(period, todayAnchor);
   if (!startIso) return [...projects];
   return projects.filter((project) => project.endDate === null || project.endDate >= startIso);
+}
+
+export interface ProjectFilters {
+  query?: string;
+  directionId?: string;
+  status?: WorkStatus | '';
+  assigneeId?: string;
+}
+
+export function filterProjects(
+  projects: readonly ProjectRecord[],
+  filters: ProjectFilters,
+  todayIso: string = toLocalIsoDate(),
+): ProjectRecord[] {
+  const query = (filters.query ?? '').trim().toLowerCase();
+  const directionId = filters.directionId ?? '';
+  const status = filters.status ?? '';
+  const assigneeId = filters.assigneeId ?? '';
+  const hasTaskAssignee = (tasks: readonly TaskRecord[]): boolean =>
+    tasks.some(
+      (task) => (task.assigneeIds ?? []).includes(assigneeId) || hasTaskAssignee(task.children),
+    );
+  return projects.filter((project) => {
+    if (directionId && project.categoryId !== directionId) return false;
+    if (status && getProjectStatus(project, todayIso) !== status) return false;
+    if (assigneeId && !hasTaskAssignee(project.tasks)) return false;
+    if (query) {
+      const haystack = [project.name, project.description, project.customer ?? '']
+        .join(' ')
+        .toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    return true;
+  });
+}
+
+export interface TaskFilters {
+  query?: string;
+  status?: WorkStatus | '';
+  assigneeId?: string;
+}
+
+export function filterTaskTree(
+  tasks: readonly TaskRecord[],
+  filters: TaskFilters,
+  todayIso: string = toLocalIsoDate(),
+): TaskRecord[] {
+  const query = (filters.query ?? '').trim().toLowerCase();
+  const status = filters.status ?? '';
+  const assigneeId = filters.assigneeId ?? '';
+  const matches = (task: TaskRecord): boolean => {
+    if (status && getTaskStatus(task, todayIso) !== status) return false;
+    if (assigneeId && !(task.assigneeIds ?? []).includes(assigneeId)) return false;
+    if (query) {
+      const haystack = `${task.title} ${task.description}`.toLowerCase();
+      if (!haystack.includes(query)) return false;
+    }
+    return true;
+  };
+  const walk = (list: readonly TaskRecord[]): TaskRecord[] => {
+    const result: TaskRecord[] = [];
+    for (const task of list) {
+      const filteredChildren = walk(task.children);
+      if (matches(task)) {
+        result.push({ ...task, children: filteredChildren });
+      } else if (filteredChildren.length > 0) {
+        result.push({ ...task, children: filteredChildren });
+      }
+    }
+    return result;
+  };
+  return walk(tasks);
 }
 
 export function getMaxTaskDepth(tasks: readonly TaskRecord[]): number {

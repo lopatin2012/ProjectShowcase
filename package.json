@@ -15,9 +15,10 @@
     "start": "node server/index.mjs",
     "serve": "node server/index.mjs",
     "lan": "npm run build && node server/index.mjs",
-    "test": "node --test \"tests/server/*.test.mjs\" && node scripts/smoke-test.mjs && node scripts/migration-test.mjs && npm run roles:doc:check",
+    "test": "node --test \"tests/server/*.test.mjs\" && node --test \"tests/unit/*.test.mjs\" && node scripts/smoke-test.mjs && node scripts/migration-test.mjs && npm run roles:doc:check",
     "roles:doc": "node scripts/generate-roles-doc.mjs",
     "roles:doc:check": "node scripts/generate-roles-doc.mjs --check",
+    "test:unit": "node --test \"tests/unit/*.test.mjs\"",
     "test:server": "node --test \"tests/server/*.test.mjs\"",
     "test:e2e": "node --test \"tests/e2e/*.test.mjs\"",
     "lint": "biome lint .",
@@ -26,6 +27,7 @@
     "backup": "node scripts/backup-db.mjs",
     "healthcheck": "node scripts/check-health.mjs",
     "check-backup-age": "node scripts/check-backup-age.mjs",
+    "check-system": "node scripts/check-system.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

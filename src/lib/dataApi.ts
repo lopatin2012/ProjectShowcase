@@ -31,6 +31,7 @@ export interface BootstrapData {
 export interface NotificationPreferences {
   inApp: boolean;
   email: boolean;
+  digest: boolean;
   mutedTypes: string[];
 }
 
@@ -300,6 +301,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'mail.test_failed': 'Ошибка теста почты',
   'mail.outbox_retried': 'Повтор очереди писем',
   'mail.outbox_failed': 'Письмо не отправлено',
+  'server.error': 'Ошибка сервера',
   'notification.preferences_updated': 'Настройки уведомлений',
   'audit.exported': 'Экспорт аудита',
   'security.access_denied': 'Отказ доступа',
@@ -334,6 +336,7 @@ export interface MailDiagnostics {
     pending: number;
     failed: number;
     sent: number;
+    digestQueued: number;
     items: MailOutboxItem[];
   };
 }

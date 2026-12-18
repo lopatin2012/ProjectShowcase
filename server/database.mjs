@@ -161,6 +161,7 @@ export function openDatabase(dbPath) {
       to_email TEXT NOT NULL,
       subject TEXT NOT NULL,
       text TEXT NOT NULL,
+      html TEXT NOT NULL DEFAULT '',
       created_at TEXT NOT NULL,
       sent_at TEXT,
       attempts INTEGER NOT NULL DEFAULT 0,
@@ -171,6 +172,7 @@ export function openDatabase(dbPath) {
       user_id TEXT PRIMARY KEY,
       in_app INTEGER NOT NULL DEFAULT 1,
       email INTEGER NOT NULL DEFAULT 1,
+      digest INTEGER NOT NULL DEFAULT 0,
       muted_types TEXT NOT NULL DEFAULT '',
       updated_at TEXT NOT NULL
     );
@@ -179,6 +181,13 @@ export function openDatabase(dbPath) {
       dedupe_key TEXT NOT NULL,
       created_at TEXT NOT NULL,
       PRIMARY KEY (user_id, dedupe_key)
+    );
+    CREATE TABLE IF NOT EXISTS email_digest_queue (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      created_at TEXT NOT NULL
     );
   `);
 
@@ -195,6 +204,16 @@ export function openDatabase(dbPath) {
     .map((row) => row.name);
   if (!outboxColumns.includes('next_attempt_at')) {
     db.exec("ALTER TABLE email_outbox ADD COLUMN next_attempt_at TEXT NOT NULL DEFAULT ''");
+  }
+  if (!outboxColumns.includes('html')) {
+    db.exec("ALTER TABLE email_outbox ADD COLUMN html TEXT NOT NULL DEFAULT ''");
+  }
+  const preferenceColumns = db
+    .prepare('PRAGMA table_info(notification_preferences)')
+    .all()
+    .map((row) => row.name);
+  if (!preferenceColumns.includes('digest')) {
+    db.exec('ALTER TABLE notification_preferences ADD COLUMN digest INTEGER NOT NULL DEFAULT 0');
   }
 
   const statements = {
@@ -293,11 +312,12 @@ export function openDatabase(dbPath) {
       'SELECT * FROM notification_preferences WHERE user_id = ?',
     ),
     upsertNotificationPreferences: db.prepare(`
-      INSERT INTO notification_preferences (user_id, in_app, email, muted_types, updated_at)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO notification_preferences (user_id, in_app, email, digest, muted_types, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET
         in_app = excluded.in_app,
         email = excluded.email,
+        digest = excluded.digest,
         muted_types = excluded.muted_types,
         updated_at = excluded.updated_at
     `),
@@ -308,8 +328,8 @@ export function openDatabase(dbPath) {
     deleteOldNotificationDedupe: db.prepare('DELETE FROM notification_dedupe WHERE created_at < ?'),
 
     insertOutbox: db.prepare(`
-      INSERT INTO email_outbox (id, to_email, subject, text, created_at)
-      VALUES (?, ?, ?, ?, ?)
+      INSERT INTO email_outbox (id, to_email, subject, text, html, created_at)
+      VALUES (?, ?, ?, ?, ?, ?)
     `),
     listPendingOutbox: db.prepare(`
       SELECT * FROM email_outbox
@@ -352,6 +372,18 @@ export function openDatabase(dbPath) {
     listAdminUsers: db.prepare(
       "SELECT id, login FROM users WHERE is_admin = 1 OR role = 'admin' ORDER BY created_at ASC",
     ),
+    insertDigestItem: db.prepare(`
+      INSERT INTO email_digest_queue (user_id, title, message, created_at)
+      VALUES (?, ?, ?, ?)
+    `),
+    listDigestUserIds: db.prepare('SELECT DISTINCT user_id FROM email_digest_queue'),
+    listDigestItemsByUser: db.prepare(
+      'SELECT * FROM email_digest_queue WHERE user_id = ? ORDER BY id ASC',
+    ),
+    deleteDigestItemsByUser: db.prepare('DELETE FROM email_digest_queue WHERE user_id = ?'),
+    countDigestItems: db.prepare('SELECT COUNT(*) AS count FROM email_digest_queue'),
+    deleteOldDigestItems: db.prepare('DELETE FROM email_digest_queue WHERE created_at < ?'),
+    deleteAllDigestItems: db.prepare('DELETE FROM email_digest_queue'),
     deleteOldAudit: db.prepare('DELETE FROM audit_log WHERE created_at < ?'),
     ping: db.prepare('SELECT 1 AS ok'),
 

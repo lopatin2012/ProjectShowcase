@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  countTasks,
+  filterProjects,
+  filterProjectsByPeriod,
+  filterTaskTree,
+  getProjectCalculatedSum,
+  getProjectStatus,
+  getProjectShowcaseWeight,
+  getTaskOverdueDays,
+  getTaskStatus,
+  sumTaskBaseCosts,
+} from '../../src/lib/projectsStore.ts';
+
+function makeTask(overrides = {}) {
+  return {
+    id: 'task-1',
+    title: 'Задача',
+    description: '',
+    baseCost: 2,
+    startDate: '2026-01-01',
+    endDate: '2026-01-10',
+    completed: false,
+    creatorId: 'admin',
+    assigneeIds: ['ivan'],
+    assigneeId: 'ivan',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    children: [],
+    ...overrides,
+  };
+}
+
+function makeProject(overrides = {}) {
+  return {
+    id: 'project-1',
+    name: 'Проект',
+    categoryId: 'direction-1',
+    description: 'Описание',
+    startDate: '2026-01-01',
+    endDate: null,
+    importance: 5,
+    ownerId: 'admin',
+    completed: false,
+    customer: '',
+    memberIds: ['admin'],
+    createdAt: '2026-01-01T00:00:00.000Z',
+    version: 1,
+    tasks: [],
+    ...overrides,
+  };
+}
+
+test('project/task statuses, overdue days and sums', () => {
+  const today = '2026-02-01';
+  assert.equal(getProjectStatus({ completed: true, endDate: '2026-01-01' }, today), 'completed');
+  assert.equal(getProjectStatus({ completed: false, endDate: '2026-01-31' }, today), 'overdue');
+  assert.equal(getProjectStatus({ completed: false, endDate: '2026-02-02' }, today), 'active');
+  assert.equal(getProjectStatus({ completed: false, endDate: null }, today), 'active');
+  assert.equal(getTaskStatus({ completed: true, endDate: '2026-01-01' }, today), 'completed');
+  assert.equal(getTaskStatus({ completed: false, endDate: '2026-01-30' }, today), 'overdue');
+  assert.equal(getTaskOverdueDays(makeTask({ endDate: '2026-01-30' }), today), 2);
+  assert.equal(getTaskOverdueDays(makeTask({ endDate: '2026-01-30', completed: true }), today), 0);
+
+  const tasks = [
+    makeTask({
+      id: 'a',
+      baseCost: 3,
+      children: [makeTask({ id: 'b', baseCost: 4 })],
+    }),
+    makeTask({ id: 'c', baseCost: 2 }),
+  ];
+  assert.equal(countTasks(tasks), 3);
+  assert.equal(sumTaskBaseCosts(tasks), 9);
+  const project = makeProject({
+    startDate: '2026-01-01',
+    endDate: '2026-01-11',
+    importance: 2,
+    tasks,
+  });
+  assert.equal(getProjectCalculatedSum(project, Date.UTC(2026, 1, 1)), 180);
+  assert.equal(getProjectShowcaseWeight({ importance: 7 }), 7);
+  assert.deepEqual(
+    filterProjectsByPeriod(
+      [
+        makeProject({ id: 'old', endDate: '2025-01-01' }),
+        makeProject({ id: 'fresh', endDate: '2026-01-20' }),
+        makeProject({ id: 'ongoing', endDate: null }),
+      ],
+      'month',
+      Date.UTC(2026, 1, 1),
+    ).map((project) => project.id),
+    ['fresh', 'ongoing'],
+  );
+});
+
+test('project filters by query, direction, status and task assignee', () => {
+  const today = '2026-02-01';
+  const projects = [
+    makeProject({
+      id: 'p1',
+      name: 'Альфа',
+      categoryId: 'dir-a',
+      customer: 'Отдел продаж',
+      tasks: [
+        makeTask({
+          id: 't1',
+          children: [makeTask({ id: 't2', assigneeIds: ['petr'] })],
+        }),
+      ],
+    }),
+    makeProject({
+      id: 'p2',
+      name: 'Бета',
+      categoryId: 'dir-b',
+      completed: true,
+      tasks: [makeTask({ id: 't3', assigneeIds: ['ivan'] })],
+    }),
+    makeProject({
+      id: 'p3',
+      name: 'Гамма',
+      categoryId: 'dir-a',
+      endDate: '2026-01-10',
+      description: 'Просроченный проект',
+      tasks: [],
+    }),
+  ];
+  assert.deepEqual(
+    filterProjects(projects, { query: 'продаж' }, today).map((p) => p.id),
+    ['p1'],
+  );
+  assert.deepEqual(
+    filterProjects(projects, { directionId: 'dir-a' }, today).map((p) => p.id),
+    ['p1', 'p3'],
+  );
+  assert.deepEqual(
+    filterProjects(projects, { status: 'completed' }, today).map((p) => p.id),
+    ['p2'],
+  );
+  assert.deepEqual(
+    filterProjects(projects, { status: 'overdue' }, today).map((p) => p.id),
+    ['p3'],
+  );
+  assert.deepEqual(
+    filterProjects(projects, { assigneeId: 'petr' }, today).map((p) => p.id),
+    ['p1'],
+  );
+  assert.deepEqual(
+    filterProjects(projects, { assigneeId: 'ivan' }, today).map((p) => p.id),
+    ['p1', 'p2'],
+  );
+});
+
+test('task tree filter keeps ancestor context and filters children', () => {
+  const today = '2026-02-01';
+  const tasks = [
+    makeTask({
+      id: 'parent',
+      title: 'Родительская задача',
+      assigneeIds: ['ivan'],
+      children: [
+        makeTask({
+          id: 'child-done',
+          title: 'Сделано',
+          completed: true,
+          assigneeIds: ['ivan'],
+        }),
+        makeTask({
+          id: 'child-petr',
+          title: 'Для Петра',
+          assigneeIds: ['petr'],
+        }),
+      ],
+    }),
+    makeTask({ id: 'other', title: 'Другая', assigneeIds: ['petr'] }),
+  ];
+  const byAssignee = filterTaskTree(tasks, { assigneeId: 'ivan' }, today);
+  assert.equal(byAssignee.length, 1);
+  assert.equal(byAssignee[0].id, 'parent');
+  assert.deepEqual(
+    byAssignee[0].children.map((task) => task.id),
+    ['child-done'],
+  );
+  const completed = filterTaskTree(tasks, { status: 'completed' }, today);
+  assert.equal(completed.length, 1);
+  assert.equal(completed[0].id, 'parent');
+  assert.deepEqual(
+    completed[0].children.map((task) => task.id),
+    ['child-done'],
+  );
+  const query = filterTaskTree(tasks, { query: 'другая' }, today);
+  assert.deepEqual(
+    query.map((task) => task.id),
+    ['other'],
+  );
+});

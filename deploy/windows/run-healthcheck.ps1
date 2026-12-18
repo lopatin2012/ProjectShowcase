@@ -27,7 +27,7 @@ if (-not $env:ALERT_STATE_FILE) {
     Add-Content -Path $logFile -Encoding UTF8
 
 $exitCode = 0
-foreach ($scriptName in @('scripts\check-health.mjs', 'scripts\check-backup-age.mjs')) {
+foreach ($scriptName in @('scripts\check-health.mjs', 'scripts\check-backup-age.mjs', 'scripts\check-system.mjs')) {
     $output = & $NodeExe (Join-Path $root $scriptName) 2>&1
     $code = $LASTEXITCODE
     $output | ForEach-Object { "$_" } | Add-Content -Path $logFile -Encoding UTF8

@@ -23,6 +23,7 @@ import {
 import { sendAlert } from './alerting.mjs';
 import { buildAuditFilter, csvCell, mapAuditRow } from './audit.mjs';
 import { openDatabase, resolveDbPath } from './database.mjs';
+import { renderDigestEmail, renderNotificationEmail } from './emailTemplates.mjs';
 import {
   assertSameOrigin,
   clientIp,
@@ -80,9 +81,23 @@ const DEFAULT_HISTORY_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
  * Connect middleware that serves authenticated persistence and auth API.
  */
 export function createApiMiddleware(options = {}) {
-  const { db, statements, nowIso } = openDatabase(resolveDbPath(options.dbPath));
+  const dbPath = resolveDbPath(options.dbPath);
+  const { db, statements, nowIso } = openDatabase(dbPath);
 
   const proxyConfig = parseTrustProxyConfig();
+  const accessLogEnabled = ['1', 'true', 'yes', 'on'].includes(
+    String(process.env.ACCESS_LOG || '').toLowerCase(),
+  );
+  const errorAlertCooldownMs =
+    Math.max(0, Number(process.env.ERROR_ALERT_COOLDOWN_SECONDS || 900)) * 1000;
+  const metrics = {
+    startedAt: Date.now(),
+    requests: 0,
+    errors4xx: 0,
+    errors5xx: 0,
+    lastError: null,
+  };
+  let lastErrorAlertAt = 0;
   const isAdmin = (user) => user.is_admin === 1 || user.role === 'admin';
   const roleOf = (user) => (isAdmin(user) ? 'admin' : user.role);
   const hasCapability = (user, capability) => {
@@ -141,6 +156,7 @@ export function createApiMiddleware(options = {}) {
     return {
       inApp: row ? row.in_app === 1 : true,
       email: row ? row.email === 1 : true,
+      digest: row ? row.digest === 1 : false,
       mutedTypes: row
         ? String(row.muted_types || '')
             .split(',')
@@ -154,6 +170,7 @@ export function createApiMiddleware(options = {}) {
     const current = getNotificationPreferences(userId);
     const inApp = typeof input.inApp === 'boolean' ? input.inApp : current.inApp;
     const email = typeof input.email === 'boolean' ? input.email : current.email;
+    const digest = typeof input.digest === 'boolean' ? input.digest : current.digest;
     const muted = Array.isArray(input.mutedTypes)
       ? input.mutedTypes.filter((type) => NOTIFICATION_TYPE_IDS.includes(type))
       : current.mutedTypes;
@@ -162,10 +179,11 @@ export function createApiMiddleware(options = {}) {
       userId,
       inApp ? 1 : 0,
       email ? 1 : 0,
+      digest ? 1 : 0,
       mutedTypes.join(','),
       nowIso(),
     );
-    return { inApp, email, mutedTypes };
+    return { inApp, email, digest, mutedTypes };
   }
 
   function createNotifications({
@@ -201,7 +219,7 @@ export function createApiMiddleware(options = {}) {
       }
       const isAlert = type === 'alert';
       const preferences = isAlert
-        ? { inApp: true, email: false, mutedTypes: [] }
+        ? { inApp: true, email: false, digest: false, mutedTypes: [] }
         : getNotificationPreferences(userId);
       if (preferences.mutedTypes.includes(type)) continue;
       if (!preferences.inApp && !preferences.email) continue;
@@ -220,16 +238,19 @@ export function createApiMiddleware(options = {}) {
         created += 1;
       }
       if (mailEnabled && preferences.email && user.email) {
-        const text = [message, appUrl ? `Открыть витрину: ${appUrl}` : '']
-          .filter(Boolean)
-          .join('\n\n');
-        statements.insertOutbox.run(
-          `mail-${randomUUID()}`,
-          user.email,
-          `[Витрина проектов] ${title}`,
-          text,
-          createdAt,
-        );
+        if (preferences.digest) {
+          statements.insertDigestItem.run(userId, title, message, createdAt);
+        } else {
+          const email = renderNotificationEmail({ title, message, appUrl });
+          statements.insertOutbox.run(
+            `mail-${randomUUID()}`,
+            user.email,
+            `[Витрина проектов] ${title}`,
+            email.text,
+            email.html,
+            createdAt,
+          );
+        }
       }
     }
     if (created > 0) bumpRevision('notifications_revision');
@@ -333,12 +354,10 @@ export function createApiMiddleware(options = {}) {
     return (emailRetryBackoffSeconds[index] ?? 60) * 1000;
   }
 
-  function notifyAdminsAboutOutboxFailure(item, errorMessage, attempts) {
+  function createAdminAlertNotification(title, message) {
     const admins = statements.listAdminUsers.all();
-    if (admins.length === 0) return;
+    if (admins.length === 0) return 0;
     const createdAt = nowIso();
-    const title = 'Письмо не отправлено';
-    const message = `Не удалось отправить письмо на ${item.to_email} («${item.subject}») после ${attempts} попыток: ${errorMessage.slice(0, 200)}`;
     for (const admin of admins) {
       statements.insertNotification.run(
         `notification-${randomUUID()}`,
@@ -353,6 +372,15 @@ export function createApiMiddleware(options = {}) {
       );
     }
     bumpRevision('notifications_revision');
+    return admins.length;
+  }
+
+  function notifyAdminsAboutOutboxFailure(item, errorMessage, attempts) {
+    const admins = statements.listAdminUsers.all();
+    if (admins.length === 0) return;
+    const title = 'Письмо не отправлено';
+    const message = `Не удалось отправить письмо на ${item.to_email} («${item.subject}») после ${attempts} попыток: ${errorMessage.slice(0, 200)}`;
+    createAdminAlertNotification(title, message);
     writeAudit(null, {
       actorLogin: 'system',
       action: 'mail.outbox_failed',
@@ -397,7 +425,12 @@ export function createApiMiddleware(options = {}) {
       const pending = statements.listPendingOutbox.all(EMAIL_OUTBOX_MAX_ATTEMPTS, nowIso());
       for (const item of pending) {
         try {
-          await sendMail({ to: item.to_email, subject: item.subject, text: item.text });
+          await sendMail({
+            to: item.to_email,
+            subject: item.subject,
+            text: item.text,
+            html: item.html || '',
+          });
           statements.markOutboxSent.run(nowIso(), item.id);
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
@@ -424,6 +457,40 @@ export function createApiMiddleware(options = {}) {
     void processEmailOutbox();
   }, EMAIL_OUTBOX_INTERVAL_MS);
   outboxTimer.unref?.();
+
+  function processEmailDigests() {
+    if (!isMailConfigured()) return 0;
+    const appUrl = String(process.env.APP_URL || '')
+      .trim()
+      .replace(/\/+$/, '');
+    let queued = 0;
+    for (const row of statements.listDigestUserIds.all()) {
+      const user = statements.getUserById.get(row.user_id);
+      if (!user?.email) continue;
+      const items = statements.listDigestItemsByUser.all(row.user_id);
+      if (items.length === 0) continue;
+      const digest = renderDigestEmail({
+        items: items.map((item) => ({
+          title: item.title,
+          message: item.message,
+          createdAt: item.created_at,
+        })),
+        appUrl,
+      });
+      const createdAt = nowIso();
+      statements.insertOutbox.run(
+        `mail-${randomUUID()}`,
+        user.email,
+        `[Витрина проектов] ${digest.subject}`,
+        digest.text,
+        digest.html,
+        createdAt,
+      );
+      statements.deleteDigestItemsByUser.run(row.user_id);
+      queued += 1;
+    }
+    return queued;
+  }
 
   function envNumber(name, fallback) {
     const raw = process.env[name];
@@ -463,6 +530,7 @@ export function createApiMiddleware(options = {}) {
         EMAIL_OUTBOX_MAX_ATTEMPTS,
         cutoff(emailOutboxRetentionDays),
       );
+      statements.deleteOldDigestItems.run(cutoff(emailOutboxRetentionDays));
     }
     if (auditRetentionDays > 0) {
       statements.deleteOldAudit.run(cutoff(auditRetentionDays));
@@ -493,6 +561,76 @@ export function createApiMiddleware(options = {}) {
     }
   }, reminderIntervalMs);
   reminderTimer.unref?.();
+
+  const digestIntervalMs = Math.max(
+    60 * 1000,
+    envNumber('EMAIL_DIGEST_INTERVAL_MS', 30 * 60 * 1000),
+  );
+  const digestTimer = setInterval(() => {
+    try {
+      processEmailDigests();
+    } catch (error) {
+      console.error('[mail] ошибка формирования дайджеста:', error);
+    }
+  }, digestIntervalMs);
+  digestTimer.unref?.();
+
+  function getSystemMetrics() {
+    const fileSize = (filePath) => {
+      try {
+        return fs.statSync(filePath).size;
+      } catch {
+        return 0;
+      }
+    };
+    const dbSizeBytes = fileSize(dbPath);
+    const walSizeBytes = fileSize(`${dbPath}-wal`);
+    const shmSizeBytes = fileSize(`${dbPath}-shm`);
+    let diskFreeBytes = null;
+    try {
+      const stats = fs.statfsSync(path.dirname(dbPath));
+      diskFreeBytes = Number(stats.bavail) * Number(stats.bsize);
+    } catch {
+      diskFreeBytes = null;
+    }
+    const count = (table) => {
+      try {
+        return db.prepare(`SELECT COUNT(*) AS c FROM ${table}`).get().c;
+      } catch {
+        return 0;
+      }
+    };
+    const memory = process.memoryUsage();
+    return {
+      time: nowIso(),
+      uptimeSeconds: Math.round(process.uptime()),
+      node: process.version,
+      memory: {
+        rssBytes: memory.rss,
+        heapUsedBytes: memory.heapUsed,
+        heapTotalBytes: memory.heapTotal,
+      },
+      db: {
+        path: dbPath,
+        sizeBytes: dbSizeBytes + walSizeBytes + shmSizeBytes,
+        walSizeBytes,
+        diskFreeBytes,
+        projects: count('projects'),
+        tasks: count('tasks'),
+        users: count('users'),
+        notifications: count('notifications'),
+        auditLog: count('audit_log'),
+        outboxPending: statements.countPendingOutbox.get(EMAIL_OUTBOX_MAX_ATTEMPTS)?.count ?? 0,
+        outboxFailed: statements.countFailedOutbox.get(EMAIL_OUTBOX_MAX_ATTEMPTS)?.count ?? 0,
+      },
+      http: {
+        requests: metrics.requests,
+        errors4xx: metrics.errors4xx,
+        errors5xx: metrics.errors5xx,
+        lastError: metrics.lastError,
+      },
+    };
+  }
 
   function getMailDiagnostics() {
     const config = getMailConfig();
@@ -527,6 +665,7 @@ export function createApiMiddleware(options = {}) {
         pending: statements.countPendingOutbox.get(EMAIL_OUTBOX_MAX_ATTEMPTS)?.count ?? 0,
         failed: statements.countFailedOutbox.get(EMAIL_OUTBOX_MAX_ATTEMPTS)?.count ?? 0,
         sent: statements.countSentOutbox.get()?.count ?? 0,
+        digestQueued: statements.countDigestItems.get()?.count ?? 0,
         items: recent,
       },
     };
@@ -1621,6 +1760,12 @@ export function createApiMiddleware(options = {}) {
       return;
     }
 
+    if (pathname === '/api/admin/metrics' && method === 'GET') {
+      requireAdmin(req);
+      sendJson(res, 200, { metrics: getSystemMetrics() });
+      return;
+    }
+
     /* ── Mail diagnostics (admin only) ────────────────────────── */
     if (pathname === '/api/admin/mail/status' && method === 'GET') {
       requireAdmin(req);
@@ -1860,6 +2005,7 @@ export function createApiMiddleware(options = {}) {
                 DELETE FROM login_attempts;
                 DELETE FROM notifications;
                 DELETE FROM email_outbox;
+                DELETE FROM email_digest_queue;
                 DELETE FROM users;
               `);
               db.prepare('DELETE FROM sessions WHERE token_hash <> ?').run(auth.tokenHash);
@@ -2642,6 +2788,56 @@ export function createApiMiddleware(options = {}) {
     sendJson(res, 404, { error: 'Not found' });
   }
 
+  function reportServerError(req, url, error, status) {
+    const message = error instanceof Error ? error.message : String(error);
+    metrics.lastError = {
+      time: nowIso(),
+      status,
+      method: req.method,
+      path: url.pathname,
+      message: message.slice(0, 300),
+    };
+    try {
+      createAdminAlertNotification(
+        'Ошибка сервера',
+        `${status} ${req.method} ${url.pathname}: ${message.slice(0, 200)}`,
+      );
+      writeAudit(null, {
+        actorLogin: 'system',
+        action: 'server.error',
+        entityType: 'api',
+        entityName: `${req.method} ${url.pathname}`,
+        summary: `Ошибка сервера ${status}: ${req.method} ${url.pathname}`,
+        details: {
+          method: req.method,
+          path: url.pathname,
+          status,
+          error: message.slice(0, 500),
+        },
+      });
+    } catch {
+      // alerting/audit must never mask the original server error
+    }
+    if (Date.now() - lastErrorAlertAt >= errorAlertCooldownMs) {
+      lastErrorAlertAt = Date.now();
+      void sendAlert({
+        subject: `Ошибка сервера ${status}: ${req.method} ${url.pathname}`,
+        text: [
+          'В API «Витрины проектов» произошла ошибка 5xx.',
+          `Метод: ${req.method}`,
+          `Путь: ${url.pathname}`,
+          `Статус: ${status}`,
+          `Ошибка: ${message}`,
+          `Время: ${new Date().toISOString()}`,
+        ].join('\n'),
+      }).catch((alertError) => {
+        console.error(
+          `Не удалось отправить алерт об ошибке сервера: ${alertError instanceof Error ? alertError.message : String(alertError)}`,
+        );
+      });
+    }
+  }
+
   const middleware = async (req, res, next) => {
     const rawUrl = req.url || '/';
     if (!rawUrl.startsWith('/api/')) {
@@ -2655,12 +2851,34 @@ export function createApiMiddleware(options = {}) {
       sendJson(res, 400, { error: 'Bad request' });
       return;
     }
+    const startedAt = process.hrtime.bigint();
+    res.once('finish', () => {
+      const statusCode = res.statusCode;
+      const durationMs = Number(process.hrtime.bigint() - startedAt) / 1e6;
+      metrics.requests += 1;
+      if (statusCode >= 500) metrics.errors5xx += 1;
+      else if (statusCode >= 400) metrics.errors4xx += 1;
+      if (accessLogEnabled) {
+        console.log(
+          JSON.stringify({
+            type: 'access',
+            time: nowIso(),
+            method: req.method,
+            path: url.pathname,
+            status: statusCode,
+            durationMs: Math.round(durationMs * 10) / 10,
+            ip: clientIp(req, proxyConfig),
+          }),
+        );
+      }
+    });
     try {
       await handleApi(req, res, url);
     } catch (error) {
       const status = typeof error?.status === 'number' ? error.status : 500;
       if (status >= 500) {
         console.error(`[api] ${req.method} ${req.url}:`, error);
+        reportServerError(req, url, error, status);
       }
       if (status === 403 || status === 400) {
         try {
@@ -2705,11 +2923,14 @@ export function createApiMiddleware(options = {}) {
     clearInterval(outboxTimer);
     clearInterval(historyCleanupTimer);
     clearInterval(reminderTimer);
+    clearInterval(digestTimer);
     db.close();
   };
   middleware.db = db;
   middleware.cleanupHistory = cleanupHistory;
   middleware.processEmailOutbox = processEmailOutbox;
+  middleware.processEmailDigests = processEmailDigests;
   middleware.generateDeadlineReminders = generateDeadlineReminders;
+  middleware.metrics = getSystemMetrics;
   return middleware;
 }

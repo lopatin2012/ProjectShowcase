@@ -5285,6 +5285,70 @@ button.app-header__user:focus-visible {
   flex: 0 1 170px;
 }
 
+/* ── Project & task search/filters ─────────────────────────────── */
+
+.board-filters,
+.task-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(176, 202, 255, 0.14);
+  border-radius: 16px;
+  background: rgba(8, 20, 52, 0.55);
+}
+
+.board-filters__group,
+.task-filters__group {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 150px;
+  flex: 1 1 170px;
+}
+
+.board-filters__group--search,
+.task-filters__group--search {
+  flex: 2 1 260px;
+}
+
+.board-filter-input {
+  min-width: 0;
+}
+
+.task-filters {
+  margin-top: 4px;
+}
+
+.task-filters__summary {
+  align-self: center;
+  color: rgba(200, 218, 255, 0.62);
+  font-family: var(--font-text);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.showcase-empty__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+}
+
+@media (max-width: 700px) {
+  .board-filters__group,
+  .task-filters__group {
+    flex: 1 1 140px;
+  }
+
+  .board-filters__group--search,
+  .task-filters__group--search {
+    flex: 1 1 100%;
+  }
+}
+
 .mail-outbox-row__error {
   color: #ffb3b3;
   font-size: 11px;

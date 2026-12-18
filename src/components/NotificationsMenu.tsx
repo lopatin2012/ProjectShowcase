@@ -199,6 +199,15 @@ export function NotificationsMenu({
                     />
                     <span>Дублировать на email (если указан в профиле)</span>
                   </label>
+                  <label className="notifications-settings__row">
+                    <input
+                      type="checkbox"
+                      checked={preferences.digest}
+                      disabled={preferencesSaving || !preferences.email}
+                      onChange={(event) => void savePreferences({ digest: event.target.checked })}
+                    />
+                    <span>Собирать письма в дайджест одним письмом</span>
+                  </label>
                   <p className="notifications-settings__title">События</p>
                   <div className="notifications-settings__types">
                     {availableTypes.map((type) => (

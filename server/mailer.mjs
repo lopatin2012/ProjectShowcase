@@ -67,17 +67,39 @@ function wrapBase64(value, width = 76) {
   return lines.join('\r\n');
 }
 
-function buildMessage({ from, recipients, subject, text }) {
+function buildMessage({ from, recipients, subject, text, html = '' }) {
   const senderEmail = from.match(/<([^>]+)>/)?.[1] ?? from;
   const domain = senderEmail.includes('@') ? senderEmail.split('@')[1] : 'localhost';
-  const body = wrapBase64(text ?? '');
-  return [
+  const headers = [
     `From: ${encodeHeader(from)}`,
     `To: ${recipients.join(', ')}`,
     `Subject: ${encodeHeader(subject)}`,
     `Date: ${new Date().toUTCString()}`,
     `Message-ID: <${randomUUID()}@${domain}>`,
     'MIME-Version: 1.0',
+  ];
+  if (html) {
+    const boundary = `----=_showcase_${randomUUID().replaceAll('-', '')}`;
+    return [
+      ...headers,
+      `Content-Type: multipart/alternative; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrapBase64(text ?? ''),
+      `--${boundary}`,
+      'Content-Type: text/html; charset=UTF-8',
+      'Content-Transfer-Encoding: base64',
+      '',
+      wrapBase64(html),
+      `--${boundary}--`,
+    ].join('\r\n');
+  }
+  const body = wrapBase64(text ?? '');
+  return [
+    ...headers,
     'Content-Type: text/plain; charset=UTF-8',
     'Content-Transfer-Encoding: base64',
     '',
@@ -246,7 +268,7 @@ function parseCapabilities(reply) {
     .filter(Boolean);
 }
 
-export async function sendMail({ to, subject, text, from, env = process.env }) {
+export async function sendMail({ to, subject, text, html = '', from, env = process.env }) {
   const config = getMailConfig(env);
   if (!config) throw new Error('SMTP не настроен (не задан SMTP_HOST)');
   const recipients = parseRecipients(to);
@@ -310,7 +332,7 @@ export async function sendMail({ to, subject, text, from, env = process.env }) {
     }
     if (accepted === 0) throw new Error('SMTP: ни один получатель не принят');
     await session.command('DATA', [354]);
-    const message = buildMessage({ from: sender, recipients, subject, text });
+    const message = buildMessage({ from: sender, recipients, subject, text, html });
     const reply = await session.command(`${message}\r\n.`, [250]);
     if (reply.code !== 250) throw new Error(`SMTP ${reply.code}: ${reply.lines.join(' ')}`);
     try {

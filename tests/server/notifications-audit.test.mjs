@@ -91,6 +91,7 @@ test('notification preferences, deletion, clear-read and pagination', async () =
     assert.deepEqual(initialPrefs.data.preferences, {
       inApp: true,
       email: true,
+      digest: false,
       mutedTypes: [],
     });
     assert.ok(initialPrefs.data.availableTypes.includes('reminder'));
@@ -205,6 +206,47 @@ test('notification preferences, deletion, clear-read and pagination', async () =
     assert.ok(cleared.data.removed >= 1);
     const afterClear = await api.request('/api/notifications', { cookie: ivanSession.cookie });
     assert.ok(afterClear.data.notifications.every((item) => !item.readAt));
+
+    // Digest mode accumulates notifications and sends one combined HTML email.
+    await api.request('/api/notifications/preferences', {
+      method: 'PATCH',
+      cookie: ivanSession.cookie,
+      body: { inApp: true, email: true, digest: true, mutedTypes: [] },
+    });
+    const digestProject = await api.request('/api/projects', {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: projectBody(directionId, ivanId, [ivanId, petrId], { name: 'Дайджест-проект' }),
+    });
+    assert.equal(digestProject.status, 201);
+    assert.equal(
+      api.db
+        .prepare(
+          "SELECT COUNT(*) AS c FROM email_outbox WHERE to_email = 'ivan@example.com' AND subject LIKE '%Дайджест%'",
+        )
+        .get().c,
+      0,
+    );
+    assert.ok(
+      api.db.prepare('SELECT COUNT(*) AS c FROM email_digest_queue WHERE user_id = ?').get(ivanId)
+        .c >= 1,
+    );
+    const digests = api.middleware.processEmailDigests();
+    assert.ok(digests >= 1);
+    const digestOutbox = api.db
+      .prepare(
+        "SELECT * FROM email_outbox WHERE to_email = 'ivan@example.com' AND subject LIKE '%Дайджест уведомлений%' ORDER BY created_at DESC LIMIT 1",
+      )
+      .get();
+    assert.ok(digestOutbox);
+    assert.match(digestOutbox.subject, /Дайджест уведомлений/);
+    assert.match(digestOutbox.html, /Дайджест-проект/);
+    assert.match(digestOutbox.html, /<!doctype html>/i);
+    assert.equal(
+      api.db.prepare('SELECT COUNT(*) AS c FROM email_digest_queue WHERE user_id = ?').get(ivanId)
+        .c,
+      0,
+    );
 
     const prefsAudit = await api.request('/api/audit?action=notification.preferences_updated', {
       cookie: admin.cookie,

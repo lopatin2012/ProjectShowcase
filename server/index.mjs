@@ -9,6 +9,7 @@ const PROJECT_ROOT = path.resolve(SERVER_DIR, '..');
 const DIST_DIR = path.join(PROJECT_ROOT, 'dist');
 const PORT = Number(process.env.PORT || 4173);
 const HOST = process.env.HOST || '0.0.0.0';
+if (process.env.ACCESS_LOG === undefined) process.env.ACCESS_LOG = 'true';
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
