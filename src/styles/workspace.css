@@ -6443,6 +6443,20 @@ button.app-header__user:focus-visible {
   animation: listItemIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
+@keyframes softFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+ * Если в системе отключены эффекты анимации (частый случай на рабочих
+ * Windows/VDI), не показываем окна мгновенно: оставляем плавное
+ * проявление без смещения и масштабирования.
+ */
 @media (prefers-reduced-motion: reduce) {
   .modal-backdrop,
   .modal,
@@ -6474,7 +6488,14 @@ button.app-header__user:focus-visible {
   .role-matrix[open] .role-matrix__scroll,
   .audit-row__details,
   .mail-outbox-row {
-    animation: none;
+    animation: softFadeIn 0.3s ease both;
+  }
+
+  .multi-select__options > :nth-child(n),
+  .notifications-list > li:nth-child(n),
+  .showcase-group:nth-child(n),
+  .admin-grid > .panel-card:nth-child(n) {
+    animation-delay: 0s;
   }
 
   .notifications-filter,

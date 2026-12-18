@@ -32,6 +32,10 @@ test('UI layout regression: no horizontal overflow, project modal fits 1366x768,
       await page.locator('.app-header__user').click();
       const profile = page.locator('.modal');
       await profile.waitFor();
+      assert.equal(
+        await profile.evaluate((element) => getComputedStyle(element).animationName),
+        'dialogLiftIn',
+      );
       await profile.locator('#profile-avatar').setInputFiles({
         name: 'avatar.png',
         mimeType: 'image/png',
@@ -83,8 +87,32 @@ test('UI layout regression: no horizontal overflow, project modal fits 1366x768,
         .click();
       await page.locator('.showcase-group').first().waitFor();
 
-      assert.deepEqual(errors, [], `no page errors: ${errors.join('\n')}`);
       await context.close();
+
+      // При включённом в системе reduced-motion окна всё равно проявляются плавно (без смещения).
+      const reducedContext = await browser.newContext({
+        viewport: { width: 1366, height: 768 },
+        locale: 'ru-RU',
+        reducedMotion: 'reduce',
+      });
+      const reducedPage = await reducedContext.newPage();
+      watchPageErrors(reducedPage, errors);
+      await reducedPage.goto(server.url, { waitUntil: 'networkidle' });
+      await reducedPage.locator('#login').waitFor();
+      await login(reducedPage, 'admin', 'admin');
+      await reducedPage.locator('.workspace-shell').waitFor({ timeout: 15_000 });
+      await reducedPage.locator('.app-header__user').click();
+      const reducedModal = reducedPage.locator('.modal');
+      await reducedModal.waitFor();
+      const reducedStyle = await reducedModal.evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { name: style.animationName, duration: style.animationDuration };
+      });
+      assert.equal(reducedStyle.name, 'softFadeIn');
+      assert.notEqual(reducedStyle.duration, '0s');
+      await reducedContext.close();
+
+      assert.deepEqual(errors, [], `no page errors: ${errors.join('\n')}`);
     } finally {
       await browser.close();
       await server.close();
