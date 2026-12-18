@@ -109,6 +109,23 @@ export async function launchBrowser() {
   });
 }
 
+export async function runWithRetry(fn, attempts = 2) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      return await fn();
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts) {
+        console.error(
+          `[e2e] попытка ${attempt}/${attempts} не удалась: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      }
+    }
+  }
+  throw lastError;
+}
+
 export function watchPageErrors(page, errors) {
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   page.on('console', (message) => {

@@ -4,68 +4,73 @@ import {
   createProject,
   launchBrowser,
   login,
+  runWithRetry,
   startPreviewServer,
   watchPageErrors,
 } from './helpers.mjs';
 
 test('UI layout regression: no horizontal overflow, project modal fits 1366x768, mobile board', {
-  timeout: 120_000,
-  retry: 1,
+  timeout: 240_000,
 }, async () => {
-  const server = await startPreviewServer();
-  const browser = await launchBrowser();
-  const errors = [];
-  try {
-    const context = await browser.newContext({
-      viewport: { width: 1366, height: 768 },
-      locale: 'ru-RU',
-    });
-    const page = await context.newPage();
-    watchPageErrors(page, errors);
-    await page.goto(server.url, { waitUntil: 'networkidle' });
-    await page.locator('#login').waitFor();
-    await login(page, 'admin', 'admin');
-    await page.locator('.workspace-shell').waitFor({ timeout: 15_000 });
+  await runWithRetry(async () => {
+    const server = await startPreviewServer();
+    const browser = await launchBrowser();
+    const errors = [];
+    try {
+      const context = await browser.newContext({
+        viewport: { width: 1366, height: 768 },
+        locale: 'ru-RU',
+      });
+      const page = await context.newPage();
+      watchPageErrors(page, errors);
+      await page.goto(server.url, { waitUntil: 'networkidle' });
+      await page.locator('#login').waitFor();
+      await login(page, 'admin', 'admin');
+      await page.locator('.workspace-shell').waitFor({ timeout: 15_000 });
 
-    await createProject(page, {
-      name: 'Проверка раскладки',
-      newDirectionName: 'Разработка',
-    });
+      await createProject(page, {
+        name: 'Проверка раскладки',
+        newDirectionName: 'Разработка',
+      });
 
-    const noOverflow = async () =>
-      page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
-    assert.equal(await noOverflow(), true, 'desktop page has no horizontal overflow');
+      const noOverflow = async () =>
+        page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+      assert.equal(await noOverflow(), true, 'desktop page has no horizontal overflow');
 
-    // Project modal fits into 1366x768.
-    await page.getByRole('button', { name: 'Изменить', exact: true }).click();
-    const modal = page.locator('.modal--project');
-    await modal.waitFor();
-    const box = await modal.boundingBox();
-    assert.ok(box);
-    assert.ok(box.y >= 0, `modal top ${box.y} is inside viewport`);
-    assert.ok(box.y + box.height <= 768, `modal bottom ${box.y + box.height} fits 768px`);
-    await modal.getByRole('button', { name: 'Отмена' }).click();
-    await modal.waitFor({ state: 'detached' });
+      // Project modal fits into 1366x768.
+      await page.getByRole('button', { name: 'Изменить', exact: true }).click();
+      const modal = page.locator('.modal--project');
+      await modal.waitFor();
+      const box = await modal.boundingBox();
+      assert.ok(box);
+      assert.ok(box.y >= 0, `modal top ${box.y} is inside viewport`);
+      assert.ok(box.y + box.height <= 768, `modal bottom ${box.y + box.height} fits 768px`);
+      await modal.getByRole('button', { name: 'Отмена' }).click();
+      await modal.waitFor({ state: 'detached' });
 
-    // Board filters work without breaking desktop layout.
-    await page.getByRole('button', { name: 'Все проекты' }).click();
-    await page.locator('.project-board').waitFor();
-    await page.locator('#board-search').waitFor();
-    assert.equal(await noOverflow(), true);
+      // Board filters work without breaking desktop layout.
+      await page.getByRole('button', { name: 'Все проекты' }).click();
+      await page.locator('.project-board').waitFor();
+      await page.locator('#board-search').waitFor();
+      assert.equal(await noOverflow(), true);
 
-    // Mobile viewport: board and filters fit without horizontal scroll.
-    await page.setViewportSize({ width: 390, height: 844 });
-    assert.equal(await noOverflow(), true, 'mobile board has no horizontal overflow');
-    await page.locator('#board-search').waitFor();
-    await page.locator('#board-search').fill('несуществующий-проект');
-    await page.locator('.showcase-empty').waitFor();
-    await page.locator('.showcase-empty').getByRole('button', { name: 'Сбросить фильтры' }).click();
-    await page.locator('.showcase-group').first().waitFor();
+      // Mobile viewport: board and filters fit without horizontal scroll.
+      await page.setViewportSize({ width: 390, height: 844 });
+      assert.equal(await noOverflow(), true, 'mobile board has no horizontal overflow');
+      await page.locator('#board-search').waitFor();
+      await page.locator('#board-search').fill('несуществующий-проект');
+      await page.locator('.showcase-empty').waitFor();
+      await page
+        .locator('.showcase-empty')
+        .getByRole('button', { name: 'Сбросить фильтры' })
+        .click();
+      await page.locator('.showcase-group').first().waitFor();
 
-    assert.deepEqual(errors, [], `no page errors: ${errors.join('\n')}`);
-    await context.close();
-  } finally {
-    await browser.close();
-    await server.close();
-  }
+      assert.deepEqual(errors, [], `no page errors: ${errors.join('\n')}`);
+      await context.close();
+    } finally {
+      await browser.close();
+      await server.close();
+    }
+  }, 2);
 });
