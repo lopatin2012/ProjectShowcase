@@ -5,6 +5,7 @@ import {
   filterProjects,
   filterProjectsByPeriod,
   filterTaskTree,
+  getPeriodYears,
   getProjectCalculatedSum,
   getProjectStatus,
   getProjectShowcaseWeight,
@@ -91,6 +92,34 @@ test('project/task statuses, overdue days and sums', () => {
       Date.UTC(2026, 1, 1),
     ).map((project) => project.id),
     ['fresh', 'ongoing'],
+  );
+
+  const historical = [
+    makeProject({ id: '2024', startDate: '2024-03-01', endDate: '2024-12-31' }),
+    makeProject({ id: 'span', startDate: '2024-06-01', endDate: '2025-03-01' }),
+    makeProject({ id: 'current', startDate: '2026-01-15', endDate: null }),
+    makeProject({ id: 'future', startDate: '2027-01-01', endDate: null }),
+  ];
+  assert.deepEqual(
+    filterProjectsByPeriod(historical, 'year:2024', Date.UTC(2026, 1, 1)).map((p) => p.id),
+    ['2024', 'span'],
+  );
+  assert.deepEqual(
+    filterProjectsByPeriod(historical, 'year:2025', Date.UTC(2026, 1, 1)).map((p) => p.id),
+    ['span'],
+  );
+  assert.deepEqual(
+    filterProjectsByPeriod(historical, 'year:2026', Date.UTC(2026, 1, 1)).map((p) => p.id),
+    ['current'],
+  );
+  const years = getPeriodYears(historical, 2026);
+  assert.ok(years.includes(2027));
+  assert.ok(years.includes(2026));
+  assert.ok(years.includes(2025));
+  assert.ok(years.includes(2024));
+  assert.deepEqual(
+    years,
+    [...years].sort((a, b) => b - a),
   );
 });
 

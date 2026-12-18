@@ -766,6 +766,13 @@ processEmailOutbox` для тестов.
   - **Продуктовые фильтры:** в `projectsStore.ts` добавлены `filterProjects` (query по названию/описанию/заказчику, направление, статус, исполнитель задач с учётом подзадач) и `filterTaskTree` (query/status/assignee с сохранением контекста родителей). В `Workspace` — панель `.board-filters` (`#board-search`, `#board-direction`, `#board-status`, `#board-assignee`, сброс, empty-state с кнопкой сброса); в `ProjectDetail` — `.task-filters` (`#task-search`, `#task-status-filter`, `#task-assignee-filter`, счётчик, сброс при смене проекта).
   - **Тесты:** 27 серверных тестов + 3 unit + 4 E2E; добавлены проверки `check-system`, `check-health` (алерт/кулдаун/восстановление через фейковый SMTP), метрик/access-логов, HTML-письма, дайджеста.
 
+- **Итерация 8 (фильтр по конкретному году):** `ProjectPeriod` расширен шаблоном `year:${number}`;
+  `getPeriodYear`, `getPeriodYears(projects, currentYear)` (текущий год, 4 предыдущих и все годы
+  начала/окончания проектов, сортировка по убыванию), `getPeriodStartIso` возвращает `YYYY-01-01`;
+  `filterProjectsByPeriod` для конкретного года включает проекты, пересекающие год
+  (`startDate <= YYYY-12-31 && (endDate === null || endDate >= YYYY-01-01)`). В `Workspace#board-period`
+  добавлен `<optgroup label="Конкретный год">` с годами из `getPeriodYears`. Unit-тест в
+  `tests/unit/projectsStore.test.mjs` проверяет 2024/2025/2026 и список лет.
 - **Итерация 7 (плановое обслуживание SQLite):** `runSqliteMaintenance({forceVacuum, actor, req})`
   в `server/api.mjs`: `PRAGMA optimize` при каждом запуске; `VACUUM` + `PRAGMA wal_checkpoint(TRUNCATE)`
   при `forceVacuum` или если прошло `SQLITE_VACUUM_INTERVAL_DAYS` (7) с `sqlite_last_vacuum_at` и

@@ -121,6 +121,9 @@
   `SQLITE_VACUUM_INTERVAL_DAYS`/`SQLITE_VACUUM_MIN_FREE_RATIO`; таймеры в API, `.unref()`),
   `POST /api/admin/maintenance/sqlite` (`{vacuum:true}` force), кнопка в `AdminPanel`, аудит
   `maintenance.sqlite`/`maintenance.sqlite_failed`, `db.lastVacuumAt` в `/api/admin/metrics`.
+  **Итерация 8:** `ProjectPeriod` поддерживает `year:${number}`; в `Workspace#board-period` есть
+  optgroup «Конкретный год» (`getPeriodYears`), фильтр показывает проекты, пересекающие год
+  (`startDate <= YYYY-12-31` и `endDate === null || endDate >= YYYY-01-01`).
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.

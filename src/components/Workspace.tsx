@@ -19,6 +19,7 @@ import {
   filterProjects,
   filterProjectsByPeriod,
   findTask,
+  getPeriodYears,
   getProjectCalculatedSum,
   type ProjectDateSort,
   type ProjectInput,
@@ -143,6 +144,7 @@ export function Workspace({
   const hasProjectFilters = Boolean(
     projectQuery.trim() || projectDirectionFilter || projectStatusFilter || projectAssigneeFilter,
   );
+  const periodYears = useMemo(() => getPeriodYears(projects), [projects]);
   const periodProjects = useMemo(
     () => filterProjectsByPeriod(projects, period, todayAnchor),
     [projects, period, todayAnchor],
@@ -533,6 +535,13 @@ export function Workspace({
                   <option value="quarter">За квартал</option>
                   <option value="year">За год</option>
                   <option value="all">За всё время</option>
+                  <optgroup label="Конкретный год">
+                    {periodYears.map((year) => (
+                      <option key={year} value={`year:${year}`}>
+                        {year} год
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
               </div>
 

@@ -135,8 +135,33 @@ export function getProjectShowcaseWeight(project: Pick<ProjectRecord, 'importanc
   return Math.max(0.1, project.importance);
 }
 
-export type ProjectPeriod = 'month' | 'quarter' | 'year' | 'all';
+export type ProjectPeriod = 'month' | 'quarter' | 'year' | 'all' | `year:${number}`;
 export type ProjectDateSort = 'date-desc' | 'date-asc';
+
+export function getPeriodYear(period: ProjectPeriod): number | null {
+  const match = /^year:(\d{4})$/.exec(period);
+  return match ? Number(match[1]) : null;
+}
+
+export function getPeriodYears(
+  projects: readonly Pick<ProjectRecord, 'startDate' | 'endDate'>[],
+  currentYear: number = new Date().getFullYear(),
+): number[] {
+  const years = new Set<number>();
+  years.add(currentYear);
+  for (let offset = 1; offset <= 4; offset += 1) years.add(currentYear - offset);
+  for (const project of projects) {
+    const startYear = Number(String(project.startDate || '').slice(0, 4));
+    if (Number.isInteger(startYear) && startYear >= 1900 && startYear <= 9999) {
+      years.add(startYear);
+    }
+    const endYear = project.endDate ? Number(String(project.endDate).slice(0, 4)) : null;
+    if (endYear !== null && Number.isInteger(endYear) && endYear >= 1900 && endYear <= 9999) {
+      years.add(endYear);
+    }
+  }
+  return [...years].sort((a, b) => b - a);
+}
 
 /** Earliest date included in the selected period (null means "all time"). */
 export function getPeriodStartIso(
@@ -144,6 +169,8 @@ export function getPeriodStartIso(
   todayAnchor: number = getTodayAnchor(),
 ): string | null {
   if (period === 'all') return null;
+  const specificYear = getPeriodYear(period);
+  if (specificYear !== null) return `${specificYear}-01-01`;
   const daysBack = period === 'month' ? 30 : period === 'quarter' ? 91 : 365;
   const date = new Date(todayAnchor - daysBack * 86_400_000);
   const month = String(date.getUTCMonth() + 1).padStart(2, '0');
@@ -154,12 +181,22 @@ export function getPeriodStartIso(
 /**
  * Ongoing projects (no end date) are always shown; finished projects are shown
  * when they ended within the selected period (or later).
+ * For a specific calendar year, projects that overlap that year are shown.
  */
 export function filterProjectsByPeriod(
   projects: readonly ProjectRecord[],
   period: ProjectPeriod,
   todayAnchor: number = getTodayAnchor(),
 ): ProjectRecord[] {
+  const specificYear = getPeriodYear(period);
+  if (specificYear !== null) {
+    const yearStart = `${specificYear}-01-01`;
+    const yearEnd = `${specificYear}-12-31`;
+    return projects.filter(
+      (project) =>
+        project.startDate <= yearEnd && (project.endDate === null || project.endDate >= yearStart),
+    );
+  }
   const startIso = getPeriodStartIso(period, todayAnchor);
   if (!startIso) return [...projects];
   return projects.filter((project) => project.endDate === null || project.endDate >= startIso);
