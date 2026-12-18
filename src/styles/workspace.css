@@ -6245,6 +6245,13 @@ button.app-header__user:focus-visible {
   animation-name: popoverLiftIn;
 }
 
+/* Панели фильтров выше витрины, чтобы выпадающие списки не уходили под плитки. */
+.board-filters,
+.task-filters {
+  position: relative;
+  z-index: 20;
+}
+
 .multi-select__popover {
   transform-origin: top left;
   animation: popoverDropIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
@@ -6488,7 +6495,7 @@ button.app-header__user:focus-visible {
   .role-matrix[open] .role-matrix__scroll,
   .audit-row__details,
   .mail-outbox-row {
-    animation: softFadeIn 0.3s ease both;
+    animation: softFadeIn 0.3s ease backwards;
   }
 
   .multi-select__options > :nth-child(n),

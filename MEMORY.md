@@ -782,10 +782,14 @@ processEmailOutbox` для тестов.
   задач, карточки админки с каскадной задержкой, `role-matrix[open]`, детали аудита, строки outbox.
   Все ключевые кадры используют только `transform`/`opacity`, финал — `backwards`, чтобы не
   оставлять постоянный `transform`. В конце секции — `@media (prefers-reduced-motion: reduce)`:
-  вместо `animation: none` используется `softFadeIn 0.3s ease both` (плавное проявление без
+  вместо `animation: none` используется `softFadeIn 0.3s ease backwards` (плавное проявление без
   смещения, задержки каскада сбрасываются), чтобы на Windows/VDI с отключёнными эффектами
-  анимации окна не открывались мгновенно; переходы кнопок уведомлений отключаются, фоновые
-  анимации входа не трогаются. E2E `layout.test.mjs` проверяет `dialogLiftIn` и `softFadeIn`.
+  анимации окна не открывались мгновенно; `backwards` (а не `both`) важен, чтобы анимация
+  `opacity` не создавала постоянный stacking context и не перекрывала выпадающие фильтры.
+  Дополнительно `.board-filters`/`.task-filters` имеют `position: relative; z-index: 20`, чтобы
+  `.multi-select__popover` (z-index 80) был выше `.showcase-group`/плиток. Переходы кнопок
+  уведомлений отключаются, фоновые анимации входа не трогаются. E2E `layout.test.mjs` проверяет
+  `dialogLiftIn`, `softFadeIn` и что поповер в reduced-motion остаётся поверх плиток.
 - **Итерация 10 (мультивыбор фильтров, печать в PDF, полная ширина, палитра):**
   - `filterProjects` и `filterTaskTree` принимают массивы `directionIds`/`statuses`/`assigneeIds`
     (старые одиночные поля сохранены для совместимости): внутри измерения — «ИЛИ», между

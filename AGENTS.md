@@ -137,9 +137,11 @@
   **Итерация 11:** секция «Motion polish» в конце `workspace.css` — анимации открытия модалок,
   поповеров/фильтров/даты, панели уведомлений и настроек, карточек админки, витрины и задач;
   только `transform`/`opacity`, `animation-fill-mode: backwards`; в `prefers-reduced-motion`
-  анимации не отключаются полностью, а заменяются на `softFadeIn` без смещения (важно для
-  Windows/VDI с выключенными эффектами анимации); фоновые анимации входа из `login-page.css` не
-  трогать.
+  анимации не отключаются полностью, а заменяются на `softFadeIn ... backwards` без смещения
+  (важно для Windows/VDI с выключенными эффектами анимации; `backwards`, а не `both`, чтобы
+  opacity-анимация не создавала постоянный stacking context); панели `.board-filters`/
+  `.task-filters` держат `z-index: 20` над витриной; фоновые анимации входа из `login-page.css`
+  не трогать.
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.

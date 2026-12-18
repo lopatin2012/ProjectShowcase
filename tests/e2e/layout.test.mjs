@@ -110,6 +110,19 @@ test('UI layout regression: no horizontal overflow, project modal fits 1366x768,
       });
       assert.equal(reducedStyle.name, 'softFadeIn');
       assert.notEqual(reducedStyle.duration, '0s');
+      await reducedModal.getByRole('button', { name: 'Отмена' }).click();
+      await reducedModal.waitFor({ state: 'detached' });
+
+      // Выпадающий фильтр в reduced-motion не должен уходить под плитки витрины.
+      await reducedPage.locator('#board-direction').click();
+      const reducedPopover = reducedPage.locator('.multi-select__popover');
+      await reducedPopover.waitFor();
+      const popoverOnTop = await reducedPopover.evaluate((popover) => {
+        const rect = popover.getBoundingClientRect();
+        const topElement = document.elementFromPoint(rect.left + rect.width / 2, rect.bottom - 12);
+        return Boolean(topElement?.closest('.multi-select__popover'));
+      });
+      assert.equal(popoverOnTop, true, 'filter popover stays above showcase tiles');
       await reducedContext.close();
 
       assert.deepEqual(errors, [], `no page errors: ${errors.join('\n')}`);
