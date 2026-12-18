@@ -302,6 +302,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'mail.outbox_retried': 'Повтор очереди писем',
   'mail.outbox_failed': 'Письмо не отправлено',
   'server.error': 'Ошибка сервера',
+  'maintenance.sqlite': 'Обслуживание SQLite',
+  'maintenance.sqlite_failed': 'Ошибка обслуживания SQLite',
   'notification.preferences_updated': 'Настройки уведомлений',
   'audit.exported': 'Экспорт аудита',
   'security.access_denied': 'Отказ доступа',
@@ -395,6 +397,30 @@ export async function fetchAuditLog(
   return apiRequest<AuditResponse>(`/api/audit${search ? `?${search}` : ''}`, undefined, {
     trackRevision: false,
   });
+}
+
+export interface SqliteMaintenanceResult {
+  time: string;
+  optimized: boolean;
+  vacuumed: boolean;
+  skippedVacuumReason: string | null;
+  freeRatio: number;
+  freelistPages: number;
+  pageCount: number;
+  beforeBytes: number;
+  afterBytes: number;
+  error: string | null;
+}
+
+export async function runSqliteMaintenance(vacuum: boolean): Promise<{
+  result: SqliteMaintenanceResult;
+  metrics: Record<string, unknown>;
+}> {
+  return apiRequest<{ result: SqliteMaintenanceResult; metrics: Record<string, unknown> }>(
+    '/api/admin/maintenance/sqlite',
+    { method: 'POST', body: JSON.stringify({ vacuum }) },
+    { trackRevision: false },
+  );
 }
 
 export async function downloadAuditExport(

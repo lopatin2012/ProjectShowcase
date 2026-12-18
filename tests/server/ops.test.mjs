@@ -353,6 +353,47 @@ test('check-health script sends failure alert, respects cooldown and sends recov
   }
 });
 
+test('sqlite maintenance endpoint runs optimize/vacuum, respects schedule and audits', async () => {
+  const api = await startApiServer();
+  try {
+    const admin = await api.login('admin', 'admin');
+    await createUser(api, admin.cookie, { login: 'ivan', password: 'ivanpass1' });
+    const ivanSession = await api.login('ivan', 'ivanpass1');
+
+    const forbidden = await api.request('/api/admin/maintenance/sqlite', {
+      method: 'POST',
+      cookie: ivanSession.cookie,
+      body: { vacuum: true },
+    });
+    assert.equal(forbidden.status, 403);
+
+    const manual = await api.request('/api/admin/maintenance/sqlite', {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: { vacuum: true },
+    });
+    assert.equal(manual.status, 200);
+    assert.equal(manual.data.result.optimized, true);
+    assert.equal(manual.data.result.vacuumed, true);
+    assert.equal(manual.data.result.error, null);
+    assert.ok(manual.data.result.beforeBytes >= 0);
+    assert.ok(manual.data.metrics.db.lastVacuumAt);
+
+    const audit = await api.request('/api/audit?action=maintenance.sqlite', {
+      cookie: admin.cookie,
+    });
+    assert.ok(audit.data.entries.length >= 1);
+    assert.equal(audit.data.entries[0].actorLogin, 'admin');
+
+    const automatic = api.middleware.runSqliteMaintenance();
+    assert.equal(automatic.optimized, true);
+    assert.equal(automatic.vacuumed, false);
+    assert.equal(automatic.skippedVacuumReason, 'not_due');
+  } finally {
+    await api.close();
+  }
+});
+
 test('admin metrics endpoint is admin-only and access log emits JSON', async () => {
   const restoreEnv = saveEnv(['ACCESS_LOG']);
   process.env.ACCESS_LOG = 'true';

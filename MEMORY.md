@@ -765,6 +765,17 @@ processEmailOutbox` для тестов.
   - **Продуктовые фильтры:** в `projectsStore.ts` добавлены `filterProjects` (query по названию/описанию/заказчику, направление, статус, исполнитель задач с учётом подзадач) и `filterTaskTree` (query/status/assignee с сохранением контекста родителей). В `Workspace` — панель `.board-filters` (`#board-search`, `#board-direction`, `#board-status`, `#board-assignee`, сброс, empty-state с кнопкой сброса); в `ProjectDetail` — `.task-filters` (`#task-search`, `#task-status-filter`, `#task-assignee-filter`, счётчик, сброс при смене проекта).
   - **Тесты:** 27 серверных тестов + 3 unit + 4 E2E; добавлены проверки `check-system`, `check-health` (алерт/кулдаун/восстановление через фейковый SMTP), метрик/access-логов, HTML-письма, дайджеста.
 
+- **Итерация 7 (плановое обслуживание SQLite):** `runSqliteMaintenance({forceVacuum, actor, req})`
+  в `server/api.mjs`: `PRAGMA optimize` при каждом запуске; `VACUUM` + `PRAGMA wal_checkpoint(TRUNCATE)`
+  при `forceVacuum` или если прошло `SQLITE_VACUUM_INTERVAL_DAYS` (7) с `sqlite_last_vacuum_at` и
+  `freelist_count/page_count >= SQLITE_VACUUM_MIN_FREE_RATIO` (0.15). Результат (optimized/vacuumed/
+  skippedVacuumReason/freeRatio/beforeBytes/afterBytes/error) пишется в аудит `maintenance.sqlite`
+  (`maintenance.sqlite_failed`), в метриках `db.lastVacuumAt`. Таймеры: первый запуск через 60 с,
+  далее `SQLITE_MAINTENANCE_INTERVAL_MS` (24 ч), `.unref()`, очищаются в `close()`. Ручной запуск:
+  `POST /api/admin/maintenance/sqlite` (`{vacuum:true}` — force) и кнопка «Обслуживание SQLite (VACUUM)»
+  в `AdminPanel` (секция данных). Тест — `tests/server/ops.test.mjs` (права, VACUUM/optimize, аудит,
+  повторный запуск skipped=not_due).
+
 ## Что ещё остаётся (актуальный бэклог)
 
 Сделано: роли/права, аудит, in-app уведомления, email-уведомления и алерты, монитор с сохраняемым
@@ -778,6 +789,5 @@ HTTPS/Caddy, автобэкапы, линтер/форматтер, Dependabot, 
 2. **Windows-автозапуск:** скрипты готовы (сервер + ежедневный бэкап + health/backup/system-check
    раз в 5 минут), осталось один раз выполнить `install-autostart.ps1` от администратора.
 3. **Опционально:** прямая доставка бэкапов в S3/rsync (сейчас только каталог/сетевая папка),
-   `PRAGMA optimize`/`VACUUM` SQLite по расписанию, дальнейшее дробление маршрутов `server/api.mjs`
-   (~2600 строк), скриншотная визуальная регрессия (сейчас layout-проверки в E2E), secret scanning
-   в настройках GitHub.
+   дальнейшее дробление маршрутов `server/api.mjs` (~2800 строк), скриншотная визуальная регрессия
+   (сейчас layout-проверки в E2E), secret scanning в настройках GitHub.

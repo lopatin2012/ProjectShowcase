@@ -25,6 +25,7 @@ import {
   fetchMailStatus,
   type MailDiagnostics,
   retryMailOutbox,
+  runSqliteMaintenance,
   sendTestMail,
 } from '../lib/dataApi';
 import { ROLE_MATRIX } from '../lib/permissions';
@@ -133,6 +134,7 @@ export function AdminPanel({
   const [dataMessage, setDataMessage] = useState('');
   const [dataError, setDataError] = useState('');
   const [dataBusy, setDataBusy] = useState(false);
+  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -453,6 +455,27 @@ export function AdminPanel({
       await loadAudit(0, false);
     } finally {
       setDataBusy(false);
+    }
+  };
+
+  const handleSqliteMaintenance = async () => {
+    if (maintenanceBusy) return;
+    setDataError('');
+    setDataMessage('');
+    setMaintenanceBusy(true);
+    try {
+      const { result } = await runSqliteMaintenance(true);
+      const saved = Math.max(0, result.beforeBytes - result.afterBytes);
+      setDataMessage(
+        `Обслуживание SQLite выполнено: PRAGMA optimize — ${result.optimized ? 'да' : 'нет'}, VACUUM — ${result.vacuumed ? 'да' : 'нет'}${saved > 0 ? `, освобождено ${Math.round(saved / 1024)} КБ` : ''}.`,
+      );
+      void loadAudit(0, false);
+    } catch (error) {
+      setDataError(
+        error instanceof Error ? error.message : 'Не удалось выполнить обслуживание SQLite',
+      );
+    } finally {
+      setMaintenanceBusy(false);
     }
   };
 
@@ -877,6 +900,15 @@ export function AdminPanel({
               <button type="button" className="btn btn--ghost" onClick={handleExport}>
                 <DownloadIcon />
                 <span>Скачать проекты (JSON)</span>
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => void handleSqliteMaintenance()}
+                disabled={maintenanceBusy || dataBusy}
+              >
+                <ShieldIcon />
+                <span>{maintenanceBusy ? 'Обслуживание…' : 'Обслуживание SQLite (VACUUM)'}</span>
               </button>
               <button
                 type="button"

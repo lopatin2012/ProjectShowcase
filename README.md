@@ -213,6 +213,9 @@ npm run lan
   - диагностика почты (только администратор): `GET /api/admin/mail/status`,
     `POST /api/admin/mail/test` (`{to}` — отправить тестовое письмо), `POST /api/admin/mail/retry`
     (сбросить счётчик попыток для неотправленных писем);
+  - обслуживание SQLite (только администратор): `GET /api/admin/metrics`,
+    `POST /api/admin/maintenance/sqlite` (`{vacuum:true}` — принудительный VACUUM; иначе optimize +
+    плановый VACUUM по порогу);
   - чтение: `GET /api/bootstrap` (проекты, направления и ревизии), `GET /api/projects`,
     `GET /api/directions`, `GET /api/revision` (лёгкий опрос изменений);
   - проекты: `POST /api/projects`, `PATCH /api/projects/:id` (`expectedVersion`), `DELETE`,
@@ -348,6 +351,14 @@ npm run lan
   5xx (`ERROR_ALERT_COOLDOWN_SECONDS`) в in-app/аудит/почту, а также `scripts/check-system.mjs`
   (`npm run check-system`) с контролем размера БД (`DB_MAX_SIZE_MB`) и свободного места на диске
   (`DISK_MIN_FREE_MB`).
+- **Плановое обслуживание SQLite:** при старте через 60 с и далее раз в `SQLITE_MAINTENANCE_INTERVAL_MS`
+  (по умолчанию 24 ч) выполняется `PRAGMA optimize`; `VACUUM` запускается, если с последнего VACUUM
+  прошло `SQLITE_VACUUM_INTERVAL_DAYS` (7 дней) и доля свободных страниц ≥
+  `SQLITE_VACUUM_MIN_FREE_RATIO` (0.15; `0` — VACUUM по расписанию без порога). После VACUUM
+  выполняется `PRAGMA wal_checkpoint(TRUNCATE)`. Результат пишется в аудит (`maintenance.sqlite` /
+  `maintenance.sqlite_failed`). Администратор может запустить обслуживание вручную из
+  «Админка → Данные и резервные копии → Обслуживание SQLite (VACUUM)» или через
+  `POST /api/admin/maintenance/sqlite` (`{vacuum:true}` — принудительный VACUUM).
 - **Доверие прокси:** заголовки `X-Forwarded-Proto` и `X-Forwarded-For` учитываются только если
   запрос пришёл от доверенного прокси (`TRUST_PROXY`: `true` для Docker/Caddy или список IP/CIDR,
   например `127.0.0.1,::1`). Без настройки заголовки клиента игнорируются, `Secure`-cookie и rate

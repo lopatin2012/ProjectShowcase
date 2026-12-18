@@ -117,6 +117,10 @@
   `processEmailDigests`; `npm audit`/CodeQL/Dependency Review; unit-тесты `tests/unit/*.test.mjs`
   (Node 24 TS; импорт `../data/projects.ts`), layout E2E `tests/e2e/layout.test.mjs`; фильтры проектов
   и задач в `projectsStore.ts`/`Workspace`/`ProjectDetail` (`#board-*`, `#task-*`).
+  **Итерация 7:** плановое обслуживание SQLite — `runSqliteMaintenance` (PRAGMA optimize; VACUUM по
+  `SQLITE_VACUUM_INTERVAL_DAYS`/`SQLITE_VACUUM_MIN_FREE_RATIO`; таймеры в API, `.unref()`),
+  `POST /api/admin/maintenance/sqlite` (`{vacuum:true}` force), кнопка в `AdminPanel`, аудит
+  `maintenance.sqlite`/`maintenance.sqlite_failed`, `db.lastVacuumAt` в `/api/admin/metrics`.
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.
