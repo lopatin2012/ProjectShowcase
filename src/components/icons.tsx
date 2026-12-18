@@ -278,6 +278,19 @@ export function BellIcon(props: IconProps) {
   );
 }
 
+export function TransferIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <circle cx="8.2" cy="8" r="3.2" />
+      <path d="M2.8 19c.7-2.9 2.8-4.7 5.4-4.7 1.5 0 2.9.5 4 1.5" />
+      <path d="M14.5 11h6" />
+      <path d="m18 8.5 2.5 2.5-2.5 2.5" />
+      <path d="M14.5 16h6" />
+      <path d="m18 13.5 2.5 2.5-2.5 2.5" />
+    </IconBase>
+  );
+}
+
 export function PrintIcon(props: IconProps) {
   return (
     <IconBase {...props}>

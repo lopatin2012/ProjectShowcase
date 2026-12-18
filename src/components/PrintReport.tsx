@@ -375,7 +375,7 @@ export function PrintReport({
                         </dd>
                       </div>
                       <div>
-                        <dt>Владелец проекта</dt>
+                        <dt>Автор</dt>
                         <dd>
                           {owner
                             ? `${getAccountDisplayName(owner)} (${ROLE_LABELS[owner.role]})`

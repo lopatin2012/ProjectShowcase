@@ -191,13 +191,13 @@ canManageProject || memberIds.includes(viewerId)`; `ProjectFormModal` select в�
   `TaskTree` получает `todayIso` через `toLocalIsoDate()`.
 - **Владельцы, статусы и завершение**:
   - В `ProjectFormModal` в шапке блока пользователей (`.project-members-head`) компактный select
-    `#project-owner` («Владелец:»), по умолчанию текущий пользователь; выбор владельца добавляет его
+    `#project-owner` («Автор:»), по умолчанию текущий пользователь; выбор автора добавляет его
     в `memberIds`, при сохранении владелец и создатель гарантированно в `memberIds`. Высота
     `.modal--project` ~746 px (`.project-form gap: 8px`, короткие подсказки, узкий select
     `.project-owner-select`), чтобы помещаться на 1366×768.
   - `ProjectDetail`: статус-бейдж `.project-status.project-status--{active|completed|overdue}` в
     `.project-hero__eyebrow`; строка заказчика `.project-hero__customer` («Заказчик: …») только при
-    `project.customer`; блок «Владелец проекта» (`.project-owner .member-pill--owner`) отдельно
+    `project.customer`; блок «Автор» (`.project-owner .member-pill--owner`) отдельно
     от «Участники проекта» (список excludes owner, иначе `.project-members__empty`); кнопка
     `.project-complete-button` «Завершить» видна только владельцу (`ownerId === viewerId`) или
     админу и только пока `!completed`. `Workspace.handleCompleteProject` ставит `completed: true` и
@@ -775,6 +775,26 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 12 (автор проекта и передача прав владения):**
+  - В UI «Владелец проекта» переименован в «Автор»: `ProjectDetail` (`.project-owner`),
+    `PrintReport`, `ProjectFormModal` («Автор:»); уведомления и серверные сообщения говорят
+    «автор проекта».
+  - Новый API `POST /api/projects/:id/transfer-owner` (`{expectedVersion, newOwnerId}`): доступен
+    **только текущему автору** (`existing.ownerId === auth.user.id`; админ/начальник/участник без
+    авторства получают `403`), проверяет `expectedVersion` (`409 VERSION_CONFLICT`), валидирует
+    целевого пользователя и запрещает передачу себе; новый автор автоматически добавляется в
+    `memberIds`, старый остаётся участником; инкремент версии/`projects_revision`, уведомление
+    «Вы назначены автором проекта», аудит `project.owner_transferred` (`AUDIT_ACTION_LABELS`).
+    Админ по-прежнему может сменить автора через `PATCH /api/projects/:id` в форме редактирования.
+  - UI: кнопка `.project-transfer-button` «Передать права» в `.project-hero__actions` видна только
+    при `viewerId === project.ownerId`; `TransferOwnerModal` (`#transfer-owner`, предпросмотр
+    выбранного, ошибка, «Передать права») вызывает `transferProjectOwner` в `dataApi.ts`;
+    `Workspace.handleTransferProject` обновляет проект, закрывает окно и показывает info-баннер.
+  - В `shared/role-matrix.json` добавлена строка «Передать права автора проекта» (только автор),
+    обновлены примечания; `docs/roles-and-permissions.md` перегенерирован.
+  - Тесты: `tests/server/projects.test.mjs` (права, валидация, 409, уведомление, аудит, смена
+    автора), E2E `tests/e2e/transfer-owner.test.mjs` (кнопка только у автора, передача через окно,
+    новый автор видит кнопку).
 - **Итерация 11 (анимации открытия):** в конец `workspace.css` добавлена секция Motion polish:
   модалки (`backdropFadeIn`/`dialogLiftIn`), поповеры дат и мультифильтров (`popoverDropIn`/
   `popoverLiftIn` + каскад опций), панель уведомлений, настройки/фильтры/список уведомлений,

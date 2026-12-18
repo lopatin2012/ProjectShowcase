@@ -288,6 +288,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'project.updated': 'Изменение проекта',
   'project.completed': 'Завершение проекта',
   'project.reopened': 'Возврат проекта',
+  'project.owner_transferred': 'Передача прав автора',
   'project.deleted': 'Удаление проекта',
   'task.created': 'Создание задачи',
   'task.updated': 'Изменение задачи',
@@ -487,6 +488,19 @@ export async function reopenProject(
   const result = await apiRequest<{ project: ProjectRecord }>(
     `/api/projects/${encodeURIComponent(projectId)}/reopen`,
     { method: 'POST', body: JSON.stringify({ expectedVersion }) },
+  );
+  clearSyncNotice();
+  return result.project;
+}
+
+export async function transferProjectOwner(
+  projectId: string,
+  expectedVersion: number,
+  newOwnerId: string,
+): Promise<ProjectRecord> {
+  const result = await apiRequest<{ project: ProjectRecord }>(
+    `/api/projects/${encodeURIComponent(projectId)}/transfer-owner`,
+    { method: 'POST', body: JSON.stringify({ expectedVersion, newOwnerId }) },
   );
   clearSyncNotice();
   return result.project;

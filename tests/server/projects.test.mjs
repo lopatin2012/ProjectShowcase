@@ -291,6 +291,151 @@ test('permissions, version conflicts, statuses and automatic tasks', async () =>
   }
 });
 
+test('only the project author can transfer ownership to another user', async () => {
+  const api = await startApiServer();
+  try {
+    const admin = await api.login('admin', 'admin');
+    const ivan = await createUser(api, admin.cookie, {
+      login: 'ivan',
+      password: 'ivanpass1',
+      lastName: 'Иванов',
+      firstName: 'Иван',
+    });
+    const petr = await createUser(api, admin.cookie, {
+      login: 'petr',
+      password: 'petrpass1',
+      lastName: 'Петров',
+      firstName: 'Пётр',
+    });
+    const head = await createUser(api, admin.cookie, {
+      login: 'headuser',
+      password: 'headpass1',
+      role: 'head',
+      lastName: 'Начальников',
+      firstName: 'Николай',
+    });
+    const ivanId = ivan.data.user.id;
+    const petrId = petr.data.user.id;
+    const headId = head.data.user.id;
+    const ivanSession = await api.login('ivan', 'ivanpass1');
+    const petrSession = await api.login('petr', 'petrpass1');
+    const headSession = await api.login('headuser', 'headpass1');
+    const direction = await createDirection(api, admin.cookie);
+    const created = await api.request('/api/projects', {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: projectBody(direction.data.direction.id, {
+        ownerId: ivanId,
+        memberIds: ['admin', ivanId],
+      }),
+    });
+    assert.equal(created.status, 201);
+    const project = created.data.project;
+    const transferUrl = `/api/projects/${project.id}/transfer-owner`;
+
+    // Non-authors cannot use transfer, even admin/head with elevated project access.
+    for (const cookie of [admin.cookie, petrSession.cookie, headSession.cookie]) {
+      const forbidden = await api.request(transferUrl, {
+        method: 'POST',
+        cookie,
+        body: { expectedVersion: project.version, newOwnerId: petrId },
+      });
+      assert.equal(forbidden.status, 403);
+    }
+
+    // Validation and optimistic locking.
+    const selfTransfer = await api.request(transferUrl, {
+      method: 'POST',
+      cookie: ivanSession.cookie,
+      body: { expectedVersion: project.version, newOwnerId: ivanId },
+    });
+    assert.equal(selfTransfer.status, 400);
+    const missingTarget = await api.request(transferUrl, {
+      method: 'POST',
+      cookie: ivanSession.cookie,
+      body: { expectedVersion: project.version, newOwnerId: 'user-missing' },
+    });
+    assert.equal(missingTarget.status, 400);
+    const emptyTarget = await api.request(transferUrl, {
+      method: 'POST',
+      cookie: ivanSession.cookie,
+      body: { expectedVersion: project.version, newOwnerId: '' },
+    });
+    assert.equal(emptyTarget.status, 400);
+    const stale = await api.request(transferUrl, {
+      method: 'POST',
+      cookie: ivanSession.cookie,
+      body: { expectedVersion: project.version + 10, newOwnerId: petrId },
+    });
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.code, 'VERSION_CONFLICT');
+
+    // Author transfers ownership to a user who is not yet a project member.
+    const transferred = await api.request(transferUrl, {
+      method: 'POST',
+      cookie: ivanSession.cookie,
+      body: { expectedVersion: project.version, newOwnerId: petrId },
+    });
+    assert.equal(transferred.status, 200);
+    assert.equal(transferred.data.project.ownerId, petrId);
+    assert.ok(transferred.data.project.memberIds.includes(petrId));
+    assert.ok(transferred.data.project.memberIds.includes(ivanId));
+    assert.equal(transferred.data.project.version, project.version + 1);
+
+    // New author gets a notification and audit records the transfer.
+    const petrNotifications = await api.request('/api/notifications', {
+      cookie: petrSession.cookie,
+    });
+    assert.equal(petrNotifications.status, 200);
+    assert.ok(
+      petrNotifications.data.notifications.some(
+        (item) => item.title === 'Вы назначены автором проекта',
+      ),
+    );
+    const audit = await api.request('/api/audit?action=project.owner_transferred', {
+      cookie: admin.cookie,
+    });
+    assert.equal(audit.status, 200);
+    assert.ok(audit.data.entries.some((entry) => entry.entityId === project.id));
+    assert.equal((await api.request('/api/audit', { cookie: headSession.cookie })).status, 403);
+
+    // Previous author loses owner-only capabilities; new author can edit and transfer.
+    const oldAuthorTransfer = await api.request(transferUrl, {
+      method: 'POST',
+      cookie: ivanSession.cookie,
+      body: { expectedVersion: transferred.data.project.version, newOwnerId: ivanId },
+    });
+    assert.equal(oldAuthorTransfer.status, 403);
+    const oldAuthorEdit = await api.request(`/api/projects/${project.id}`, {
+      method: 'PATCH',
+      cookie: ivanSession.cookie,
+      body: { expectedVersion: transferred.data.project.version, patch: { name: 'Чужое' } },
+    });
+    assert.equal(oldAuthorEdit.status, 403);
+    const newAuthorEdit = await api.request(`/api/projects/${project.id}`, {
+      method: 'PATCH',
+      cookie: petrSession.cookie,
+      body: {
+        expectedVersion: transferred.data.project.version,
+        patch: { name: 'Проект нового автора' },
+      },
+    });
+    assert.equal(newAuthorEdit.status, 200);
+    const transferBack = await api.request(transferUrl, {
+      method: 'POST',
+      cookie: petrSession.cookie,
+      body: {
+        expectedVersion: newAuthorEdit.data.project.version,
+        newOwnerId: headId,
+      },
+    });
+    assert.equal(transferBack.status, 200);
+    assert.equal(transferBack.data.project.ownerId, headId);
+  } finally {
+    await api.close();
+  }
+});
+
 test('deleting user cleans project membership, assignments and ownership', async () => {
   const api = await startApiServer();
   try {

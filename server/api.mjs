@@ -2223,7 +2223,7 @@ export function createApiMiddleware(options = {}) {
         if (project.ownerId !== auth.user.id) {
           throw httpError(
             403,
-            'Назначить владельцем проекта другого пользователя может только администратор',
+            'Назначить автором проекта другого пользователя может только администратор',
           );
         }
         if (!project.memberIds.includes(auth.user.id)) {
@@ -2231,7 +2231,7 @@ export function createApiMiddleware(options = {}) {
         }
       }
       if (!project.memberIds.includes(project.ownerId)) {
-        throw httpError(400, 'Владелец проекта должен быть его участником');
+        throw httpError(400, 'Автор проекта должен быть его участником');
       }
       let created;
       withTransaction(() => {
@@ -2279,7 +2279,7 @@ export function createApiMiddleware(options = {}) {
       ) {
         throw httpError(
           403,
-          'Завершить проект может владелец, начальник подразделения или администратор',
+          'Завершить проект может автор, начальник подразделения или администратор',
         );
       }
       if (existing.completed) {
@@ -2394,6 +2394,62 @@ export function createApiMiddleware(options = {}) {
       return;
     }
 
+    const projectTransferOwnerMatch = pathname.match(/^\/api\/projects\/([^/]+)\/transfer-owner$/);
+    if (projectTransferOwnerMatch && method === 'POST') {
+      const auth = requireAuth(req);
+      const projectId = decodeURIComponent(projectTransferOwnerMatch[1]);
+      const existing = getProject(projectId);
+      if (!existing) throw httpError(404, 'Проект не найден');
+      const body = await readJsonBody(req);
+      requireExpectedVersion(body.expectedVersion, existing.version, { currentProject: existing });
+      // Передавать права владения может только текущий автор проекта (ownerId).
+      if (existing.ownerId !== auth.user.id) {
+        throw httpError(403, 'Передать права владения проектом может только автор проекта');
+      }
+      const newOwnerId = typeof body.newOwnerId === 'string' ? body.newOwnerId.trim() : '';
+      if (!newOwnerId) throw httpError(400, 'Выберите нового автора проекта');
+      if (newOwnerId === existing.ownerId) {
+        throw httpError(400, 'Вы уже являетесь автором проекта');
+      }
+      const newOwner = statements.getUserById.get(newOwnerId);
+      if (!newOwner) throw httpError(400, 'Пользователь для передачи прав не найден');
+      const memberIds = existing.memberIds.includes(newOwnerId)
+        ? existing.memberIds
+        : [...existing.memberIds, newOwnerId];
+      const nextProject = sanitizeProjectServer({
+        ...existing,
+        ownerId: newOwnerId,
+        memberIds,
+      });
+      let updated;
+      withTransaction(() => {
+        updated = updateProjectRecord(existing, nextProject);
+        bumpRevision('projects_revision');
+        createNotifications({
+          recipientIds: [newOwnerId],
+          type: 'project',
+          title: 'Вы назначены автором проекта',
+          message: `Вы назначены автором проекта «${existing.name}».`,
+          projectId: existing.id,
+          actorId: auth.user.id,
+        });
+        writeAudit(req, {
+          actor: auth.user,
+          action: 'project.owner_transferred',
+          entityType: 'project',
+          entityId: existing.id,
+          entityName: existing.name,
+          summary: `Переданы права автора проекта «${existing.name}»`,
+          details: {
+            previousOwnerId: existing.ownerId,
+            newOwnerId,
+          },
+        });
+      });
+      sendJson(res, 200, { project: updated, revision: getRevisions() });
+      return;
+    }
+
     const projectTasksMatch = pathname.match(/^\/api\/projects\/([^/]+)\/tasks$/);
     if (projectTasksMatch && method === 'POST') {
       const auth = requireAuth(req);
@@ -2410,7 +2466,7 @@ export function createApiMiddleware(options = {}) {
       ) {
         throw httpError(
           403,
-          'Добавлять задачи могут участники проекта, владелец, начальник подразделения или администратор',
+          'Добавлять задачи могут участники проекта, автор, начальник подразделения или администратор',
         );
       }
       const rawTask = {
@@ -2512,7 +2568,7 @@ export function createApiMiddleware(options = {}) {
       if (!canEdit) {
         throw httpError(
           403,
-          'Редактировать задачу может её владелец, исполнитель, владелец проекта, начальник подразделения или администратор',
+          'Редактировать задачу может её владелец, исполнитель, автор проекта, начальник подразделения или администратор',
         );
       }
 
@@ -2520,7 +2576,7 @@ export function createApiMiddleware(options = {}) {
         if (!hasCapability(auth.user, 'deleteTask')) {
           throw httpError(
             403,
-            'Удалять задачи могут администратор, начальник подразделения, руководитель направления, разработчик, инженер или владелец проекта',
+            'Удалять задачи могут администратор, начальник подразделения, руководитель направления, разработчик, инженер или автор проекта',
           );
         }
         const canDelete =
@@ -2531,7 +2587,7 @@ export function createApiMiddleware(options = {}) {
         if (!canDelete) {
           throw httpError(
             403,
-            'Удалить задачу может её владелец, владелец проекта, начальник подразделения или администратор',
+            'Удалить задачу может её владелец, автор проекта, начальник подразделения или администратор',
           );
         }
         let updated;
@@ -2674,7 +2730,7 @@ export function createApiMiddleware(options = {}) {
       if (!isAdmin(auth.user) && !isOwner && !hasCapability(auth.user, 'manageAnyProject')) {
         throw httpError(
           403,
-          'Редактировать проект может владелец, начальник подразделения или администратор',
+          'Редактировать проект может автор, начальник подразделения или администратор',
         );
       }
 
@@ -2720,10 +2776,13 @@ export function createApiMiddleware(options = {}) {
       };
       const project = sanitizeProjectServer(mergedRaw);
       if (!isAdmin(auth.user) && project.ownerId !== existing.ownerId) {
-        throw httpError(403, 'Сменить владельца проекта может только администратор');
+        throw httpError(
+          403,
+          'Сменить автора в форме может только администратор; автор может передать права кнопкой «Передать права»',
+        );
       }
       if (!project.memberIds.includes(project.ownerId)) {
-        throw httpError(400, 'Владелец проекта должен быть его участником');
+        throw httpError(400, 'Автор проекта должен быть его участником');
       }
       const today = todayIso();
       const wasOverdue = !existing.completed && existing.endDate && existing.endDate < today;
@@ -2759,8 +2818,8 @@ export function createApiMiddleware(options = {}) {
           createNotifications({
             recipientIds: [project.ownerId],
             type: 'project',
-            title: 'Вы назначены владельцем проекта',
-            message: `Вы назначены владельцем проекта «${project.name}».`,
+            title: 'Вы назначены автором проекта',
+            message: `Вы назначены автором проекта «${project.name}».`,
             projectId: existing.id,
             actorId: auth.user.id,
           });

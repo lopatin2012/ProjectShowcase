@@ -685,6 +685,17 @@
   gap: 8px;
 }
 
+.project-transfer-button {
+  border-color: rgba(205, 228, 98, 0.3);
+  color: #e6f1a8;
+}
+
+.project-transfer-button:hover:not(:disabled) {
+  border-color: rgba(205, 228, 98, 0.58);
+  background: rgba(186, 207, 51, 0.14);
+  color: #f4facb;
+}
+
 .project-delete-button {
   border-color: rgba(255, 160, 148, 0.26);
   color: #ffc7be;
@@ -6510,4 +6521,71 @@ button.app-header__user:focus-visible {
   .notifications-menu__trigger {
     transition: none;
   }
+}
+
+/* ── Transfer project ownership modal ──────────────────────────── */
+
+.transfer-owner-note {
+  margin: 0;
+  color: rgba(232, 241, 255, 0.9);
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.transfer-owner-note strong {
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.transfer-owner-hint {
+  margin: -6px 0 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(190, 212, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(6, 16, 48, 0.38);
+  color: rgba(204, 222, 255, 0.7);
+  font-family: var(--font-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.transfer-owner-selected {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid rgba(205, 228, 98, 0.28);
+  border-radius: 12px;
+  background: rgba(186, 207, 51, 0.1);
+  color: rgba(230, 240, 255, 0.82);
+  font-family: var(--font-text);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.transfer-owner-selected strong {
+  color: #eef8bd;
+  font-weight: 650;
+}
+
+.transfer-owner-selected__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(186, 207, 51, 0.18);
+  color: #e6f19c;
+}
+
+.transfer-owner-selected__icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.transfer-owner-submit {
+  min-width: 150px;
 }

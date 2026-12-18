@@ -10,6 +10,7 @@ import {
   deleteProject,
   deleteTask,
   reopenProject,
+  transferProjectOwner,
   updateProject,
   updateTask,
 } from '../lib/dataApi';
@@ -41,6 +42,7 @@ import { ProjectDetail } from './ProjectDetail';
 import { ProjectFormModal } from './ProjectFormModal';
 import { ProjectShowcase } from './ProjectShowcase';
 import { TaskFormModal } from './TaskFormModal';
+import { TransferOwnerModal } from './TransferOwnerModal';
 
 const PROJECT_STATUS_OPTIONS: readonly MultiSelectOption[] = [
   { value: 'active', label: 'В работе' },
@@ -119,6 +121,7 @@ export function Workspace({
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [projectModal, setProjectModal] = useState<ProjectModalState>(null);
   const [taskModal, setTaskModal] = useState<TaskModalState>(null);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [period, setPeriod] = useState<ProjectPeriod>('year');
   const [sort, setSort] = useState<ProjectDateSort>('date-desc');
@@ -140,6 +143,10 @@ export function Workspace({
       setSelectedProjectId(null);
     }
   }, [selectedProjectId, selectedProject]);
+
+  useEffect(() => {
+    setTransferOpen(false);
+  }, [selectedProjectId]);
 
   useEffect(() => {
     if (!focusProjectId) return;
@@ -300,6 +307,45 @@ export function Workspace({
     }
   };
 
+  const handleTransferProject = async (newOwnerId: string): Promise<string | null> => {
+    if (!selectedProject) return 'Проект не выбран';
+    if (selectedProject.ownerId !== currentAccount.id) {
+      return 'Передать права владения может только автор проекта';
+    }
+    try {
+      const updated = await transferProjectOwner(
+        selectedProject.id,
+        selectedProject.version,
+        newOwnerId,
+      );
+      replaceProject(updated);
+      setTransferOpen(false);
+      const nextAuthor = accounts.find((account) => account.id === newOwnerId);
+      showSyncNotice(
+        nextAuthor
+          ? `Права автора проекта переданы: ${getAccountDisplayName(nextAuthor)}.`
+          : 'Права автора проекта переданы.',
+        'info',
+      );
+      return null;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 409 && error.currentProject) {
+        replaceProject(error.currentProject);
+        setTransferOpen(false);
+        showSyncNotice(
+          'Проект изменён другим пользователем. Данные обновлены — откройте окно передачи прав заново.',
+          'info',
+        );
+        return null;
+      }
+      if (error instanceof ApiError && error.status === 401) {
+        showSyncNotice('Сессия истекла. Войдите снова.', 'error');
+        return 'Сессия истекла. Войдите снова.';
+      }
+      return error instanceof Error ? error.message : 'Не удалось передать права владения';
+    }
+  };
+
   const handleSaveTask = async (data: TaskInput) => {
     if (!selectedProject || !taskModal) return;
     try {
@@ -418,6 +464,7 @@ export function Workspace({
             canDeleteTasks={capabilities.deleteTask}
             onBack={() => setSelectedProjectId(null)}
             onEditProject={() => setProjectModal({ mode: 'edit' })}
+            onTransferOwnership={() => setTransferOpen(true)}
             onCompleteProject={handleCompleteProject}
             onReopenProject={handleReopenProject}
             onDeleteProject={() => setConfirm({ kind: 'project', project: selectedProject })}
@@ -664,6 +711,16 @@ export function Workspace({
           onCreateDirection={onCreateDirection}
           onSave={handleSaveProject}
           onClose={() => setProjectModal(null)}
+        />
+      ) : null}
+
+      {transferOpen && selectedProject ? (
+        <TransferOwnerModal
+          projectName={selectedProject.name}
+          currentOwnerId={selectedProject.ownerId}
+          accounts={accounts}
+          onConfirm={handleTransferProject}
+          onClose={() => setTransferOpen(false)}
         />
       ) : null}
 

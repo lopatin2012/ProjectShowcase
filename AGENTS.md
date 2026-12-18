@@ -81,6 +81,12 @@
   Источник матрицы — `shared/role-matrix.json`; UI/API/документация читают его, `docs/roles-and-permissions.md`
   генерируется `npm run roles:doc` (проверка `roles:doc:check` в `npm test`). Тесты ролей —
   `tests/server/roles-audit-notifications.test.mjs`.
+  **Автор проекта и передача прав:** в UI `ownerId` называется «Автор». `POST /api/projects/:id/transfer-owner`
+  (`{expectedVersion, newOwnerId}`) доступен только текущему автору (`ownerId === auth.user.id`),
+  добавляет нового автора в `memberIds`, старый остаётся участником, пишет уведомление и аудит
+  `project.owner_transferred`; кнопка `.project-transfer-button` в `ProjectDetail` показывается
+  только при `viewerId === project.ownerId`, окно — `TransferOwnerModal` (`#transfer-owner`).
+  Админ может сменить автора только через `PATCH /api/projects/:id` (форма редактирования).
 - **Аудит/уведомления/почта**: `audit_log` (до 10000 записей, `writeAudit`, `GET /api/audit` только
   админ, UI «Журнал аудита» в `AdminPanel`), `notifications` + `email_outbox` (`createNotifications`,
   `notifications_revision` в `/api/revision` и `/api/bootstrap`, API `/api/notifications*`, колокольчик
@@ -178,13 +184,13 @@
   «+N», полные имена в `title`/`aria-label`. На плитке витрины — `.showcase-tile__people` (участники
   проекта, `ProjectShowcase` получает `accounts`), на карточке задачи — `.task-tag--assignee` с
   `AvatarStack max=3` + `.sr-only` текст «Исполнитель/Исполнители: …».
-- **Статусы и владельцы**: `completed` ставится только кнопкой «Завершить» (проект — владелец
-  `ownerId` или админ, при этом `endDate` становится сегодняшним; задача — админ, владелец проекта
+- **Статусы, автор и владельцы**: `completed` ставится только кнопкой «Завершить» (проект — автор
+  `ownerId` или админ, при этом `endDate` становится сегодняшним; задача — админ, автор проекта
   или `creatorId` задачи, endDate не меняется). Иначе `endDate < сегодня` → «Просрочено», иначе
   «В работе»; completed всегда «Завершено». При редактировании просроченного проекта/задачи со
   сменой `endDate` `Workspace` автоматически добавляет в корень проекта задачу «Перенос даты
   завершения» (`baseCost: 5`, срок = новый срок или сегодня, creatorId = редактор, assignee = владелец
-  проекта). `ProjectFormModal` select владельца — `#project-owner`, владелец автоматически в
+  проекта). `ProjectFormModal` select автора — `#project-owner`, автор автоматически в
   `memberIds`; поле заказчика `#project-customer` стоит рядом с названием в
   `.form-row--name-customer` (не увеличивает высоту модалки); создатель задачи — `TaskFormModal`
   prop `owner` / `.task-owner-info`.
@@ -198,8 +204,9 @@
   наследуют даты родителя.
 - Удалять направление с проектами нельзя; удаление пользователя чистит команды и назначения
   (если удалён владелец проекта — владение переходит первому участнику или `admin`).
-- UI статусов/владельцев: `.project-status--*` в шапке проекта, `.showcase-tile__status--*` на
-  плитке, `.project-owner .member-pill--owner`, `.task-tag--owner` («Владелец: …»),
+- UI статусов/автора/владельцев: `.project-status--*` в шапке проекта, `.showcase-tile__status--*` на
+  плитке, `.project-owner .member-pill--owner` (подпись «Автор»), `.project-transfer-button` только
+  у автора, `.task-tag--owner` («Владелец: …»),
   `.task-tag--assignee` (видимая подпись «Исполнитель:/Исполнители:» + `AvatarStack`).
   Модалка проекта должна по-прежнему помещаться в 1366×768 (`.project-form gap: 8px`).
 

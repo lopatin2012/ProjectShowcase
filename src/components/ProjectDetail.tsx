@@ -18,7 +18,15 @@ import {
   toLocalIsoDate,
   type WorkStatus,
 } from '../lib/projectsStore';
-import { ArrowLeftIcon, CheckIcon, PencilIcon, PlusIcon, TaskIcon, TrashIcon } from './icons';
+import {
+  ArrowLeftIcon,
+  CheckIcon,
+  PencilIcon,
+  PlusIcon,
+  TaskIcon,
+  TransferIcon,
+  TrashIcon,
+} from './icons';
 import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
 import { TaskTree } from './TaskTree';
 import { UserAvatar } from './UserAvatar';
@@ -42,6 +50,7 @@ interface ProjectDetailProps {
   canDeleteTasks: boolean;
   onBack: () => void;
   onEditProject: () => void;
+  onTransferOwnership: () => void;
   onCompleteProject: () => void;
   onReopenProject: () => void;
   onDeleteProject: () => void;
@@ -64,6 +73,7 @@ export function ProjectDetail({
   canDeleteTasks,
   onBack,
   onEditProject,
+  onTransferOwnership,
   onCompleteProject,
   onReopenProject,
   onDeleteProject,
@@ -122,7 +132,8 @@ export function ProjectDetail({
   const members = accounts.filter(
     (account) => project.memberIds.includes(account.id) && account.id !== project.ownerId,
   );
-  const canManageProject = viewerIsAdmin || canManageAnyProject || viewerId === project.ownerId;
+  const isProjectAuthor = viewerId === project.ownerId;
+  const canManageProject = viewerIsAdmin || canManageAnyProject || isProjectAuthor;
   const canCompleteProject = !project.completed && canManageProject;
   const canReopenProject = project.completed && (viewerIsAdmin || canReopenCompletedProject);
   const canCreateTasks = canManageProject || project.memberIds.includes(viewerId);
@@ -194,6 +205,17 @@ export function ProjectDetail({
                   <PencilIcon />
                   <span>Изменить</span>
                 </button>
+                {isProjectAuthor ? (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm project-transfer-button"
+                    onClick={onTransferOwnership}
+                    title="Передать права владения проектом другому пользователю"
+                  >
+                    <TransferIcon />
+                    <span>Передать права</span>
+                  </button>
+                ) : null}
                 {canDeleteProject ? (
                   <button
                     type="button"
@@ -215,7 +237,7 @@ export function ProjectDetail({
         </div>
 
         <div className="project-members project-owner">
-          <span className="project-members__label">Владелец проекта</span>
+          <span className="project-members__label">Автор</span>
           {owner ? (
             <span
               className="member-pill member-pill--owner"
@@ -227,7 +249,7 @@ export function ProjectDetail({
               <span className="member-pill__role">{ROLE_LABELS[owner.role]}</span>
             </span>
           ) : (
-            <span className="project-members__empty">не назначен — выберите в окне «Изменить»</span>
+            <span className="project-members__empty">не назначен — укажите в окне «Изменить»</span>
           )}
         </div>
 

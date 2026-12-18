@@ -482,11 +482,11 @@ export function ProjectFormModal({
                 htmlFor="project-owner"
                 title={
                   viewerIsAdmin
-                    ? 'Владелец может завершить проект и переносить сроки'
-                    : 'Сменить владельца проекта может только администратор'
+                    ? 'Автор может завершать проект, переносить сроки и передавать права'
+                    : 'Сменить автора в форме может только администратор; автор может передать права на странице проекта'
                 }
               >
-                <span className="project-owner-inline__label">Владелец:</span>
+                <span className="project-owner-inline__label">Автор:</span>
                 <select
                   id="project-owner"
                   name="project-owner"
