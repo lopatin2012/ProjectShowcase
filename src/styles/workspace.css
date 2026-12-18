@@ -6096,3 +6096,390 @@ button.app-header__user:focus-visible {
     text-align: center;
   }
 }
+
+/* ── Motion polish: windows, settings, filters & panels ────────── */
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialogLiftIn {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverDropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverLiftIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes panelSwapIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes listItemIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes boardEnterIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes groupEnterIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tileEnterIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bannerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes iconPopIn {
+  from {
+    opacity: 0;
+    transform: rotate(-35deg) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0) scale(1);
+  }
+}
+
+@keyframes detailsRevealIn {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-backdrop {
+  animation: backdropFadeIn 0.26s ease both;
+}
+
+.modal {
+  animation: dialogLiftIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.date-picker__popover {
+  animation: popoverDropIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.date-picker__popover--above {
+  animation-name: popoverLiftIn;
+}
+
+.multi-select__popover {
+  transform-origin: top left;
+  animation: popoverDropIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.multi-select__options > * {
+  animation: listItemIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.multi-select__options > :nth-child(2) {
+  animation-delay: 0.025s;
+}
+
+.multi-select__options > :nth-child(3) {
+  animation-delay: 0.05s;
+}
+
+.multi-select__options > :nth-child(4) {
+  animation-delay: 0.075s;
+}
+
+.multi-select__options > :nth-child(5) {
+  animation-delay: 0.1s;
+}
+
+.notifications-panel {
+  transform-origin: top right;
+  animation: popoverDropIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notifications-settings,
+.notifications-panel__filters,
+.notifications-panel__empty {
+  animation: panelSwapIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notifications-list > li {
+  animation: listItemIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notifications-list > li:nth-child(2) {
+  animation-delay: 0.03s;
+}
+
+.notifications-list > li:nth-child(3) {
+  animation-delay: 0.06s;
+}
+
+.notifications-list > li:nth-child(4) {
+  animation-delay: 0.09s;
+}
+
+.notifications-list > li:nth-child(5) {
+  animation-delay: 0.12s;
+}
+
+.notifications-list > li:nth-child(n + 6) {
+  animation-delay: 0.15s;
+}
+
+.notifications-menu__trigger:hover {
+  transform: translateY(-1px);
+}
+
+.notifications-menu__trigger:active {
+  transform: scale(0.94);
+}
+
+.notifications-menu__icon-button {
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    color 0.22s ease,
+    transform 0.22s ease;
+}
+
+.notifications-menu__icon-button:hover {
+  background: rgba(255, 255, 255, 0.09);
+  transform: translateY(-1px);
+}
+
+.notifications-menu__icon-button svg {
+  animation: iconPopIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notifications-filter {
+  transition:
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    color 0.22s ease,
+    transform 0.22s ease;
+}
+
+.notifications-filter:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.form-error-banner,
+.form-success-banner {
+  animation: panelSwapIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.db-banner {
+  animation: bannerSlideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.project-board,
+.project-detail {
+  animation: boardEnterIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.board-filters,
+.board-controls,
+.task-filters {
+  animation: panelSwapIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s backwards;
+}
+
+.showcase-group {
+  animation: groupEnterIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.showcase-group:nth-child(2) {
+  animation-delay: 0.04s;
+}
+
+.showcase-group:nth-child(3) {
+  animation-delay: 0.08s;
+}
+
+.showcase-group:nth-child(4) {
+  animation-delay: 0.12s;
+}
+
+.showcase-group:nth-child(n + 5) {
+  animation-delay: 0.16s;
+}
+
+.showcase-tile {
+  animation: tileEnterIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.showcase-empty,
+.workspace-empty {
+  animation: panelSwapIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.task-node {
+  animation: listItemIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-head {
+  animation: boardEnterIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-main .panel-card {
+  animation: groupEnterIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-grid > .panel-card:nth-child(2) {
+  animation-delay: 0.04s;
+}
+
+.admin-grid > .panel-card:nth-child(3) {
+  animation-delay: 0.08s;
+}
+
+.admin-grid > .panel-card:nth-child(4) {
+  animation-delay: 0.12s;
+}
+
+.admin-grid > .panel-card:nth-child(5) {
+  animation-delay: 0.16s;
+}
+
+.admin-grid > .panel-card:nth-child(6) {
+  animation-delay: 0.2s;
+}
+
+.admin-grid > .panel-card:nth-child(n + 7) {
+  animation-delay: 0.24s;
+}
+
+.direction-creator {
+  animation: panelSwapIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.role-matrix[open] .role-matrix__scroll {
+  animation: detailsRevealIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.audit-row__details {
+  animation: detailsRevealIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.mail-outbox-row {
+  animation: listItemIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal,
+  .date-picker__popover,
+  .multi-select__popover,
+  .multi-select__options > *,
+  .notifications-panel,
+  .notifications-settings,
+  .notifications-panel__filters,
+  .notifications-panel__empty,
+  .notifications-list > li,
+  .notifications-menu__icon-button svg,
+  .form-error-banner,
+  .form-success-banner,
+  .db-banner,
+  .project-board,
+  .project-detail,
+  .board-filters,
+  .board-controls,
+  .task-filters,
+  .showcase-group,
+  .showcase-tile,
+  .showcase-empty,
+  .workspace-empty,
+  .task-node,
+  .admin-head,
+  .admin-main .panel-card,
+  .direction-creator,
+  .role-matrix[open] .role-matrix__scroll,
+  .audit-row__details,
+  .mail-outbox-row {
+    animation: none;
+  }
+
+  .notifications-filter,
+  .notifications-menu__icon-button,
+  .notifications-menu__trigger {
+    transition: none;
+  }
+}

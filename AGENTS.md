@@ -134,6 +134,10 @@
   внутри, «И» между); `PrintReport` (портал в `body`, виден только в `@media print`, кнопка «Печать в
   PDF» → `window.print()`); `.workspace-main` на всю ширину; палитра направлений расширена до 17
   цветов (синхронно в `directionsStore.ts` и `server/validation.mjs`). E2E `report-filters.test.mjs`.
+  **Итерация 11:** секция «Motion polish» в конце `workspace.css` — анимации открытия модалок,
+  поповеров/фильтров/даты, панели уведомлений и настроек, карточек админки, витрины и задач;
+  только `transform`/`opacity`, `animation-fill-mode: backwards`, отдельный
+  `prefers-reduced-motion`-блок (не отключать фоновые анимации входа из `login-page.css`).
 - При добавлении полей в модели обязательно обновить клиентские `sanitizeProject`/`sanitizeTask`
   и серверные `sanitizeProjectServer`/`sanitizeTaskServer`/`sanitizeDirectionServer`: старые данные
   из SQLite должны получать безопасные значения по умолчанию.
