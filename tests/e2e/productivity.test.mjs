@@ -76,6 +76,7 @@ test('UI: URL filter state, saved presets, project history and trash restore', {
       assert.equal(new URL(page.url()).searchParams.get('q'), 'Фильтр');
       await page.locator('.back-button').click();
       await page.locator('.project-board').waitFor();
+      await page.waitForFunction(() => document.querySelector('#board-search')?.value === 'Фильтр');
       assert.equal(await page.locator('#board-search').inputValue(), 'Фильтр');
 
       await page.getByRole('button', { name: 'Сбросить фильтры', exact: true }).click();
@@ -84,6 +85,7 @@ test('UI: URL filter state, saved presets, project history and trash restore', {
         return !params.get('q') && !params.get('statuses');
       });
       await page.locator('#board-filter-presets').selectOption({ label: 'Мои фильтры' });
+      await page.waitForFunction(() => document.querySelector('#board-search')?.value === 'Фильтр');
       assert.equal(await page.locator('#board-search').inputValue(), 'Фильтр');
       await page.getByRole('button', { name: 'Удалить выбранный сохранённый фильтр' }).click();
       await page.waitForFunction(() => {
