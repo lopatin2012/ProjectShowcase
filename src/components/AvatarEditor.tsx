@@ -69,6 +69,7 @@ export function AvatarEditor({
             name={inputId}
             type="file"
             className="avatar-editor__input"
+            aria-label="Загрузить аватар пользователя"
             accept={AVATAR_ACCEPT}
             onChange={handleFileChange}
             tabIndex={-1}

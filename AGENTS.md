@@ -43,12 +43,19 @@
   «Просрочено»). Ключи: `project-showcase:projects:v1`, `project-showcase:directions:v1`.
 - Данные хранятся в нормализованных таблицах SQLite (`projects`, `project_members`, `tasks`,
   `task_assignees`, `directions`, `app_meta` + `users`, `sessions`, `login_attempts`);
-  `app_state` — только для одноразовой миграции старых JSON/паролей, затем очищается. Клиент НЕ
-  использует localStorage для данных (только `remembered-login`); `persistence.ts` удалён.
+  `app_state` — только для одноразовой миграции старых JSON/паролей, затем очищается.
+  Версии схемы — в `schema_migrations` (миграции 1–4 в `server/database.mjs`, `openDatabase`
+  возвращает `schemaVersion`; он же в `/api/admin/metrics` → `db.schemaVersion`).
+  Клиент НЕ использует localStorage для данных (только `remembered-login`); `persistence.ts` удалён.
+  Общие константы/пути/типы API — `shared/api-contracts.ts` (импортируют и клиент, и сервер).
 - `src/lib/dataApi.ts` — типизированный REST-клиент + `knownRevision` + `ApiError` (`status`, `code`,
-  `currentProject`); `src/lib/sync.ts` — баннер `.db-banner` (info/error/offline). `src/lib/bootstrap.ts`
-  до рендера грузит `/api/auth/me` → `/api/bootstrap` → `/api/accounts`. `main.tsx` ждёт bootstrap.
-- REST API (`server/api.mjs`): `/api/bootstrap`, `/api/revision`, `/api/projects` GET/POST,
+  `currentProject`); `src/lib/routing.ts` — история/маршруты `/`, `/projects/:id`, `/admin`
+  (`getLocation`, `navigate`, `parseProjectIdFromPath`, `subscribeLocation`); `src/lib/sync.ts` —
+  баннер `.db-banner` (info/error/offline). `src/lib/bootstrap.ts` до рендера грузит
+  `/api/auth/me` → `/api/bootstrap` → `/api/accounts`. `main.tsx` ждёт bootstrap.
+  `App.tsx` слушает `popstate`/`showcase:navigate`, `Workspace` синхронизирует выбранный проект с
+  `routeProjectId`; `AdminPanel` и `PrintReport` грузятся через `React.lazy`/`Suspense`.
+- REST API (`server/api.mjs` + `server/routes/*.mjs`): `/api/bootstrap`, `/api/revision`, `/api/projects` GET/POST,
   `/api/projects/:id` PATCH/DELETE (`expectedVersion`), `/api/projects/:id/complete|reopen`,
   `/api/projects/:id/tasks` POST, `/api/projects/:id/tasks/:taskId` PATCH/DELETE, `/api/directions`
   GET/POST, `/api/directions/:id` PATCH/DELETE, `/api/accounts`, `/api/users*`, `/api/auth/*`,
@@ -69,8 +76,8 @@
   без перезагрузки (info-баннер). `Workspace` все мутации async через `dataApi`; при 409 заменяет
   проект на `error.currentProject`, закрывает модалку и показывает баннер; при 401 — сессия
   истекла. `ProjectRecord`/`DirectionRecord` имеют `version` (fallback 1 в sanitize).
-- **Модули сервера**: `server/api.mjs` (маршруты/бизнес-правила), `server/database.mjs` (схема/миграции/statements), `server/http.mjs` (proxy/HTTP), `server/validation.mjs` (sanitize), `server/audit.mjs`, `server/notifications.mjs`, `server/roles.mjs` (`shared/role-matrix.json`), `server/serializers.mjs`. Windows-задачи (`deploy/windows/install-autostart.ps1`) регистрируют сервер, ежедневный `run-backup.ps1` и `run-healthcheck.ps1` (раз в 5 минут); все `.ps1` — UTF-8 с BOM.
-- **Права на API и роли**: `ROLE_CAPABILITIES` в `server/api.mjs` и `src/lib/permissions.ts`:
+- **Модули сервера**: `server/api.mjs` — композиция middleware (БД, сервисы, фоновые таймеры, health/404, обработка ошибок); `server/routes/{auth,users,notifications,admin,backup,projects,tasks,directions}.mjs` — HTTP-маршруты; `server/services/{state,projects,notifications,mail,maintenance,auth}.mjs` — бизнес-логика и хранилище; `server/database.mjs` (схема/версионированные миграции/statements), `server/http.mjs` (proxy/HTTP), `server/validation.mjs` (sanitize), `server/audit.mjs`, `server/notifications.mjs`, `server/roles.mjs` (`shared/role-matrix.json`), `server/serializers.mjs`. Windows-задачи (`deploy/windows/install-autostart.ps1`) регистрируют сервер, ежедневный `run-backup.ps1` и `run-healthcheck.ps1` (раз в 5 минут); все `.ps1` — UTF-8 с BOM.
+- **Права на API и роли**: `ROLE_CAPABILITIES` в `server/roles.mjs` (через `ctx.hasCapability` в `server/api.mjs`/`server/routes/*.mjs`) и `src/lib/permissions.ts`:
   admin — всё; developer — создаёт направления/проекты, удаляет свои проекты; engineer — создаёт
   проекты, но не удаляет проекты и не создаёт направления; shift — не создаёт проекты/направления и
   не удаляет задачи. Все роли (как участники/исполнители) добавляют задачи и редактируют/завершают
@@ -239,8 +246,12 @@
   анимации только `transform/opacity`, без `filter` и `will-change` на десятках элементов. Если
   добавлять `backdrop-filter` — сначала `-webkit-backdrop-filter`, потом `backdrop-filter` (Vite 8
   иначе теряет unprefixed-свойство) и не над анимированным фоном.
-- `workspace.css` огромный: новые секции дописаны в конец и переопределяют ранние правила; следить за
-  порядком и специфичностью media-query. Глобальные стили `.checkbox` лежат в `login-card.css`.
+- CSS рабочего пространства разбит на модули `src/styles/workspace-*.css` (`core`,
+  `detail-forms`, `admin-showcase`, `calendar-directions`, `components`, `notifications`, `filters`,
+  `print`, `motion-overlays`), импортируемые в `main.tsx` в исходном порядке — он сохраняет
+  каскад/переопределения; новые правила добавлять в подходящий модуль или в конец
+  `workspace-motion-overlays.css` и следить за специфичностью media-query. Глобальные стили
+  `.checkbox` лежат в `login-card.css`.
 - Шапка: `.app-header__login` без ellipsis (ФИО целиком), роль скрывается ≤1100 px, текст ≤900 px,
   ≤600 px остаётся кнопка-аватар 38 px, открывающая `ProfileModal`.
 
@@ -254,6 +265,11 @@
   (`npm run build` обязателен перед smoke/e2e). CI workflow запускает `build`, `npm test`,
   `npm run test:e2e`. В temp `visual-check` остаются ручные сценарии `auth-security-test.mjs`,
   `sync-conflict-test.mjs`, `password-backup-test.mjs`. `dist/` — артефакт сборки.
+  Дополнительные автотесты: `tests/server/api-contracts.test.mjs`, `schema-migrations.test.mjs`,
+  `load.test.mjs`; `tests/unit/projectsLoad.test.mjs`; E2E `routing.test.mjs`,
+  `accessibility.test.mjs`, `mobile.test.mjs`, `visual.test.mjs` (эталоны
+  `tests/e2e/visual-baselines.json`; обновление — `UPDATE_VISUAL_BASELINES=1 npm run test:e2e`).
+  Проверка контрактов/миграций/нагрузки входит в `npm test`, остальные E2E — в `test:e2e`.
 - CSP standalone-сервера: `font-src 'self' data:` — Vite инлайнит часть шрифтов как `data:`; не
   сужать обратно до `'self'` (иначе консоль/E2E ловят CSP-ошибки). `img-src 'self' data: blob:` —
   аватар читается через `FileReader` (data URL), `blob:` оставлен на случай blob-превью.
@@ -279,9 +295,9 @@
   при загрузке сервера). Для Windows-хоста — `deploy/windows/install-autostart.ps1` (задача
   планировщика `ProjectShowcase` при запуске, запускает `start-showcase.ps1`; `.ps1` держать в
   UTF-8 **с BOM**, иначе Windows PowerShell 5.1 ломает кириллицу/парсинг). Ошибки API 5xx
-  логируются в `server/api.mjs`.
+  логируются в `server/api.mjs` (композиция middleware).
 - **Грабли:** не заменять сравнение ISO-дат тернарником на `Math.max` (Biome `useMathMinMax`
-  ошибочно предлагает это для строк; в `server/api.mjs` стоят `biome-ignore`).
+  ошибочно предлагает это для строк; в `server/services/projects.mjs` стоят `biome-ignore`).
 - Внешние Playwright-сценарии (папка `visual-check` вне репозитория, `playwright-core` + локальный
   Chrome): `profiles-test`, `assignments-test`, `creator-link-test`, `board-filter-size-test`,
   `tasks-users-test`, `directions-test`, `layout-fix-test`, `perf-test`, `people-db-test`,

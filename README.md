@@ -198,8 +198,12 @@ npm run lan
 - Файл базы: **`data/showcase.sqlite`** (создаётся автоматически при первом запуске, в git не
   попадает). Нормализованные таблицы: `projects` и `project_members`, `tasks` (с `parent_id`,
   `position`, `version`) и `task_assignees`, `directions`, а также `users` (с `scrypt`-хешами
-  паролей и `email`), `sessions`, `login_attempts`, `audit_log`, `notifications`, `email_outbox` и
-  служебная `app_meta` (ревизии и флаги миграции).
+  паролей и `email`), `sessions`, `login_attempts`, `audit_log`, `notifications`, `email_outbox`,
+  служебные `app_meta` (ревизии и флаги миграции) и `schema_migrations` (версии применённых
+  миграций; текущая версия схемы также видна в `GET /api/admin/metrics` → `db.schemaVersion`).
+- Миграции схемы выполняются по версиям (`schema_migrations`): `initial_schema`, `users_email`,
+  `email_outbox_retry_and_html`, `notification_preferences_digest`; каждая применяется один раз и
+  идемпотентна для уже существующих баз.
 - При первом запуске новой версии данные автоматически переносятся:
   - старые `credentials`/`admin-profile`/`users` из `app_state` → в таблицу `users` с хешированием
     паролей;
@@ -267,12 +271,15 @@ npm run lan
 ├─ src/
 │  ├─ App.tsx                 авторизация, экран входа, переключение экранов, статус БД
 │  ├─ components/             интерфейс: витрина, проект, задачи, модалки, админка, аватары
-│  ├─ lib/                    модели, авторизация, dataApi (REST), sync (уведомления), аватары
-│  ├─ styles/                 CSS: вход, рабочее пространство, модалки
+│  ├─ lib/                    модели, авторизация, dataApi (REST), routing, sync, аватары
+│  ├─ styles/                 CSS: вход, base, workspace-* (core, detail, admin/showcase, calendar,
+│  │                          components, notifications, filters, print, motion/overlays)
 │  └─ data/projects.ts        форматирование дат, длительности и периодов
 ├─ server/
-│  ├─ api.mjs                 REST API, бизнес-правила, версии, права, фоновые задачи
-│  ├─ database.mjs            схема SQLite, миграции и prepared statements
+│  ├─ api.mjs                 композиция middleware: БД, сервисы, фоновые таймеры, health/ошибки
+│  ├─ routes/                 auth, users, notifications, admin, backup, projects, tasks, directions
+│  ├─ services/               state, projects, notifications, mail, maintenance, auth
+│  ├─ database.mjs            схема SQLite, версионированные миграции и prepared statements
 │  ├─ http.mjs                HTTP-ответы, чтение тела, proxy/client IP, Origin-check
 │  ├─ validation.mjs          серверная валидация и sanitize проектов/задач/направлений
 │  ├─ audit.mjs               фильтры, маппинг и CSV-хелперы журнала аудита
@@ -283,12 +290,14 @@ npm run lan
 │  ├─ index.mjs               production-сервер: dist/ + API + security-заголовки (npm run start/lan)
 │  └─ api.d.mts               типы middleware для Vite
 ├─ tests/
-│  ├─ server/                 unit/integration-тесты API (node --test)
-│  ├─ e2e/                    Playwright E2E-сценарии (Chrome/Chromium)
+│  ├─ server/                 unit/integration-тесты API, контракты, миграции и нагрузка
+│  ├─ unit/                   чистые функции projectsStore + нагрузочные проверки
+│  ├─ e2e/                    Playwright E2E (UI, routing, a11y, mobile, visual-baselines.json)
 │  └─ helpers/                запуск тестового API-сервера на временной БД
 ├─ scripts/smoke-test.mjs     smoke-тест авторизации, RBAC, REST, конфликтов версий и SQLite
 ├─ scripts/migration-test.mjs тест миграции старых паролей/JSON в нормализованные таблицы и rate limit
 ├─ shared/role-matrix.json    единый источник ролей, capabilities и матрицы прав
+├─ shared/api-contracts.ts    общие константы, пути API и типы ответов клиента/сервера
 ├─ scripts/generate-roles-doc.mjs генерация/проверка docs/roles-and-permissions.md из JSON
 ├─ scripts/backup-db.mjs      автоматическая резервная копия SQLite (VACUUM INTO) с ротацией
 ├─ scripts/check-health.mjs   проверка /api/health с алертом по почте (cron/мониторинг)
@@ -358,6 +367,10 @@ npm run lan
   запросов и security-заголовки (`CSP`, `X-Frame-Options`, `X-Content-Type-Options`,
   `Referrer-Policy`) на standalone-сервере. CSP разрешает `img-src 'self' data: blob:`; загрузка
   аватара читает файл через `FileReader` в `data:` URL (не зависит от `blob:`).
+- **Навигация и deep links:** у проекта свой адрес `/projects/:id`, у админки — `/admin`; ссылки
+  работают при обновлении страницы и после входа, кнопки «Назад/Вперёд» браузера переключают
+  витрину и проект. `AdminPanel` и печатный отчёт загружаются лениво отдельными чанками, а опрос
+  `/api/revision` не выполняется в фоновой вкладке.
 - **Совместная работа:** каждая операция изменения проекта/задачи/направления проверяет версию
   (`expectedVersion`); устаревшая запись отклоняется с `409 VERSION_CONFLICT`, после чего клиент
   получает актуальные данные и показывает уведомление. Изменения других пользователей подтягиваются
@@ -569,6 +582,13 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
 - Серверные тесты (`tests/server/*.test.mjs`) используют встроенный `node --test` и не требуют
   браузера; E2E (`tests/e2e/*.test.mjs`) используют `playwright-core` и системный Chrome/Chromium
   (путь можно задать переменной `CHROME_PATH`).
+- Дополнительно проверяются: контракты API (`api-contracts.test.mjs`), версии миграций
+  (`schema-migrations.test.mjs`), нагрузка на 600 проектов/120 проектов и глубокое дерево задач
+  (`tests/unit/projectsLoad.test.mjs`, `tests/server/load.test.mjs`), доступность интерфейса
+  (`e2e/accessibility.test.mjs`), мобильные экраны 390×844 (`e2e/mobile.test.mjs`), маршруты и
+  deep links (`e2e/routing.test.mjs`), визуальная регрессия (`e2e/visual.test.mjs` + эталоны
+  `tests/e2e/visual-baselines.json`). Обновить визуальные эталоны после осознанных изменений UI:
+  `UPDATE_VISUAL_BASELINES=1 npm run test:e2e` (в PowerShell сначала `$env:UPDATE_VISUAL_BASELINES='1'`).
 - Технические заметки для разработчиков и AI-агентов — в [`AGENTS.md`](./AGENTS.md) и
   [`MEMORY.md`](./MEMORY.md).
 

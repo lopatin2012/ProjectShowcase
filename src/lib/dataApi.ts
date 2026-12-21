@@ -1,12 +1,17 @@
+import {
+  API_ROUTES,
+  type ApiRevision,
+  apiDirectionPath,
+  apiNotificationReadPath,
+  apiProjectActionPath,
+  apiProjectPath,
+  apiTaskPath,
+} from '../../shared/api-contracts.ts';
 import type { DirectionRecord } from './directionsStore';
 import type { ProjectInput, ProjectRecord, TaskInput } from './projectsStore';
 import { clearSyncNotice, showSyncNotice } from './sync';
 
-export interface Revision {
-  projects: number;
-  directions: number;
-  notifications: number;
-}
+export type Revision = ApiRevision;
 
 export interface AppNotification {
   id: string;
@@ -140,23 +145,23 @@ async function apiRequest<T>(
 }
 
 export async function fetchBootstrap(): Promise<BootstrapData> {
-  const data = await apiRequest<BootstrapData>('/api/bootstrap');
+  const data = await apiRequest<BootstrapData>(API_ROUTES.bootstrap);
   clearSyncNotice();
   return data;
 }
 
 export async function fetchProjects(): Promise<ProjectRecord[]> {
-  const data = await apiRequest<{ projects: ProjectRecord[] }>('/api/projects');
+  const data = await apiRequest<{ projects: ProjectRecord[] }>(API_ROUTES.projects);
   return data.projects;
 }
 
 export async function fetchDirections(): Promise<DirectionRecord[]> {
-  const data = await apiRequest<{ directions: DirectionRecord[] }>('/api/directions');
+  const data = await apiRequest<{ directions: DirectionRecord[] }>(API_ROUTES.directions);
   return data.directions;
 }
 
 export async function fetchRevision(): Promise<Revision> {
-  const data = await apiRequest<{ revision: Revision }>('/api/revision', undefined, {
+  const data = await apiRequest<{ revision: Revision }>(API_ROUTES.revision, undefined, {
     trackRevision: false,
   });
   return data.revision;
@@ -171,7 +176,7 @@ export async function fetchNotifications(
   total: number;
 }> {
   return apiRequest<{ notifications: AppNotification[]; unreadCount: number; total: number }>(
-    `/api/notifications?limit=${limit}&offset=${offset}`,
+    `${API_ROUTES.notifications}?limit=${limit}&offset=${offset}`,
     undefined,
     { trackRevision: false },
   );
@@ -183,7 +188,7 @@ export async function markNotificationRead(notificationId: string): Promise<{
   total: number;
 }> {
   return apiRequest<{ notification: AppNotification; unreadCount: number; total: number }>(
-    `/api/notifications/${encodeURIComponent(notificationId)}/read`,
+    apiNotificationReadPath(notificationId),
     { method: 'POST' },
     { trackRevision: false },
   );
@@ -195,7 +200,7 @@ export async function markAllNotificationsRead(): Promise<{
   total: number;
 }> {
   return apiRequest<{ ok: boolean; unreadCount: number; total: number }>(
-    '/api/notifications/read-all',
+    API_ROUTES.notificationsReadAll,
     {
       method: 'POST',
     },
@@ -207,7 +212,7 @@ export async function deleteNotification(
   notificationId: string,
 ): Promise<{ ok: boolean; unreadCount: number; total: number }> {
   return apiRequest<{ ok: boolean; unreadCount: number; total: number }>(
-    `/api/notifications/${encodeURIComponent(notificationId)}`,
+    `${API_ROUTES.notifications}/${encodeURIComponent(notificationId)}`,
     { method: 'DELETE' },
     { trackRevision: false },
   );
@@ -220,7 +225,7 @@ export async function clearReadNotifications(): Promise<{
   total: number;
 }> {
   return apiRequest<{ ok: boolean; removed: number; unreadCount: number; total: number }>(
-    '/api/notifications/clear-read',
+    API_ROUTES.notificationsClearRead,
     { method: 'POST' },
     { trackRevision: false },
   );
@@ -231,7 +236,7 @@ export async function fetchNotificationPreferences(): Promise<{
   availableTypes: string[];
 }> {
   return apiRequest<{ preferences: NotificationPreferences; availableTypes: string[] }>(
-    '/api/notifications/preferences',
+    API_ROUTES.notificationsPreferences,
     undefined,
     { trackRevision: false },
   );
@@ -241,7 +246,7 @@ export async function updateNotificationPreferences(
   patch: Partial<NotificationPreferences>,
 ): Promise<{ preferences: NotificationPreferences; availableTypes: string[] }> {
   return apiRequest<{ preferences: NotificationPreferences; availableTypes: string[] }>(
-    '/api/notifications/preferences',
+    API_ROUTES.notificationsPreferences,
     {
       method: 'PATCH',
       body: JSON.stringify(patch),
@@ -395,7 +400,7 @@ export async function fetchAuditLog(
   params: AuditFilterParams & { limit?: number; offset?: number },
 ): Promise<AuditResponse> {
   const search = buildAuditSearch(params);
-  return apiRequest<AuditResponse>(`/api/audit${search ? `?${search}` : ''}`, undefined, {
+  return apiRequest<AuditResponse>(`${API_ROUTES.audit}${search ? `?${search}` : ''}`, undefined, {
     trackRevision: false,
   });
 }
@@ -418,7 +423,7 @@ export async function runSqliteMaintenance(vacuum: boolean): Promise<{
   metrics: Record<string, unknown>;
 }> {
   return apiRequest<{ result: SqliteMaintenanceResult; metrics: Record<string, unknown> }>(
-    '/api/admin/maintenance/sqlite',
+    API_ROUTES.adminMaintenanceSqlite,
     { method: 'POST', body: JSON.stringify({ vacuum }) },
     { trackRevision: false },
   );
@@ -430,7 +435,7 @@ export async function downloadAuditExport(
 ): Promise<Blob> {
   const search = buildAuditSearch(params);
   const query = search ? `format=${format}&${search}` : `format=${format}`;
-  const response = await fetch(`/api/audit/export?${query}`, {
+  const response = await fetch(`${API_ROUTES.audit}/export?${query}`, {
     credentials: 'same-origin',
     cache: 'no-store',
   });
@@ -448,7 +453,7 @@ export async function downloadAuditExport(
 }
 
 export async function createProject(data: ProjectInput): Promise<ProjectRecord> {
-  const result = await apiRequest<{ project: ProjectRecord }>('/api/projects', {
+  const result = await apiRequest<{ project: ProjectRecord }>(API_ROUTES.projects, {
     method: 'POST',
     body: JSON.stringify(data),
   });
@@ -461,10 +466,10 @@ export async function updateProject(
   expectedVersion: number,
   patch: ProjectInput,
 ): Promise<ProjectRecord> {
-  const result = await apiRequest<{ project: ProjectRecord }>(
-    `/api/projects/${encodeURIComponent(projectId)}`,
-    { method: 'PATCH', body: JSON.stringify({ expectedVersion, patch }) },
-  );
+  const result = await apiRequest<{ project: ProjectRecord }>(apiProjectPath(projectId), {
+    method: 'PATCH',
+    body: JSON.stringify({ expectedVersion, patch }),
+  });
   clearSyncNotice();
   return result.project;
 }
@@ -474,7 +479,7 @@ export async function completeProject(
   expectedVersion: number,
 ): Promise<ProjectRecord> {
   const result = await apiRequest<{ project: ProjectRecord }>(
-    `/api/projects/${encodeURIComponent(projectId)}/complete`,
+    apiProjectActionPath(projectId, 'complete'),
     { method: 'POST', body: JSON.stringify({ expectedVersion }) },
   );
   clearSyncNotice();
@@ -486,7 +491,7 @@ export async function reopenProject(
   expectedVersion: number,
 ): Promise<ProjectRecord> {
   const result = await apiRequest<{ project: ProjectRecord }>(
-    `/api/projects/${encodeURIComponent(projectId)}/reopen`,
+    apiProjectActionPath(projectId, 'reopen'),
     { method: 'POST', body: JSON.stringify({ expectedVersion }) },
   );
   clearSyncNotice();
@@ -499,7 +504,7 @@ export async function transferProjectOwner(
   newOwnerId: string,
 ): Promise<ProjectRecord> {
   const result = await apiRequest<{ project: ProjectRecord }>(
-    `/api/projects/${encodeURIComponent(projectId)}/transfer-owner`,
+    apiProjectActionPath(projectId, 'transfer-owner'),
     { method: 'POST', body: JSON.stringify({ expectedVersion, newOwnerId }) },
   );
   clearSyncNotice();
@@ -507,7 +512,7 @@ export async function transferProjectOwner(
 }
 
 export async function deleteProject(projectId: string, expectedVersion: number): Promise<void> {
-  await apiRequest(`/api/projects/${encodeURIComponent(projectId)}`, {
+  await apiRequest(apiProjectPath(projectId), {
     method: 'DELETE',
     body: JSON.stringify({ expectedVersion }),
   });
@@ -521,7 +526,7 @@ export async function createTask(
   task: TaskInput,
 ): Promise<ProjectRecord> {
   const result = await apiRequest<{ project: ProjectRecord }>(
-    `/api/projects/${encodeURIComponent(projectId)}/tasks`,
+    apiProjectActionPath(projectId, 'tasks'),
     {
       method: 'POST',
       body: JSON.stringify({ expectedVersion, parentTaskId, task }),
@@ -537,10 +542,10 @@ export async function updateTask(
   expectedVersion: number,
   patch: TaskInput,
 ): Promise<ProjectRecord> {
-  const result = await apiRequest<{ project: ProjectRecord }>(
-    `/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`,
-    { method: 'PATCH', body: JSON.stringify({ expectedVersion, patch }) },
-  );
+  const result = await apiRequest<{ project: ProjectRecord }>(apiTaskPath(projectId, taskId), {
+    method: 'PATCH',
+    body: JSON.stringify({ expectedVersion, patch }),
+  });
   clearSyncNotice();
   return result.project;
 }
@@ -550,16 +555,16 @@ export async function deleteTask(
   taskId: string,
   expectedVersion: number,
 ): Promise<ProjectRecord> {
-  const result = await apiRequest<{ project: ProjectRecord }>(
-    `/api/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}`,
-    { method: 'DELETE', body: JSON.stringify({ expectedVersion }) },
-  );
+  const result = await apiRequest<{ project: ProjectRecord }>(apiTaskPath(projectId, taskId), {
+    method: 'DELETE',
+    body: JSON.stringify({ expectedVersion }),
+  });
   clearSyncNotice();
   return result.project;
 }
 
 export async function createDirection(name: string, colorId: string): Promise<DirectionRecord> {
-  const result = await apiRequest<{ direction: DirectionRecord }>('/api/directions', {
+  const result = await apiRequest<{ direction: DirectionRecord }>(API_ROUTES.directions, {
     method: 'POST',
     body: JSON.stringify({ name, colorId }),
   });
@@ -572,16 +577,16 @@ export async function updateDirection(
   expectedVersion: number,
   patch: { name: string; colorId: string },
 ): Promise<DirectionRecord> {
-  const result = await apiRequest<{ direction: DirectionRecord }>(
-    `/api/directions/${encodeURIComponent(directionId)}`,
-    { method: 'PATCH', body: JSON.stringify({ expectedVersion, patch }) },
-  );
+  const result = await apiRequest<{ direction: DirectionRecord }>(apiDirectionPath(directionId), {
+    method: 'PATCH',
+    body: JSON.stringify({ expectedVersion, patch }),
+  });
   clearSyncNotice();
   return result.direction;
 }
 
 export async function deleteDirection(directionId: string, expectedVersion: number): Promise<void> {
-  await apiRequest(`/api/directions/${encodeURIComponent(directionId)}`, {
+  await apiRequest(apiDirectionPath(directionId), {
     method: 'DELETE',
     body: JSON.stringify({ expectedVersion }),
   });
@@ -591,7 +596,7 @@ export async function deleteDirection(directionId: string, expectedVersion: numb
 export async function downloadDatabaseBackup(): Promise<Blob> {
   let response: Response;
   try {
-    response = await fetch('/api/admin/backup', {
+    response = await fetch(API_ROUTES.adminBackup, {
       method: 'GET',
       credentials: 'same-origin',
       cache: 'no-store',
@@ -621,7 +626,7 @@ export async function restoreDatabaseBackup(file: File): Promise<{ ok: boolean; 
   }
   let response: Response;
   try {
-    response = await fetch('/api/admin/restore', {
+    response = await fetch(API_ROUTES.adminRestore, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { 'Content-Type': 'application/octet-stream' },

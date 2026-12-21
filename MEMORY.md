@@ -776,6 +776,49 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 15 (инженерные улучшения: модульность, routing, lazy, миграции, тесты):**
+  - **Сервер разбит на модули:** `server/api.mjs` (~400 строк) — композиция middleware (БД,
+    сервисы, таймеры, health, catch/reportServerError). `server/routes/{auth,users,notifications,admin,backup,projects,tasks,directions}.mjs`
+    — обработчики маршрутов (фабрики `*Routes(ctx)` возвращают `false`, если маршрут не их);
+    `server/services/{state,projects,notifications,mail,maintenance,auth}.mjs` — state/revision,
+    project store, уведомления/напоминания, почта/outbox/дайджест, очистка/обслуживание/метрики,
+    auth/rate-limit. Поведение и экспорты `middleware` сохранены; все серверные тесты зелёные.
+  - **Общие контракты:** `shared/api-contracts.ts` — `API_ROUTES`, хелперы путей
+    (`apiProjectPath`, `apiProjectActionPath`, `apiTaskPath`, `apiDirectionPath`,
+    `apiNotificationReadPath`), `VERSION_CONFLICT_CODE`, лимиты (`MIN_PASSWORD_LENGTH`,
+    `MAX_NAME_LENGTH`, `MAX_EMAIL_LENGTH`, `MAX_AVATAR_DATA_LENGTH`, `MAX_BACKUP_BYTES`),
+    `SESSION_COOKIE`, `DEFAULT_ADMIN_LOGIN`/`ADMIN_ACCOUNT_ID`, типы `ApiRevision`/`ApiErrorPayload`.
+    Импортируется клиентом (`auth.ts`, `dataApi.ts`) и сервером (`security.mjs`, `api.mjs`,
+    `routes`, `services`); Node 24 исполняет `.ts` напрямую. Контрактный тест
+    `tests/server/api-contracts.test.mjs` проверяет маршруты/формы ответов/409.
+  - **CSS разбит:** `workspace.css` (6789 строк) разделён без изменения каскада на
+    `src/styles/workspace-{core,detail-forms,admin-showcase,calendar-directions,components,notifications,filters,print,motion-overlays}.css`,
+    импортируемые в `main.tsx` в исходном порядке.
+  - **Версионированные миграции БД:** `schema_migrations(version,name,applied_at)`; миграции
+    1 `initial_schema`, 2 `users_email`, 3 `email_outbox_retry_and_html`,
+    4 `notification_preferences_digest` в `server/database.mjs`; `openDatabase` возвращает
+    `schemaVersion`, он добавлен в `/api/admin/metrics` (`db.schemaVersion`). Тест
+    `tests/server/schema-migrations.test.mjs` проверяет применение и идемпотентность.
+  - **Роутинг и deep links:** `src/lib/routing.ts` (`getLocation`, `navigate`, `projectPath`,
+    `parseProjectIdFromPath`, `isAdminPath`, `subscribeLocation`, событие `showcase:navigate`).
+    `App` владеет `location` (popstate/custom event): `/admin` открывает `AdminPanel` (только
+    админу, иначе replace на `/`), `/projects/:id` передаётся в `Workspace.routeProjectId`;
+    открытие проекта/назад/удаление/создание/уведомления синхронизируют URL; выход и истёкшая
+    сессия возвращают на `/`; неизвестные пути заменяются на `/`; deep link после логина
+    сохраняется. E2E `routing.test.mjs` проверяет reload, back/forward, `/admin`, logged-out
+    deep link и lazy-чанк админки.
+  - **Ленивая загрузка и polling:** `AdminPanel` и `PrintReport` через `React.lazy`/`Suspense`
+    (Vite выделяет отдельные чанки); `syncFromServer` обёрнут в `useCallback`, интервал
+    `/api/revision` (7 с) пропускается при `document.hidden`, при возврате срабатывает
+    `visibilitychange`.
+  - **Новые проверки:** нагрузочные `tests/unit/projectsLoad.test.mjs` (600 проектов, дерево 25
+    уровней) и `tests/server/load.test.mjs` (120 проектов, ветка 15 уровней);
+    E2E `accessibility.test.mjs` (имена кнопок/полей, label, alt, дубли id, aria-modal, фокус в
+    модалке; исправлены дубли id в `BrandMark` через `useId` и добавлен `aria-label` файловому
+    input в `AvatarEditor`), `mobile.test.mjs` (390×844: детали, уведомления, модалка, календарь,
+    фильтр; исправлено перекрытие `.db-banner`: `pointer-events:none` и `.modal-backdrop z-index:300`),
+    `visual.test.mjs` (сигнатуры 16×9 средних цветов для board/detail/modal в
+    `tests/e2e/visual-baselines.json`, обновление `UPDATE_VISUAL_BASELINES=1`, допуск meanDiff≤10).
 - **Итерация 14 (адресаты напоминаний и анимация просроченных проектов):**
   - `generateDeadlineReminders` в `server/api.mjs`: напоминания о сроке/просрочке проекта
     (`Проект просрочен`, `Срок проекта сегодня/завтра`) отправляются только `project.ownerId`,

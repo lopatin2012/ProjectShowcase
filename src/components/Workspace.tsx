@@ -1,4 +1,12 @@
-import { type Dispatch, type SetStateAction, useEffect, useMemo, useState } from 'react';
+import {
+  type Dispatch,
+  lazy,
+  type SetStateAction,
+  Suspense,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import { formatInteger, getTodayAnchor } from '../data/projects';
 import { type AccountOption, getAccountDisplayName, ROLE_LABELS, type Session } from '../lib/auth';
 import {
@@ -32,17 +40,21 @@ import {
   type WorkStatus,
 } from '../lib/projectsStore';
 import { getRoleCapabilities } from '../lib/permissions';
+import { navigate, projectPath } from '../lib/routing';
 import { showSyncNotice } from '../lib/sync';
 import { AppHeader } from './AppHeader';
 import { PlusIcon, PrintIcon } from './icons';
 import { ConfirmDialog } from './Modal';
 import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
-import { PrintReport } from './PrintReport';
 import { ProjectDetail } from './ProjectDetail';
 import { ProjectFormModal } from './ProjectFormModal';
 import { ProjectShowcase } from './ProjectShowcase';
 import { TaskFormModal } from './TaskFormModal';
 import { TransferOwnerModal } from './TransferOwnerModal';
+
+const PrintReport = lazy(() =>
+  import('./PrintReport').then((module) => ({ default: module.PrintReport })),
+);
 
 const PROJECT_STATUS_OPTIONS: readonly MultiSelectOption[] = [
   { value: 'active', label: 'В работе' },
@@ -71,6 +83,7 @@ interface WorkspaceProps {
   onLoadMoreNotifications: () => void | Promise<void>;
   onOpenNotification: (notification: AppNotification) => void | Promise<void>;
   focusProjectId: string | null;
+  routeProjectId: string | null;
   onFocusProjectConsumed: () => void;
 }
 
@@ -114,11 +127,12 @@ export function Workspace({
   onLoadMoreNotifications,
   onOpenNotification,
   focusProjectId,
+  routeProjectId,
   onFocusProjectConsumed,
 }: WorkspaceProps) {
   const isAdmin = session.role === 'admin';
   const capabilities = getRoleCapabilities(session.role);
-  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(routeProjectId);
   const [projectModal, setProjectModal] = useState<ProjectModalState>(null);
   const [taskModal, setTaskModal] = useState<TaskModalState>(null);
   const [transferOpen, setTransferOpen] = useState(false);
@@ -138,11 +152,21 @@ export function Workspace({
     ? accounts.filter((account) => selectedProject.memberIds.includes(account.id))
     : [];
 
+  const openProject = (projectId: string) => {
+    setSelectedProjectId(projectId);
+    navigate(projectPath(projectId));
+  };
+
+  useEffect(() => {
+    setSelectedProjectId(routeProjectId);
+  }, [routeProjectId]);
+
   useEffect(() => {
     if (selectedProjectId && !selectedProject) {
       setSelectedProjectId(null);
+      if (routeProjectId) navigate('/', { replace: true });
     }
-  }, [selectedProjectId, selectedProject]);
+  }, [selectedProjectId, selectedProject, routeProjectId]);
 
   useEffect(() => {
     setTransferOpen(false);
@@ -151,7 +175,7 @@ export function Workspace({
   useEffect(() => {
     if (!focusProjectId) return;
     if (projects.some((project) => project.id === focusProjectId)) {
-      setSelectedProjectId(focusProjectId);
+      openProject(focusProjectId);
     }
     onFocusProjectConsumed();
   }, [focusProjectId, projects, onFocusProjectConsumed]);
@@ -272,7 +296,7 @@ export function Workspace({
       const created = await createProject(data);
       setProjects((current) => [created, ...current]);
       setProjectModal(null);
-      setSelectedProjectId(created.id);
+      openProject(created.id);
     } catch (error) {
       handleMutationError(error);
     }
@@ -405,6 +429,7 @@ export function Workspace({
         setProjects((current) => current.filter((project) => project.id !== confirm.project.id));
         if (selectedProjectId === confirm.project.id) {
           setSelectedProjectId(null);
+          navigate('/');
         }
         setConfirm(null);
       } catch (error) {
@@ -435,7 +460,10 @@ export function Workspace({
       <AppHeader
         currentAccount={currentAccount}
         onOpenProfile={onOpenProfile}
-        onBrandClick={() => setSelectedProjectId(null)}
+        onBrandClick={() => {
+          if (selectedProjectId) navigate('/');
+          setSelectedProjectId(null);
+        }}
         onOpenAdmin={isAdmin ? onOpenAdmin : undefined}
         onLogout={onLogout}
         notifications={notifications}
@@ -462,7 +490,10 @@ export function Workspace({
             canReopenCompletedProject={capabilities.reopenProject}
             canDeleteProject={capabilities.deleteProject}
             canDeleteTasks={capabilities.deleteTask}
-            onBack={() => setSelectedProjectId(null)}
+            onBack={() => {
+              setSelectedProjectId(null);
+              navigate('/');
+            }}
             onEditProject={() => setProjectModal({ mode: 'edit' })}
             onTransferOwnership={() => setTransferOpen(true)}
             onCompleteProject={handleCompleteProject}
@@ -647,23 +678,25 @@ export function Workspace({
                   accounts={accounts}
                   sort={sort}
                   todayAnchor={todayAnchor}
-                  onOpenProject={setSelectedProjectId}
+                  onOpenProject={openProject}
                 />
-                <PrintReport
-                  projects={visibleProjects}
-                  directions={directions}
-                  accounts={accounts}
-                  period={period}
-                  sort={sort}
-                  query={projectQuery}
-                  directionIds={projectDirectionFilters}
-                  statuses={projectStatusFilters}
-                  assigneeIds={projectAssigneeFilters}
-                  generatedBy={getAccountDisplayName(currentAccount)}
-                  todayAnchor={todayAnchor}
-                  todayIso={todayIso}
-                  generatedAt={new Date()}
-                />
+                <Suspense fallback={null}>
+                  <PrintReport
+                    projects={visibleProjects}
+                    directions={directions}
+                    accounts={accounts}
+                    period={period}
+                    sort={sort}
+                    query={projectQuery}
+                    directionIds={projectDirectionFilters}
+                    statuses={projectStatusFilters}
+                    assigneeIds={projectAssigneeFilters}
+                    generatedBy={getAccountDisplayName(currentAccount)}
+                    todayAnchor={todayAnchor}
+                    todayIso={todayIso}
+                    generatedAt={new Date()}
+                  />
+                </Suspense>
               </>
             ) : (
               <div className="showcase-empty">

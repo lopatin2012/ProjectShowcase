@@ -1,0 +1,659 @@
+/* ── Notifications menu ────────────────────────────────────────── */
+
+.notifications-menu {
+  position: relative;
+}
+
+.notifications-menu__trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid rgba(190, 212, 255, 0.22);
+  border-radius: 11px;
+  background: rgba(15, 31, 70, 0.72);
+  color: #e7f0ff;
+  cursor: pointer;
+  transition:
+    border-color 0.24s ease,
+    background-color 0.24s ease,
+    transform 0.24s ease;
+}
+
+.notifications-menu__trigger:hover,
+.notifications-menu__trigger.is-open {
+  border-color: rgba(186, 207, 51, 0.55);
+  background: rgba(30, 52, 104, 0.85);
+}
+
+.notifications-menu__trigger svg {
+  width: 19px;
+  height: 19px;
+}
+
+.notifications-menu__badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border: 2px solid #071331;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #f9c744, #f0a615);
+  color: #231604;
+  font-family: var(--font-display);
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notifications-panel {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  width: min(380px, calc(100vw - 28px));
+  max-height: min(520px, calc(100vh - 96px));
+  overflow: hidden;
+  border: 1px solid rgba(176, 202, 255, 0.24);
+  border-radius: 18px;
+  background: #0a1738;
+  box-shadow: 0 24px 60px -20px rgba(0, 0, 0, 0.75);
+  color: var(--text-primary);
+}
+
+.notifications-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 14px;
+  border-bottom: 1px solid rgba(176, 202, 255, 0.14);
+}
+
+.notifications-panel__head > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.notifications-panel__head strong {
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.notifications-panel__head span {
+  color: rgba(200, 218, 255, 0.6);
+  font-family: var(--font-text);
+  font-size: 11.5px;
+}
+
+.notifications-panel__read-all {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.notifications-panel__read-all svg {
+  width: 14px;
+  height: 14px;
+}
+
+.notifications-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  gap: 4px;
+}
+
+.notification-item {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  border-radius: 12px;
+  background: rgba(16, 34, 74, 0.55);
+}
+
+.notification-item.is-unread {
+  background: rgba(46, 69, 145, 0.38);
+  box-shadow: inset 3px 0 0 #bacf33;
+}
+
+.notification-item__open {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 10px 9px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.notification-item__title {
+  color: #f4f8ff;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.notification-item__message {
+  color: rgba(214, 228, 255, 0.78);
+  font-family: var(--font-text);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.notification-item__time {
+  color: rgba(190, 212, 255, 0.5);
+  font-family: var(--font-text);
+  font-size: 11px;
+}
+
+.notification-item__mark {
+  display: inline-flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 32px;
+  padding: 10px 8px 0 0;
+  border: 0;
+  background: transparent;
+  color: #bcd64e;
+  cursor: pointer;
+}
+
+.notification-item__mark svg {
+  width: 15px;
+  height: 15px;
+}
+
+.notifications-panel__empty {
+  margin: 0;
+  padding: 24px 18px;
+  color: rgba(200, 218, 255, 0.64);
+  font-family: var(--font-text);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.workspace-empty__hint {
+  max-width: 420px;
+  margin: 0;
+  color: rgba(214, 228, 255, 0.72);
+  font-family: var(--font-text);
+  font-size: 15px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* ── Role matrix & audit log ───────────────────────────────────── */
+
+.role-matrix {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid rgba(176, 202, 255, 0.16);
+  border-radius: 14px;
+  background: rgba(10, 25, 61, 0.5);
+}
+
+.role-matrix summary {
+  color: #e6f19c;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.role-matrix__scroll {
+  margin-top: 10px;
+  overflow-x: auto;
+}
+
+.role-matrix__table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-text);
+  font-size: 12px;
+}
+
+.role-matrix__table th,
+.role-matrix__table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(176, 202, 255, 0.12);
+  text-align: left;
+  vertical-align: top;
+}
+
+.role-matrix__table th {
+  color: rgba(200, 218, 255, 0.68);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.role-matrix__table td:not(:first-child),
+.role-matrix__table th:not(:first-child) {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.audit-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.audit-filters .form-field {
+  flex: 1 1 200px;
+  margin: 0;
+}
+
+.audit-summary {
+  margin: 0 0 8px;
+  color: rgba(200, 218, 255, 0.6);
+  font-family: var(--font-text);
+  font-size: 12px;
+}
+
+.audit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 0;
+  max-height: 460px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.audit-row {
+  display: flex;
+  gap: 12px;
+  padding: 9px 11px;
+  border: 1px solid rgba(176, 202, 255, 0.12);
+  border-radius: 12px;
+  background: rgba(10, 25, 61, 0.45);
+  font-family: var(--font-text);
+  font-size: 12px;
+}
+
+.audit-row__time {
+  flex: none;
+  width: 118px;
+  color: rgba(200, 218, 255, 0.55);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.audit-row__main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.audit-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.audit-row__action {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(186, 207, 51, 0.14);
+  color: #e6f19c;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.audit-row__actor {
+  color: rgba(214, 228, 255, 0.75);
+  font-weight: 600;
+}
+
+.audit-row__summary {
+  color: #f2f7ff;
+  overflow-wrap: anywhere;
+}
+
+.audit-row__meta {
+  color: rgba(190, 212, 255, 0.5);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .notifications-panel {
+    position: fixed;
+    top: 66px;
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+
+  .audit-row {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .audit-row__time {
+    width: auto;
+  }
+}
+
+/* ── Mail diagnostics ──────────────────────────────────────────── */
+
+.mail-facts {
+  margin-bottom: 12px;
+}
+
+.mail-test-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(176, 202, 255, 0.14);
+}
+
+.mail-test-form .form-field {
+  flex: 1 1 280px;
+  margin: 0;
+}
+
+.mail-outbox__title {
+  margin: 16px 0 8px;
+  color: #f4f8ff;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.mail-outbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.mail-outbox-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border: 1px solid rgba(176, 202, 255, 0.12);
+  border-left-width: 3px;
+  border-radius: 10px;
+  background: rgba(10, 25, 61, 0.45);
+  font-family: var(--font-text);
+  font-size: 12px;
+}
+
+.mail-outbox-row.is-sent {
+  border-left-color: rgba(186, 207, 51, 0.7);
+}
+
+.mail-outbox-row.is-pending {
+  border-left-color: rgba(249, 187, 32, 0.7);
+}
+
+.mail-outbox-row.is-failed {
+  border-left-color: rgba(255, 110, 110, 0.85);
+}
+
+.mail-outbox-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.mail-outbox-row__status {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(190, 212, 255, 0.12);
+  color: #e6f19c;
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.mail-outbox-row.is-failed .mail-outbox-row__status {
+  background: rgba(255, 110, 110, 0.16);
+  color: #ffc2c2;
+}
+
+.mail-outbox-row__to {
+  color: #f2f7ff;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.mail-outbox-row__time {
+  color: rgba(190, 212, 255, 0.5);
+  font-size: 11px;
+}
+
+.mail-outbox-row__subject {
+  color: rgba(214, 228, 255, 0.8);
+  overflow-wrap: anywhere;
+}
+
+.mail-outbox-row__meta {
+  color: rgba(190, 212, 255, 0.55);
+  font-size: 11px;
+}
+
+/* ── Notifications settings/filters & audit details ───────────── */
+
+.notifications-panel__head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.notifications-menu__icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid rgba(176, 202, 255, 0.18);
+  border-radius: 9px;
+  background: rgba(15, 31, 70, 0.6);
+  color: #dbe8ff;
+  cursor: pointer;
+}
+
+.notifications-menu__icon-button.is-active {
+  border-color: rgba(186, 207, 51, 0.55);
+  color: #e6f19c;
+}
+
+.notifications-menu__icon-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.notifications-panel__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-bottom: 1px solid rgba(176, 202, 255, 0.12);
+}
+
+.notifications-filter {
+  padding: 4px 9px;
+  border: 1px solid rgba(176, 202, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(15, 31, 70, 0.5);
+  color: rgba(214, 228, 255, 0.78);
+  font-family: var(--font-text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.notifications-filter.is-active {
+  border-color: rgba(186, 207, 51, 0.6);
+  background: rgba(186, 207, 51, 0.14);
+  color: #e6f19c;
+}
+
+.notifications-filter:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.notification-item__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 6px 0 0;
+  gap: 2px;
+}
+
+.notification-item__mark,
+.notification-item__delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.notification-item__mark {
+  color: #bcd64e;
+}
+
+.notification-item__delete {
+  color: rgba(255, 160, 160, 0.8);
+}
+
+.notification-item__mark:hover,
+.notification-item__delete:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.notification-item__mark svg,
+.notification-item__delete svg {
+  width: 14px;
+  height: 14px;
+}
+
+.notifications-panel__footer {
+  display: flex;
+  justify-content: center;
+  padding: 8px 10px 10px;
+  border-top: 1px solid rgba(176, 202, 255, 0.12);
+}
+
+.notifications-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  overflow-y: auto;
+}
+
+.notifications-settings__title {
+  margin: 4px 0 0;
+  color: rgba(200, 218, 255, 0.65);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.notifications-settings__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: rgba(230, 240, 255, 0.86);
+  font-family: var(--font-text);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.notifications-settings__row input {
+  accent-color: #bacf33;
+}
+
+.notifications-settings__types {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.audit-row__details-toggle {
+  align-self: flex-start;
+  margin-top: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #bcd64e;
+  font-family: var(--font-text);
+  font-size: 11px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.audit-row__details {
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: rgba(5, 12, 34, 0.75);
+  color: rgba(214, 228, 255, 0.8);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.audit-filters .form-field--audit-period {
+  flex: 0 1 170px;
+}

@@ -5,7 +5,15 @@ import '@fontsource-variable/manrope';
 import './styles/base.css';
 import './styles/login-page.css';
 import './styles/login-card.css';
-import './styles/workspace.css';
+import './styles/workspace-core.css';
+import './styles/workspace-detail-forms.css';
+import './styles/workspace-admin-showcase.css';
+import './styles/workspace-calendar-directions.css';
+import './styles/workspace-components.css';
+import './styles/workspace-notifications.css';
+import './styles/workspace-filters.css';
+import './styles/workspace-print.css';
+import './styles/workspace-motion-overlays.css';
 import App from './App';
 import { bootstrapApp } from './lib/bootstrap';
 

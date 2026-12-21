@@ -1,9 +1,15 @@
-export const ADMIN_LOGIN = 'admin';
-export const ADMIN_ACCOUNT_ID = 'admin';
+import {
+  ADMIN_ACCOUNT_ID,
+  API_ROUTES,
+  DEFAULT_ADMIN_LOGIN,
+  MAX_EMAIL_LENGTH,
+  MAX_NAME_LENGTH,
+} from '../../shared/api-contracts.ts';
+
+export const ADMIN_LOGIN = DEFAULT_ADMIN_LOGIN;
+export { ADMIN_ACCOUNT_ID };
 
 const REMEMBERED_LOGIN_KEY = 'project-showcase:remembered-login';
-const MAX_NAME_LENGTH = 60;
-const MAX_EMAIL_LENGTH = 120;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 import { ASSIGNABLE_ROLES, ROLE_LABELS, type RoleId } from './roleMatrix';
@@ -174,7 +180,7 @@ export async function authenticate(
       session: Session;
       account: AccountOption;
       isDefaultAdminPassword: boolean;
-    }>('/api/auth/login', {
+    }>(API_ROUTES.authLogin, {
       method: 'POST',
       body: JSON.stringify({ login, password, remember }),
     });
@@ -199,7 +205,7 @@ export async function fetchCurrentAuth(): Promise<{
       session: Session | null;
       account: AccountOption | null;
       isDefaultAdminPassword?: boolean;
-    }>('/api/auth/me', { cache: 'no-store' });
+    }>(API_ROUTES.authMe, { cache: 'no-store' });
     if (!data.session || !data.account) return null;
     return {
       session: data.session,
@@ -213,7 +219,7 @@ export async function fetchCurrentAuth(): Promise<{
 
 export async function logoutRequest(): Promise<void> {
   try {
-    await apiRequest('/api/auth/logout', { method: 'POST' });
+    await apiRequest(API_ROUTES.authLogout, { method: 'POST' });
   } catch {
     // Clearing local state must succeed even if the server is unreachable.
   }
@@ -224,7 +230,7 @@ export async function changePassword(
   newPassword: string,
 ): Promise<PasswordUpdateResult> {
   try {
-    await apiRequest('/api/auth/change-password', {
+    await apiRequest(API_ROUTES.authChangePassword, {
       method: 'POST',
       body: JSON.stringify({ currentPassword, newPassword }),
     });
@@ -239,7 +245,7 @@ export async function changePassword(
 
 export async function updateAccountProfile(profile: ProfileInput): Promise<ProfileMutationResult> {
   try {
-    const data = await apiRequest<{ account: AccountOption }>('/api/auth/profile', {
+    const data = await apiRequest<{ account: AccountOption }>(API_ROUTES.authProfile, {
       method: 'PATCH',
       body: JSON.stringify(profile),
     });
@@ -254,7 +260,7 @@ export async function updateAccountProfile(profile: ProfileInput): Promise<Profi
 
 export async function fetchAccounts(): Promise<AccountOption[]> {
   try {
-    const data = await apiRequest<{ accounts: AccountOption[] }>('/api/accounts', {
+    const data = await apiRequest<{ accounts: AccountOption[] }>(API_ROUTES.accounts, {
       cache: 'no-store',
     });
     return data.accounts;
@@ -264,7 +270,7 @@ export async function fetchAccounts(): Promise<AccountOption[]> {
 }
 
 export async function fetchUsers(): Promise<{ users: UserRecord[]; admin: AdminInfo }> {
-  const data = await apiRequest<{ users: UserRecord[]; admin: AdminInfo }>('/api/users', {
+  const data = await apiRequest<{ users: UserRecord[]; admin: AdminInfo }>(API_ROUTES.users, {
     cache: 'no-store',
   });
   return data;
@@ -284,7 +290,7 @@ export interface UpdateUserInput extends ProfileInput {
 
 export async function createUser(input: CreateUserInput): Promise<UserMutationResult> {
   try {
-    const data = await apiRequest<{ user: UserRecord }>('/api/users', {
+    const data = await apiRequest<{ user: UserRecord }>(API_ROUTES.users, {
       method: 'POST',
       body: JSON.stringify(input),
     });
@@ -303,7 +309,7 @@ export async function updateUserByAdmin(
 ): Promise<UserMutationResult> {
   try {
     const data = await apiRequest<{ user: UserRecord }>(
-      `/api/users/${encodeURIComponent(userId)}`,
+      `${API_ROUTES.users}/${encodeURIComponent(userId)}`,
       {
         method: 'PATCH',
         body: JSON.stringify(input),
@@ -321,7 +327,7 @@ export async function updateUserByAdmin(
 export async function deleteUser(userId: string): Promise<UserDeleteResult> {
   try {
     const data = await apiRequest<{ ok: boolean; projects?: unknown }>(
-      `/api/users/${encodeURIComponent(userId)}`,
+      `${API_ROUTES.users}/${encodeURIComponent(userId)}`,
       { method: 'DELETE' },
     );
     return { ok: true, projects: data.projects };

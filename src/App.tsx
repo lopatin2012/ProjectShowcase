@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import { AdminPanel } from './components/AdminPanel';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { BrandMark } from './components/BrandMark';
 import { LoginCard } from './components/LoginCard';
 import { ProfileModal } from './components/ProfileModal';
@@ -47,12 +46,23 @@ import {
 import type { DirectionRecord } from './lib/directionsStore';
 import type { ProjectRecord } from './lib/projectsStore';
 import {
+  getLocation,
+  isAdminPath,
+  navigate,
+  parseProjectIdFromPath,
+  subscribeLocation,
+} from './lib/routing';
+import {
   clearSyncNotice,
   getSyncNotice,
   type SyncNotice,
   showSyncNotice,
   subscribeSyncNotice,
 } from './lib/sync';
+
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((module) => ({ default: module.AdminPanel })),
+);
 
 type AppView = 'workspace' | 'admin';
 
@@ -145,7 +155,7 @@ function LoginScreen({ onLogin }: LoginScreenProps) {
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(() => getBootstrapSession());
-  const [view, setView] = useState<AppView>('workspace');
+  const [location, setLocation] = useState(() => getLocation());
   const [projects, setProjects] = useState<ProjectRecord[]>(() => getBootstrapProjects());
   const [directions, setDirections] = useState<DirectionRecord[]>(() => getBootstrapDirections());
   const [accounts, setAccounts] = useState<AccountOption[]>(() => getBootstrapAccounts());
@@ -163,8 +173,21 @@ export default function App() {
     getBootstrapDefaultAdminPassword(),
   );
   const pollBusyRef = useRef(false);
+  const routeProjectId = parseProjectIdFromPath(location.pathname);
+  const onAdminRoute = isAdminPath(location.pathname);
+  const view: AppView = onAdminRoute && session?.role === 'admin' ? 'admin' : 'workspace';
 
   useEffect(() => subscribeSyncNotice(setNotice), []);
+  useEffect(() => subscribeLocation(() => setLocation(getLocation())), []);
+
+  useEffect(() => {
+    if (onAdminRoute && session && session.role !== 'admin') {
+      navigate('/', { replace: true });
+      return;
+    }
+    const knownPath = location.pathname === '/' || onAdminRoute || routeProjectId !== null;
+    if (!knownPath) navigate('/', { replace: true });
+  }, [location.pathname, onAdminRoute, routeProjectId, session]);
 
   useEffect(() => {
     const unread = notifications.filter((item) => !item.readAt).length;
@@ -192,39 +215,45 @@ export default function App() {
     setFocusProjectId(null);
     setProfileOpen(false);
     setAdminDefaultPassword(false);
-    setView('workspace');
+    navigate('/', { replace: true });
     showSyncNotice('Сессия истекла. Войдите снова.', 'error');
   };
 
-  const syncFromServer = async (announce = false): Promise<void> => {
-    if (!session || pollBusyRef.current) return;
-    pollBusyRef.current = true;
-    try {
-      const revision = await fetchRevision();
-      const known = getKnownRevision();
-      const dataChanged =
-        revision.projects !== known.projects || revision.directions !== known.directions;
-      const notificationsChanged = revision.notifications !== known.notifications;
-      if (dataChanged || notificationsChanged) {
-        const data = await fetchBootstrap();
-        setProjects(data.projects);
-        setDirections(data.directions);
-        setNotifications(data.notifications ?? []);
-        setNotificationsTotal(data.notificationsTotal ?? (data.notifications ?? []).length);
-        if (announce && dataChanged) showSyncNotice('Данные обновлены с сервера.', 'info');
-      } else if (getSyncNotice()?.kind === 'offline') {
-        clearSyncNotice();
+  const syncFromServer = useCallback(
+    async (announce = false): Promise<void> => {
+      if (!session || pollBusyRef.current) return;
+      pollBusyRef.current = true;
+      try {
+        const revision = await fetchRevision();
+        const known = getKnownRevision();
+        const dataChanged =
+          revision.projects !== known.projects || revision.directions !== known.directions;
+        const notificationsChanged = revision.notifications !== known.notifications;
+        if (dataChanged || notificationsChanged) {
+          const data = await fetchBootstrap();
+          setProjects(data.projects);
+          setDirections(data.directions);
+          setNotifications(data.notifications ?? []);
+          setNotificationsTotal(data.notificationsTotal ?? (data.notifications ?? []).length);
+          if (announce && dataChanged) showSyncNotice('Данные обновлены с сервера.', 'info');
+        } else if (getSyncNotice()?.kind === 'offline') {
+          clearSyncNotice();
+        }
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) expireSession();
+      } finally {
+        pollBusyRef.current = false;
       }
-    } catch (error) {
-      if (error instanceof ApiError && error.status === 401) expireSession();
-    } finally {
-      pollBusyRef.current = false;
-    }
-  };
+    },
+    [session],
+  );
 
   useEffect(() => {
     if (!session) return undefined;
-    const interval = window.setInterval(() => void syncFromServer(true), 7000);
+    const interval = window.setInterval(() => {
+      // Не опрашиваем сервер в фоновой вкладке; при возврате сработает visibilitychange.
+      if (!document.hidden) void syncFromServer(true);
+    }, 7000);
     const handleFocus = () => void syncFromServer(true);
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') void syncFromServer(true);
@@ -236,8 +265,7 @@ export default function App() {
       window.removeEventListener('focus', handleFocus);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session]);
+  }, [session, syncFromServer]);
 
   const handleAddDirection = async (name: string, colorId: string): Promise<DirectionRecord> => {
     try {
@@ -391,7 +419,9 @@ export default function App() {
     clearSyncNotice();
     setAdminDefaultPassword(result.isDefaultAdminPassword);
     setSession(result.session);
-    setView('workspace');
+    if (onAdminRoute && result.session.role !== 'admin') {
+      navigate('/', { replace: true });
+    }
     return null;
   };
 
@@ -407,7 +437,7 @@ export default function App() {
     setFocusProjectId(null);
     setProfileOpen(false);
     setAdminDefaultPassword(false);
-    setView('workspace');
+    navigate('/', { replace: true });
   };
 
   const handleNotificationError = (error: unknown, fallback: string): boolean => {
@@ -484,7 +514,7 @@ export default function App() {
   const handleOpenNotification = async (notification: AppNotification): Promise<void> => {
     if (!notification.readAt) await handleMarkNotificationRead(notification.id);
     if (notification.projectId) {
-      setView('workspace');
+      if (onAdminRoute) navigate('/');
       setFocusProjectId(notification.projectId);
     }
   };
@@ -523,31 +553,41 @@ export default function App() {
 
   const content =
     view === 'admin' && session.role === 'admin' ? (
-      <AdminPanel
-        currentAccount={currentAccount}
-        onOpenProfile={() => setProfileOpen(true)}
-        onAccountsChanged={refreshAccounts}
-        projects={projects}
-        directions={directions}
-        onAddDirection={handleAddDirection}
-        onUpdateDirection={handleUpdateDirection}
-        onDeleteDirection={handleDeleteDirection}
-        onDeleteUser={handleDeleteUser}
-        onBack={() => setView('workspace')}
-        onLogout={handleLogout}
-        onClearProjects={handleClearProjects}
-        onAdminPasswordChanged={() => setAdminDefaultPassword(false)}
-        onRestoreBackup={handleRestoreBackup}
-        notifications={notifications}
-        notificationsTotal={notificationsTotal}
-        notificationsLoadingMore={notificationsLoadingMore}
-        onMarkNotificationRead={handleMarkNotificationRead}
-        onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
-        onDeleteNotification={handleDeleteNotification}
-        onClearReadNotifications={handleClearReadNotifications}
-        onLoadMoreNotifications={handleLoadMoreNotifications}
-        onOpenNotification={handleOpenNotification}
-      />
+      <Suspense
+        fallback={
+          <div className="app-shell">
+            <div className="workspace-loading" role="status">
+              Загрузка раздела…
+            </div>
+          </div>
+        }
+      >
+        <AdminPanel
+          currentAccount={currentAccount}
+          onOpenProfile={() => setProfileOpen(true)}
+          onAccountsChanged={refreshAccounts}
+          projects={projects}
+          directions={directions}
+          onAddDirection={handleAddDirection}
+          onUpdateDirection={handleUpdateDirection}
+          onDeleteDirection={handleDeleteDirection}
+          onDeleteUser={handleDeleteUser}
+          onBack={() => navigate('/')}
+          onLogout={handleLogout}
+          onClearProjects={handleClearProjects}
+          onAdminPasswordChanged={() => setAdminDefaultPassword(false)}
+          onRestoreBackup={handleRestoreBackup}
+          notifications={notifications}
+          notificationsTotal={notificationsTotal}
+          notificationsLoadingMore={notificationsLoadingMore}
+          onMarkNotificationRead={handleMarkNotificationRead}
+          onMarkAllNotificationsRead={handleMarkAllNotificationsRead}
+          onDeleteNotification={handleDeleteNotification}
+          onClearReadNotifications={handleClearReadNotifications}
+          onLoadMoreNotifications={handleLoadMoreNotifications}
+          onOpenNotification={handleOpenNotification}
+        />
+      </Suspense>
     ) : (
       <Workspace
         session={session}
@@ -559,7 +599,7 @@ export default function App() {
         directions={directions}
         onCreateDirection={handleAddDirection}
         onOpenAdmin={() => {
-          if (session.role === 'admin') setView('admin');
+          if (session.role === 'admin') navigate('/admin');
         }}
         onLogout={handleLogout}
         notifications={notifications}
@@ -573,6 +613,7 @@ export default function App() {
         onOpenNotification={handleOpenNotification}
         focusProjectId={focusProjectId}
         onFocusProjectConsumed={() => setFocusProjectId(null)}
+        routeProjectId={routeProjectId}
       />
     );
 

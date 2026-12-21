@@ -42,7 +42,32 @@ export function openDatabase(dbPath) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS app_state (
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version INTEGER PRIMARY KEY,
+      name TEXT NOT NULL,
+      applied_at TEXT NOT NULL
+    );
+  `);
+
+  function hasColumn(table, column) {
+    return db
+      .prepare(`PRAGMA table_info(${table})`)
+      .all()
+      .some((row) => row.name === column);
+  }
+
+  function addColumnIfMissing(table, column, definition) {
+    if (!hasColumn(table, column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
+
+  const migrations = [
+    {
+      version: 1,
+      name: 'initial_schema',
+      up: () =>
+        db.exec(`CREATE TABLE IF NOT EXISTS app_state (
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL,
       updated_at TEXT NOT NULL
@@ -189,32 +214,51 @@ export function openDatabase(dbPath) {
       message TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
-  `);
+`),
+    },
+    {
+      version: 2,
+      name: 'users_email',
+      up: () => addColumnIfMissing('users', 'email', "TEXT NOT NULL DEFAULT ''"),
+    },
+    {
+      version: 3,
+      name: 'email_outbox_retry_and_html',
+      up: () => {
+        addColumnIfMissing('email_outbox', 'next_attempt_at', "TEXT NOT NULL DEFAULT ''");
+        addColumnIfMissing('email_outbox', 'html', "TEXT NOT NULL DEFAULT ''");
+      },
+    },
+    {
+      version: 4,
+      name: 'notification_preferences_digest',
+      up: () =>
+        addColumnIfMissing('notification_preferences', 'digest', 'INTEGER NOT NULL DEFAULT 0'),
+    },
+  ];
 
-  const userColumns = db
-    .prepare('PRAGMA table_info(users)')
-    .all()
-    .map((row) => row.name);
-  if (!userColumns.includes('email')) {
-    db.exec("ALTER TABLE users ADD COLUMN email TEXT NOT NULL DEFAULT ''");
+  const appliedVersions = new Set(
+    db
+      .prepare('SELECT version FROM schema_migrations')
+      .all()
+      .map((row) => Number(row.version)),
+  );
+  const recordMigration = db.prepare(
+    'INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)',
+  );
+  for (const migration of migrations) {
+    if (appliedVersions.has(migration.version)) continue;
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      migration.up();
+      recordMigration.run(migration.version, migration.name, new Date().toISOString());
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
   }
-  const outboxColumns = db
-    .prepare('PRAGMA table_info(email_outbox)')
-    .all()
-    .map((row) => row.name);
-  if (!outboxColumns.includes('next_attempt_at')) {
-    db.exec("ALTER TABLE email_outbox ADD COLUMN next_attempt_at TEXT NOT NULL DEFAULT ''");
-  }
-  if (!outboxColumns.includes('html')) {
-    db.exec("ALTER TABLE email_outbox ADD COLUMN html TEXT NOT NULL DEFAULT ''");
-  }
-  const preferenceColumns = db
-    .prepare('PRAGMA table_info(notification_preferences)')
-    .all()
-    .map((row) => row.name);
-  if (!preferenceColumns.includes('digest')) {
-    db.exec('ALTER TABLE notification_preferences ADD COLUMN digest INTEGER NOT NULL DEFAULT 0');
-  }
+  const schemaVersion = migrations[migrations.length - 1].version;
 
   const statements = {
     getState: db.prepare('SELECT value FROM app_state WHERE key = ?'),
@@ -652,5 +696,5 @@ export function openDatabase(dbPath) {
   migrateLegacyAuth();
   migrateNormalizedData();
 
-  return { db, statements, nowIso };
+  return { db, statements, nowIso, schemaVersion };
 }

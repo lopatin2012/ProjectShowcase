@@ -1,0 +1,678 @@
+/* ── Motion polish: windows, settings, filters & panels ────────── */
+
+@keyframes backdropFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialogLiftIn {
+  from {
+    opacity: 0;
+    transform: translateY(22px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverDropIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverLiftIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes panelSwapIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes listItemIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes boardEnterIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes groupEnterIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes tileEnterIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes bannerSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes iconPopIn {
+  from {
+    opacity: 0;
+    transform: rotate(-35deg) scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(0) scale(1);
+  }
+}
+
+@keyframes detailsRevealIn {
+  from {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.modal-backdrop {
+  animation: backdropFadeIn 0.26s ease both;
+}
+
+.modal {
+  animation: dialogLiftIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.date-picker__popover {
+  animation: popoverDropIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.date-picker__popover--above {
+  animation-name: popoverLiftIn;
+}
+
+/* Панели фильтров выше витрины, чтобы выпадающие списки не уходили под плитки. */
+.board-filters,
+.task-filters {
+  position: relative;
+  z-index: 20;
+}
+
+.multi-select__popover {
+  transform-origin: top left;
+  animation: popoverDropIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.multi-select__options > * {
+  animation: listItemIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.multi-select__options > :nth-child(2) {
+  animation-delay: 0.025s;
+}
+
+.multi-select__options > :nth-child(3) {
+  animation-delay: 0.05s;
+}
+
+.multi-select__options > :nth-child(4) {
+  animation-delay: 0.075s;
+}
+
+.multi-select__options > :nth-child(5) {
+  animation-delay: 0.1s;
+}
+
+.notifications-panel {
+  transform-origin: top right;
+  animation: popoverDropIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notifications-settings,
+.notifications-panel__filters,
+.notifications-panel__empty {
+  animation: panelSwapIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notifications-list > li {
+  animation: listItemIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notifications-list > li:nth-child(2) {
+  animation-delay: 0.03s;
+}
+
+.notifications-list > li:nth-child(3) {
+  animation-delay: 0.06s;
+}
+
+.notifications-list > li:nth-child(4) {
+  animation-delay: 0.09s;
+}
+
+.notifications-list > li:nth-child(5) {
+  animation-delay: 0.12s;
+}
+
+.notifications-list > li:nth-child(n + 6) {
+  animation-delay: 0.15s;
+}
+
+.notifications-menu__trigger:hover {
+  transform: translateY(-1px);
+}
+
+.notifications-menu__trigger:active {
+  transform: scale(0.94);
+}
+
+.notifications-menu__icon-button {
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    color 0.22s ease,
+    transform 0.22s ease;
+}
+
+.notifications-menu__icon-button:hover {
+  background: rgba(255, 255, 255, 0.09);
+  transform: translateY(-1px);
+}
+
+.notifications-menu__icon-button svg {
+  animation: iconPopIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.notifications-filter {
+  transition:
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    color 0.22s ease,
+    transform 0.22s ease;
+}
+
+.notifications-filter:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+.form-error-banner,
+.form-success-banner {
+  animation: panelSwapIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.db-banner {
+  animation: bannerSlideIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.project-board,
+.project-detail {
+  animation: boardEnterIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.board-filters,
+.board-controls,
+.task-filters {
+  animation: panelSwapIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) 0.04s backwards;
+}
+
+.showcase-group {
+  animation: groupEnterIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.showcase-group:nth-child(2) {
+  animation-delay: 0.04s;
+}
+
+.showcase-group:nth-child(3) {
+  animation-delay: 0.08s;
+}
+
+.showcase-group:nth-child(4) {
+  animation-delay: 0.12s;
+}
+
+.showcase-group:nth-child(n + 5) {
+  animation-delay: 0.16s;
+}
+
+.showcase-tile {
+  animation: tileEnterIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.showcase-empty,
+.workspace-empty {
+  animation: panelSwapIn 0.36s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.task-node {
+  animation: listItemIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-head {
+  animation: boardEnterIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-main .panel-card {
+  animation: groupEnterIn 0.44s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.admin-grid > .panel-card:nth-child(2) {
+  animation-delay: 0.04s;
+}
+
+.admin-grid > .panel-card:nth-child(3) {
+  animation-delay: 0.08s;
+}
+
+.admin-grid > .panel-card:nth-child(4) {
+  animation-delay: 0.12s;
+}
+
+.admin-grid > .panel-card:nth-child(5) {
+  animation-delay: 0.16s;
+}
+
+.admin-grid > .panel-card:nth-child(6) {
+  animation-delay: 0.2s;
+}
+
+.admin-grid > .panel-card:nth-child(n + 7) {
+  animation-delay: 0.24s;
+}
+
+.direction-creator {
+  animation: panelSwapIn 0.34s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.role-matrix[open] .role-matrix__scroll {
+  animation: detailsRevealIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.audit-row__details {
+  animation: detailsRevealIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.mail-outbox-row {
+  animation: listItemIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+@keyframes softFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/*
+ * Если в системе отключены эффекты анимации (частый случай на рабочих
+ * Windows/VDI), не показываем окна мгновенно: оставляем плавное
+ * проявление без смещения и масштабирования.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .modal-backdrop,
+  .modal,
+  .date-picker__popover,
+  .multi-select__popover,
+  .multi-select__options > *,
+  .notifications-panel,
+  .notifications-settings,
+  .notifications-panel__filters,
+  .notifications-panel__empty,
+  .notifications-list > li,
+  .notifications-menu__icon-button svg,
+  .form-error-banner,
+  .form-success-banner,
+  .db-banner,
+  .project-board,
+  .project-detail,
+  .board-filters,
+  .board-controls,
+  .task-filters,
+  .showcase-group,
+  .showcase-tile,
+  .showcase-empty,
+  .workspace-empty,
+  .task-node,
+  .admin-head,
+  .admin-main .panel-card,
+  .direction-creator,
+  .role-matrix[open] .role-matrix__scroll,
+  .audit-row__details,
+  .mail-outbox-row {
+    animation: softFadeIn 0.3s ease backwards;
+  }
+
+  .multi-select__options > :nth-child(n),
+  .notifications-list > li:nth-child(n),
+  .showcase-group:nth-child(n),
+  .admin-grid > .panel-card:nth-child(n) {
+    animation-delay: 0s;
+  }
+
+  .notifications-filter,
+  .notifications-menu__icon-button,
+  .notifications-menu__trigger {
+    transition: none;
+  }
+}
+
+/* ── Transfer project ownership modal ──────────────────────────── */
+
+.transfer-owner-note {
+  margin: 0;
+  color: rgba(232, 241, 255, 0.9);
+  font-family: var(--font-text);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.transfer-owner-note strong {
+  color: #ffffff;
+  font-weight: 650;
+}
+
+.transfer-owner-hint {
+  margin: -6px 0 0;
+  padding: 10px 12px;
+  border: 1px solid rgba(190, 212, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(6, 16, 48, 0.38);
+  color: rgba(204, 222, 255, 0.7);
+  font-family: var(--font-text);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.transfer-owner-selected {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid rgba(205, 228, 98, 0.28);
+  border-radius: 12px;
+  background: rgba(186, 207, 51, 0.1);
+  color: rgba(230, 240, 255, 0.82);
+  font-family: var(--font-text);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.transfer-owner-selected strong {
+  color: #eef8bd;
+  font-weight: 650;
+}
+
+.transfer-owner-selected__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(186, 207, 51, 0.18);
+  color: #e6f19c;
+}
+
+.transfer-owner-selected__icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+.transfer-owner-submit {
+  min-width: 150px;
+}
+
+/* ── Date picker: month & year selection ───────────────────────── */
+
+.date-picker__title-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.date-picker__title-button:hover {
+  border-color: rgba(190, 212, 255, 0.2);
+  background: rgba(255, 255, 255, 0.09);
+  color: #ffffff;
+}
+
+.date-picker__title-caret {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: rgba(200, 218, 255, 0.7);
+  transition:
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.date-picker__title-button:hover .date-picker__title-caret {
+  color: var(--brand-lime-bright);
+  transform: translateY(1px);
+}
+
+.date-picker__month-grid,
+.date-picker__year-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 2px 0;
+  animation: listItemIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.date-picker__month,
+.date-picker__year {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #eef4ff;
+  font-family: var(--font-text);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.24s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.date-picker__month:hover:not(:disabled),
+.date-picker__year:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.12);
+  transform: translateY(-1px);
+}
+
+.date-picker__month.is-today,
+.date-picker__year.is-today {
+  border-color: rgba(205, 228, 98, 0.5);
+  color: #e6f19c;
+}
+
+.date-picker__month.is-selected,
+.date-picker__year.is-selected {
+  border-color: transparent;
+  background: linear-gradient(180deg, #d9ec63, #bdd232);
+  box-shadow:
+    0 8px 18px -8px rgba(186, 207, 51, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  color: #091435;
+  font-weight: 750;
+}
+
+.date-picker__month.is-selected:hover:not(:disabled),
+.date-picker__year.is-selected:hover:not(:disabled) {
+  background: linear-gradient(180deg, #e0f072, #c3d83a);
+  color: #091435;
+}
+
+.date-picker__month:disabled,
+.date-picker__year:disabled {
+  opacity: 0.25;
+  cursor: default;
+}
+
+.date-picker__month:focus-visible,
+.date-picker__year:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 1px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .date-picker__month-grid,
+  .date-picker__year-grid {
+    animation: softFadeIn 0.25s ease backwards;
+  }
+
+  .date-picker__month,
+  .date-picker__year,
+  .date-picker__title-button {
+    transition: none;
+  }
+}
+
+/* ── Overdue project tile attention pulse ──────────────────────── */
+
+@keyframes overdueTileRingPulse {
+  0%,
+  100% {
+    opacity: 0.58;
+    transform: scale(0.996);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.005);
+  }
+}
+
+@keyframes overdueTileOverlayPulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes overdueTileSoftPulse {
+  0%,
+  100% {
+    opacity: 0.58;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.showcase-tile[data-status='overdue']::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: 2;
+  border: 2px solid rgba(255, 195, 80, 0.95);
+  border-radius: 17px;
+  box-shadow:
+    0 0 0 1px rgba(255, 130, 48, 0.26),
+    0 0 22px 2px rgba(249, 187, 32, 0.52),
+    inset 0 0 14px rgba(249, 187, 32, 0.2);
+  pointer-events: none;
+  animation: overdueTileRingPulse 2.6s ease-in-out infinite;
+}
+
+.showcase-tile[data-status='overdue'] .showcase-tile__face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 208, 112, 0.78),
+    inset 0 0 28px rgba(255, 126, 60, 0.32);
+  opacity: 0.5;
+  pointer-events: none;
+  animation: overdueTileOverlayPulse 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .showcase-tile[data-status='overdue']::before,
+  .showcase-tile[data-status='overdue'] .showcase-tile__face::after {
+    animation: overdueTileSoftPulse 3.2s ease-in-out infinite;
+  }
+}

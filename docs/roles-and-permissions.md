@@ -1,6 +1,6 @@
 # Роли и права
 
-Матрица едина на сервере (`ROLE_CAPABILITIES` в `server/api.mjs` и `server/roles.mjs`), в UI (`src/lib/permissions.ts`, `AdminPanel`) и в этом файле — источник данных `shared/role-matrix.json`.
+Матрица едина на сервере (`ROLE_CAPABILITIES` в `server/roles.mjs` и `server/services`, проверки в `server/routes/*.mjs`), в UI (`src/lib/permissions.ts`, `AdminPanel`) и в этом файле — источник данных `shared/role-matrix.json`.
 
 | Действие | Админ | Нач. подразд. | Рук. направления | Разработчик | Инженер | Сменный |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -33,7 +33,7 @@
 ## Где менять
 
 - Единый источник данных: `shared/role-matrix.json` (роли, capabilities, строки матрицы и примечания).
-- Сервер: `server/roles.mjs` читает JSON, `server/api.mjs` использует capabilities для проверок.
+- Сервер: `server/roles.mjs` читает JSON, `server/api.mjs` и `server/routes/*.mjs` используют capabilities для проверок.
 - Клиент: `src/lib/permissions.ts` и `src/lib/roleMatrix.ts` импортируют JSON; таблица в админке
   (`AdminPanel`) строится из `ROLE_MATRIX`.
 - После изменения JSON выполните `npm run roles:doc` (проверка в тестах/CI — `npm run roles:doc:check`).

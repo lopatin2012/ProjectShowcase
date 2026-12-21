@@ -1,12 +1,23 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import {
+  DEFAULT_ADMIN_LOGIN,
+  MAX_AVATAR_DATA_LENGTH,
+  MAX_EMAIL_LENGTH,
+  MAX_NAME_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  SESSION_COOKIE,
+} from '../shared/api-contracts.ts';
 
-export const SESSION_COOKIE = 'showcase_session';
-export const DEFAULT_ADMIN_LOGIN = 'admin';
+export {
+  DEFAULT_ADMIN_LOGIN,
+  MAX_AVATAR_DATA_LENGTH,
+  MAX_EMAIL_LENGTH,
+  MAX_NAME_LENGTH,
+  MIN_PASSWORD_LENGTH,
+  SESSION_COOKIE,
+};
+
 export const DEFAULT_ADMIN_PASSWORD = 'admin';
-export const MAX_NAME_LENGTH = 60;
-export const MAX_EMAIL_LENGTH = 120;
-export const MAX_AVATAR_DATA_LENGTH = 2_500_000;
-export const MIN_PASSWORD_LENGTH = 8;
 
 import { ASSIGNABLE_ROLES } from './roles.mjs';
 
