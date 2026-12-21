@@ -46,14 +46,15 @@ import {
   type WorkStatus,
 } from '../lib/projectsStore';
 import { getRoleCapabilities } from '../lib/permissions';
-import { navigate, projectPath } from '../lib/routing';
+import { DASHBOARD_PATH, navigate, projectPath } from '../lib/routing';
 import { showSyncNotice } from '../lib/sync';
 import { parseWorkspaceFilters, serializeWorkspaceFilters } from '../lib/workspaceFilters';
 import { AppHeader } from './AppHeader';
 import { FilterPresetModal } from './FilterPresetModal';
-import { PlusIcon, PrintIcon } from './icons';
+import { PlusIcon, PrintIcon, UserIcon } from './icons';
 import { ConfirmDialog } from './Modal';
 import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
+import { MyDashboard } from './MyDashboard';
 import { ProjectDetail } from './ProjectDetail';
 import { ProjectFormModal } from './ProjectFormModal';
 import { ProjectShowcase } from './ProjectShowcase';
@@ -92,6 +93,7 @@ interface WorkspaceProps {
   onOpenNotification: (notification: AppNotification) => void | Promise<void>;
   focusProjectId: string | null;
   routeProjectId: string | null;
+  routeDashboard: boolean;
   routeSearch: string;
   onFocusProjectConsumed: () => void;
 }
@@ -137,6 +139,7 @@ export function Workspace({
   onOpenNotification,
   focusProjectId,
   routeProjectId,
+  routeDashboard,
   routeSearch,
   onFocusProjectConsumed,
 }: WorkspaceProps) {
@@ -209,10 +212,11 @@ export function Workspace({
   }, [routeProjectId]);
 
   useEffect(() => {
+    if (routeDashboard) return;
     lastWrittenSearchRef.current = filterSearch;
     const targetPath = routeProjectId ? projectPath(routeProjectId) : '/';
     navigate(`${targetPath}${filterSearch}`, { replace: true });
-  }, [filterSearch, routeProjectId]);
+  }, [filterSearch, routeProjectId, routeDashboard]);
 
   useEffect(() => {
     if (routeSearch === lastWrittenSearchRef.current) return;
@@ -570,7 +574,7 @@ export function Workspace({
     }
   };
 
-  const isEmpty = !selectedProject && projects.length === 0;
+  const isEmpty = !selectedProject && !routeDashboard && projects.length === 0;
 
   return (
     <div className="app-shell workspace-shell">
@@ -579,6 +583,7 @@ export function Workspace({
         onOpenProfile={onOpenProfile}
         onBrandClick={() => {
           if (selectedProjectId) navigate(`/${filterSearch}`);
+          else if (routeDashboard) navigate(`/${filterSearch}`);
           setSelectedProjectId(null);
         }}
         onOpenAdmin={isAdmin ? onOpenAdmin : undefined}
@@ -597,6 +602,7 @@ export function Workspace({
       <main className={`workspace-main${isEmpty ? ' workspace-main--empty' : ''}`}>
         {selectedProject ? (
           <ProjectDetail
+            key={selectedProject.id}
             project={selectedProject}
             directions={directions}
             accounts={accounts}
@@ -627,6 +633,16 @@ export function Workspace({
               setConfirm({ kind: 'task', projectId: selectedProject.id, task })
             }
             onToggleTask={handleToggleTask}
+          />
+        ) : routeDashboard ? (
+          <MyDashboard
+            projects={projects}
+            directions={directions}
+            currentAccount={currentAccount}
+            todayAnchor={todayAnchor}
+            todayIso={todayIso}
+            onOpenProject={openProject}
+            onBack={() => navigate(`/${filterSearch}`)}
           />
         ) : isEmpty ? (
           <div className="workspace-empty">
@@ -664,6 +680,14 @@ export function Workspace({
                 </p>
               </div>
               <div className="board-head__actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost dashboard-link-button"
+                  onClick={() => navigate(DASHBOARD_PATH)}
+                >
+                  <UserIcon />
+                  <span>Мои проекты и задачи</span>
+                </button>
                 <button
                   type="button"
                   className="btn btn--ghost board-print-button"

@@ -52,14 +52,16 @@
   Клиент НЕ использует localStorage для данных (только `remembered-login`); `persistence.ts` удалён.
   Общие константы/пути/типы API — `shared/api-contracts.ts` (импортируют и клиент, и сервер).
 - `src/lib/dataApi.ts` — типизированный REST-клиент + `knownRevision` + `ApiError` (`status`, `code`,
-  `currentProject`); `src/lib/routing.ts` — история/маршруты `/`, `/projects/:id`, `/admin`
+  `currentProject`); `src/lib/routing.ts` — история/маршруты `/`, `/projects/:id`, `/admin`, `/dashboard`
   (`getLocation`, `navigate`, `parseProjectIdFromPath`, `subscribeLocation`);
   `src/lib/workspaceFilters.ts` — сериализация фильтров витрины в query (`period`, `sort`, `q`,
   `directions`, `statuses`, `assignees`) и обратно; `src/lib/sync.ts` —
   баннер `.db-banner` (info/error/offline). `src/lib/bootstrap.ts` до рендера грузит
   `/api/auth/me` → `/api/bootstrap` → `/api/accounts`. `main.tsx` ждёт bootstrap.
   `App.tsx` слушает `popstate`/`showcase:navigate`, `Workspace` синхронизирует выбранный проект с
-  `routeProjectId`; `AdminPanel` и `PrintReport` грузятся через `React.lazy`/`Suspense`.
+  `routeProjectId` и показывает `MyDashboard` при `routeDashboard` (кнопка «Мои проекты и задачи»);
+  `AdminPanel` и `PrintReport` грузятся через `React.lazy`/`Suspense`. Календарь сроков —
+  `DeadlinesCalendar.tsx` (месячная сетка, события проектов/задач, клик ведёт в проект).
 - REST API (`server/api.mjs` + `server/routes/*.mjs`): `/api/bootstrap`, `/api/revision`, `/api/projects` GET/POST,
   `/api/projects/:id` PATCH/DELETE (`expectedVersion`), `/api/projects/:id/complete|reopen`,
   `/api/projects/:id/tasks` POST, `/api/projects/:id/tasks/:taskId` PATCH/DELETE, `/api/directions`
@@ -260,7 +262,7 @@
   иначе теряет unprefixed-свойство) и не над анимированным фоном.
 - CSS рабочего пространства разбит на модули `src/styles/workspace-*.css` (`core`,
   `detail-forms`, `admin-showcase`, `calendar-directions`, `components`, `notifications`, `filters`,
-  `print`, `motion-overlays`, `productivity`), импортируемые в `main.tsx` в исходном порядке — он сохраняет
+  `print`, `motion-overlays`, `productivity`, `dashboard`), импортируемые в `main.tsx` в исходном порядке — он сохраняет
   каскад/переопределения; новые правила добавлять в подходящий модуль или в конец
   `workspace-motion-overlays.css` и следить за специфичностью media-query. Глобальные стили
   `.checkbox` лежат в `login-card.css`.
@@ -279,7 +281,7 @@
   `sync-conflict-test.mjs`, `password-backup-test.mjs`. `dist/` — артефакт сборки.
   Дополнительные автотесты: `tests/server/api-contracts.test.mjs`, `schema-migrations.test.mjs`,
   `load.test.mjs`, `productivity.test.mjs`; `tests/unit/projectsLoad.test.mjs`; E2E `routing.test.mjs`,
-  `productivity.test.mjs`, `accessibility.test.mjs`, `mobile.test.mjs`, `visual.test.mjs` (эталоны
+  `productivity.test.mjs`, `dashboard.test.mjs`, `accessibility.test.mjs`, `mobile.test.mjs`, `visual.test.mjs` (эталоны
   `tests/e2e/visual-baselines.json`; обновление — `UPDATE_VISUAL_BASELINES=1 npm run test:e2e`).
   Проверка контрактов/миграций/нагрузки входит в `npm test`, остальные E2E — в `test:e2e`.
 - CSP standalone-сервера: `font-src 'self' data:` — Vite инлайнит часть шрифтов как `data:`; не

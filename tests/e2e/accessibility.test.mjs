@@ -150,6 +150,14 @@ test('UI accessibility: names, labels, duplicate ids and modal focus on key scre
       await page.locator('.project-board').waitFor();
       await auditAccessibility(page, 'Витрина с проектом');
 
+      await page.getByRole('button', { name: 'Мои проекты и задачи', exact: true }).click();
+      await page
+        .getByRole('heading', { name: 'Мои проекты и задачи', level: 1 })
+        .waitFor({ timeout: 15_000 });
+      await auditAccessibility(page, 'Личный кабинет');
+      await page.locator('.back-button').click();
+      await page.locator('.project-board').waitFor();
+
       // Multi-select filter popover.
       await page.locator('#board-direction').click();
       await page.locator('.multi-select__popover').waitFor();

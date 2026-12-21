@@ -1,0 +1,573 @@
+/* ── Personal dashboard & deadlines calendar ───────────────────── */
+
+.dashboard {
+  width: 100%;
+}
+
+.dashboard-head {
+  margin-bottom: 20px;
+}
+
+.dashboard-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.dashboard-stat--warning {
+  border-color: rgba(249, 187, 32, 0.32);
+  background: linear-gradient(160deg, rgba(249, 187, 32, 0.13), rgba(6, 16, 48, 0.44));
+}
+
+.dashboard-stat--warning .stat-card__value {
+  color: #f8cb6d;
+}
+
+.dashboard-stat--overdue {
+  border-color: rgba(255, 145, 110, 0.34);
+  background: linear-gradient(160deg, rgba(255, 120, 90, 0.12), rgba(6, 16, 48, 0.44));
+}
+
+.dashboard-stat--overdue .stat-card__value {
+  color: #ffc0a8;
+}
+
+.dashboard-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(320px, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.dashboard-main,
+.dashboard-side {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  min-width: 0;
+}
+
+.dashboard-panel,
+.deadlines-card {
+  min-width: 0;
+  padding: clamp(16px, 2vw, 22px);
+  border: 1px solid rgba(190, 212, 255, 0.18);
+  border-radius: 22px;
+  background: linear-gradient(160deg, rgba(33, 55, 128, 0.78), rgba(10, 23, 64, 0.9));
+  box-shadow:
+    0 24px 54px -34px rgba(1, 4, 18, 0.8),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+}
+
+.dashboard-panel__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  margin-bottom: 14px;
+}
+
+.dashboard-panel__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(205, 228, 98, 0.26);
+  border-radius: 12px;
+  background: rgba(186, 207, 51, 0.13);
+  color: #e6f19c;
+}
+
+.dashboard-panel__icon--orange {
+  border-color: rgba(249, 187, 32, 0.3);
+  background: rgba(249, 187, 32, 0.13);
+  color: var(--brand-orange);
+}
+
+.dashboard-panel__icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.dashboard-panel__head h2 {
+  margin: 0;
+  color: #f6f9ff;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.dashboard-panel__head p {
+  margin: 3px 0 0;
+  color: rgba(202, 220, 255, 0.62);
+  font-family: var(--font-text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.dashboard-empty {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed rgba(190, 212, 255, 0.22);
+  border-radius: 12px;
+  color: rgba(200, 218, 255, 0.6);
+  font-family: var(--font-text);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.dashboard-project-list,
+.dashboard-task-list,
+.deadline-events {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-project {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid rgba(176, 202, 255, 0.16);
+  border-radius: 14px;
+  background: rgba(6, 16, 48, 0.38);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dashboard-project:hover,
+.dashboard-task:hover,
+.deadline-event:hover {
+  border-color: rgba(205, 228, 98, 0.42);
+  background: rgba(30, 52, 108, 0.62);
+  transform: translateY(-1px);
+}
+
+.dashboard-project:focus-visible,
+.dashboard-task:focus-visible,
+.deadline-event:focus-visible,
+.deadlines-calendar__day:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+.dashboard-project__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.dashboard-project__name {
+  min-width: 0;
+  color: #f6f9ff;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-project__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  color: rgba(200, 218, 255, 0.62);
+  font-family: var(--font-text);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.dashboard-project__stats {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(190, 212, 255, 0.1);
+  color: rgba(200, 218, 255, 0.64);
+  font-family: var(--font-text);
+  font-size: 11.5px;
+}
+
+.dashboard-project__stats strong {
+  color: #e6f19c;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.dashboard-task-group + .dashboard-task-group {
+  margin-top: 14px;
+}
+
+.dashboard-task-group__title {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 7px;
+  color: rgba(224, 236, 255, 0.82);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dashboard-task-group__title span {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(186, 207, 51, 0.14);
+  color: #e6f19c;
+  font-family: var(--font-text);
+  font-size: 10.5px;
+  letter-spacing: 0;
+}
+
+.dashboard-task-group__title--overdue {
+  color: #ffc0a8;
+}
+
+.dashboard-task-group__title--overdue span {
+  background: rgba(255, 130, 100, 0.16);
+  color: #ffd0c0;
+}
+
+.dashboard-task {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid rgba(176, 202, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(6, 16, 48, 0.36);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dashboard-task--overdue {
+  border-left: 3px solid rgba(255, 145, 110, 0.8);
+}
+
+.dashboard-task--completed {
+  opacity: 0.72;
+}
+
+.dashboard-task__main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dashboard-task__title {
+  color: #f4f8ff;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-task__project {
+  color: rgba(200, 218, 255, 0.58);
+  font-family: var(--font-text);
+  font-size: 11px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.dashboard-task__meta {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.dashboard-task__date {
+  color: rgba(214, 228, 255, 0.7);
+  font-family: var(--font-text);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dashboard-task__meta .task-tag {
+  font-size: 10px;
+}
+
+/* Calendar */
+
+.deadlines-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.deadlines-card__head h2 {
+  margin: 0;
+  color: #f6f9ff;
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.deadlines-card__head p {
+  margin: 3px 0 0;
+  color: rgba(202, 220, 255, 0.62);
+  font-family: var(--font-text);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.deadlines-calendar__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.deadlines-calendar__title {
+  flex: 1;
+  color: #f8faff;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.deadlines-calendar__weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: 3px;
+}
+
+.deadlines-calendar__weekdays span {
+  padding: 3px 0 5px;
+  color: rgba(190, 212, 255, 0.52);
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.deadlines-calendar__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.deadlines-calendar__day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: #eef4ff;
+  font-family: var(--font-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.deadlines-calendar__day:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.deadlines-calendar__day.is-outside {
+  color: rgba(190, 212, 255, 0.32);
+}
+
+.deadlines-calendar__day.is-today {
+  border-color: rgba(205, 228, 98, 0.5);
+  color: #e6f19c;
+}
+
+.deadlines-calendar__day.is-selected {
+  border-color: transparent;
+  background: linear-gradient(180deg, #d9ec63, #bdd232);
+  color: #091435;
+  font-weight: 750;
+}
+
+.deadlines-calendar__day-number {
+  line-height: 1;
+}
+
+.deadlines-calendar__dots {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 4px;
+}
+
+.deadlines-calendar__dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #f9bb20;
+}
+
+.deadlines-calendar__dot--task {
+  background: #8bb4ff;
+}
+
+.deadlines-calendar__day.is-selected .deadlines-calendar__dot {
+  background: #1b2c66;
+}
+
+.deadlines-calendar__selected {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(190, 212, 255, 0.12);
+}
+
+.deadlines-calendar__selected-title {
+  margin: 0 0 7px;
+  color: rgba(224, 236, 255, 0.82);
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.deadlines-calendar__empty {
+  margin: 0;
+  color: rgba(200, 218, 255, 0.55);
+  font-family: var(--font-text);
+  font-size: 12px;
+}
+
+.deadline-event {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid rgba(176, 202, 255, 0.14);
+  border-radius: 11px;
+  background: rgba(6, 16, 48, 0.36);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color 0.22s ease,
+    background-color 0.22s ease,
+    transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.deadline-event__kind {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(249, 187, 32, 0.16);
+  color: #f8cb6d;
+  font-family: var(--font-display);
+  font-size: 9.5px;
+  font-weight: 750;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.deadline-event--task .deadline-event__kind {
+  background: rgba(96, 146, 255, 0.18);
+  color: #cfe0ff;
+}
+
+.deadline-event__title {
+  color: #f4f8ff;
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.deadline-event__project {
+  flex-basis: 100%;
+  color: rgba(200, 218, 255, 0.58);
+  font-family: var(--font-text);
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+@media (max-width: 1050px) {
+  .dashboard-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .dashboard-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .dashboard-stats {
+    gap: 8px;
+  }
+
+  .dashboard-task {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .dashboard-task__meta {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-project,
+  .dashboard-task,
+  .deadline-event,
+  .deadlines-calendar__day {
+    transition: none;
+  }
+}

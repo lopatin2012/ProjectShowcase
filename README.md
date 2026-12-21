@@ -33,6 +33,10 @@
   ссылкой можно поделиться, а после перезагрузки выборка восстановится. Текущую выборку можно
   сохранить под именем (`#board-filter-presets`) и применять в один клик; сохранённые фильтры
   хранятся в SQLite отдельно для каждого пользователя.
+- **Личный кабинет и календарь сроков:** кнопка «Мои проекты и задачи» (маршрут `/dashboard`)
+  открывает сводку: проекты, где вы автор; ваши задачи с разделением на просроченные, ближайшие
+  7 дней, остальные активные и завершённые; активные задачи без исполнителя в ваших проектах;
+  календарь дедлайнов проектов и задач по месяцам с переходом к проекту по клику на событие.
 - **История проекта:** на странице проекта есть раскрываемая лента «История проекта» — изменения
   проекта и его задач с автором, временем, описанием и подробностями (из `audit_log`).
 - **Корзина:** удаление проектов и задач мягкое (`deleted_at`); в «Админке» → «Корзина»
@@ -290,7 +294,8 @@ npm run lan
 │  ├─ components/             интерфейс: витрина, проект, задачи, модалки, админка, аватары
 │  ├─ lib/                    модели, авторизация, dataApi (REST), routing, sync, аватары
 │  ├─ styles/                 CSS: вход, base, workspace-* (core, detail, admin/showcase, calendar,
-│  │                          components, notifications, filters, print, motion/overlays, productivity)
+│  │                          components, notifications, filters, print, motion/overlays, productivity,
+│  │                          dashboard)
 │  └─ data/projects.ts        форматирование дат, длительности и периодов
 ├─ server/
 │  ├─ api.mjs                 композиция middleware: БД, сервисы, фоновые таймеры, health/ошибки
@@ -605,7 +610,8 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
   (`tests/unit/projectsLoad.test.mjs`, `tests/server/load.test.mjs`), доступность интерфейса
   (`e2e/accessibility.test.mjs`), мобильные экраны 390×844 (`e2e/mobile.test.mjs`), маршруты и
   deep links (`e2e/routing.test.mjs`), URL-фильтры/пресеты/история/корзина
-  (`e2e/productivity.test.mjs`), визуальная регрессия (`e2e/visual.test.mjs` + эталоны
+  (`e2e/productivity.test.mjs`), личный кабинет и календарь (`e2e/dashboard.test.mjs`),
+  визуальная регрессия (`e2e/visual.test.mjs` + эталоны
   `tests/e2e/visual-baselines.json`). Обновить визуальные эталоны после осознанных изменений UI:
   `UPDATE_VISUAL_BASELINES=1 npm run test:e2e` (в PowerShell сначала `$env:UPDATE_VISUAL_BASELINES='1'`).
 - Технические заметки для разработчиков и AI-агентов — в [`AGENTS.md`](./AGENTS.md) и

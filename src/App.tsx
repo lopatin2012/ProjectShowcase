@@ -48,6 +48,7 @@ import type { ProjectRecord } from './lib/projectsStore';
 import {
   getLocation,
   isAdminPath,
+  isDashboardPath,
   navigate,
   parseProjectIdFromPath,
   subscribeLocation,
@@ -175,6 +176,7 @@ export default function App() {
   const pollBusyRef = useRef(false);
   const routeProjectId = parseProjectIdFromPath(location.pathname);
   const onAdminRoute = isAdminPath(location.pathname);
+  const onDashboardRoute = isDashboardPath(location.pathname);
   const view: AppView = onAdminRoute && session?.role === 'admin' ? 'admin' : 'workspace';
 
   useEffect(() => subscribeSyncNotice(setNotice), []);
@@ -185,9 +187,10 @@ export default function App() {
       navigate('/', { replace: true });
       return;
     }
-    const knownPath = location.pathname === '/' || onAdminRoute || routeProjectId !== null;
+    const knownPath =
+      location.pathname === '/' || onAdminRoute || onDashboardRoute || routeProjectId !== null;
     if (!knownPath) navigate('/', { replace: true });
-  }, [location.pathname, onAdminRoute, routeProjectId, session]);
+  }, [location.pathname, onAdminRoute, onDashboardRoute, routeProjectId, session]);
 
   useEffect(() => {
     const unread = notifications.filter((item) => !item.readAt).length;
@@ -623,6 +626,7 @@ export default function App() {
         focusProjectId={focusProjectId}
         onFocusProjectConsumed={() => setFocusProjectId(null)}
         routeProjectId={routeProjectId}
+        routeDashboard={onDashboardRoute}
         routeSearch={location.search}
       />
     );

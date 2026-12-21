@@ -34,6 +34,12 @@ export function isAdminPath(pathname: string): boolean {
   return normalizePathname(pathname) === '/admin';
 }
 
+export function isDashboardPath(pathname: string): boolean {
+  return normalizePathname(pathname) === '/dashboard';
+}
+
+export const DASHBOARD_PATH = '/dashboard';
+
 export function projectPath(projectId: string): string {
   return `/projects/${encodeURIComponent(projectId)}`;
 }
