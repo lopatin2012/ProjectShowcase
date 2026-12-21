@@ -8,7 +8,14 @@ import {
   apiTaskPath,
 } from '../../shared/api-contracts.ts';
 import type { DirectionRecord } from './directionsStore';
-import type { ProjectInput, ProjectRecord, TaskInput } from './projectsStore';
+import type {
+  ProjectDateSort,
+  ProjectInput,
+  ProjectPeriod,
+  ProjectRecord,
+  TaskInput,
+  WorkStatus,
+} from './projectsStore';
 import { clearSyncNotice, showSyncNotice } from './sync';
 
 export type Revision = ApiRevision;
@@ -38,6 +45,45 @@ export interface NotificationPreferences {
   email: boolean;
   digest: boolean;
   mutedTypes: string[];
+}
+
+export interface WorkspaceFilterPayload {
+  period: ProjectPeriod;
+  sort: ProjectDateSort;
+  query: string;
+  directionIds: string[];
+  statuses: WorkStatus[];
+  assigneeIds: string[];
+}
+
+export interface FilterPreset {
+  id: string;
+  name: string;
+  filters: WorkspaceFilterPayload;
+  createdAt: string;
+}
+
+export interface TrashProjectItem {
+  id: string;
+  name: string;
+  ownerId: string;
+  deletedAt: string;
+  deletedBy: string;
+}
+
+export interface TrashTaskItem {
+  id: string;
+  title: string;
+  projectId: string;
+  projectName: string;
+  deletedAt: string;
+  deletedBy: string;
+}
+
+export interface TrashData {
+  retentionDays: number;
+  projects: TrashProjectItem[];
+  tasks: TrashTaskItem[];
 }
 
 export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
@@ -294,10 +340,12 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'project.completed': 'Завершение проекта',
   'project.reopened': 'Возврат проекта',
   'project.owner_transferred': 'Передача прав автора',
-  'project.deleted': 'Удаление проекта',
+  'project.deleted': 'Перемещение проекта в корзину',
+  'project.restored': 'Восстановление проекта',
   'task.created': 'Создание задачи',
   'task.updated': 'Изменение задачи',
-  'task.deleted': 'Удаление задачи',
+  'task.deleted': 'Перемещение задачи в корзину',
+  'task.restored': 'Восстановление задачи',
   'direction.created': 'Создание направления',
   'direction.updated': 'Изменение направления',
   'direction.deleted': 'Удаление направления',
@@ -496,6 +544,61 @@ export async function reopenProject(
   );
   clearSyncNotice();
   return result.project;
+}
+
+export async function fetchProjectHistory(
+  projectId: string,
+  limit = 50,
+  offset = 0,
+): Promise<{ entries: AuditEntry[]; total: number; limit: number; offset: number }> {
+  return apiRequest<{ entries: AuditEntry[]; total: number; limit: number; offset: number }>(
+    `${apiProjectActionPath(projectId, 'history')}?limit=${limit}&offset=${offset}`,
+    undefined,
+    { trackRevision: false },
+  );
+}
+
+export async function fetchFilterPresets(): Promise<FilterPreset[]> {
+  const data = await apiRequest<{ presets: FilterPreset[] }>(API_ROUTES.filterPresets, undefined, {
+    trackRevision: false,
+  });
+  return data.presets;
+}
+
+export async function createFilterPreset(
+  name: string,
+  filters: WorkspaceFilterPayload,
+): Promise<FilterPreset> {
+  const data = await apiRequest<{ preset: FilterPreset }>(API_ROUTES.filterPresets, {
+    method: 'POST',
+    body: JSON.stringify({ name, filters }),
+  });
+  return data.preset;
+}
+
+export async function deleteFilterPreset(presetId: string): Promise<void> {
+  await apiRequest(`${API_ROUTES.filterPresets}/${encodeURIComponent(presetId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function fetchTrash(): Promise<TrashData> {
+  const data = await apiRequest<TrashData>(API_ROUTES.adminTrash, undefined, {
+    trackRevision: false,
+  });
+  return data;
+}
+
+export async function restoreTrashProject(projectId: string): Promise<void> {
+  await apiRequest(`${API_ROUTES.adminTrash}/projects/${encodeURIComponent(projectId)}/restore`, {
+    method: 'POST',
+  });
+}
+
+export async function restoreTrashTask(taskId: string): Promise<void> {
+  await apiRequest(`${API_ROUTES.adminTrash}/tasks/${encodeURIComponent(taskId)}/restore`, {
+    method: 'POST',
+  });
 }
 
 export async function transferProjectOwner(

@@ -28,6 +28,16 @@
   («Сначала новые» / «Сначала старые»), а также **поиск и фильтры** по проектам: запрос
   (название/описание/заказчик), **несколько направлений**, **несколько статусов** и **несколько
   исполнителей задач** (внутри одного фильтра варианты объединяются по «ИЛИ», разные фильтры — по «И»).
+- **Состояние фильтров в URL и сохранённые фильтры:** период, сортировка, поиск, направления,
+  статусы и исполнители синхронизируются с адресной строкой (`?period=...&q=...&directions=...`);
+  ссылкой можно поделиться, а после перезагрузки выборка восстановится. Текущую выборку можно
+  сохранить под именем (`#board-filter-presets`) и применять в один клик; сохранённые фильтры
+  хранятся в SQLite отдельно для каждого пользователя.
+- **История проекта:** на странице проекта есть раскрываемая лента «История проекта» — изменения
+  проекта и его задач с автором, временем, описанием и подробностями (из `audit_log`).
+- **Корзина:** удаление проектов и задач мягкое (`deleted_at`); в «Админке» → «Корзина»
+  администратор может восстановить проект или задачу (включая подзадачи) в течение
+  `TRASH_RETENTION_DAYS` дней (по умолчанию 30), после чего элементы очищаются автоматически.
 - Кнопка **«Печать в PDF»** формирует подробный отчёт по текущим фильтрам: параметры отбора, сводку
   (проекты, статусы, расчётная сумма, задачи и базовая стоимость), проекты по направлениям с
   автором, участниками, заказчиком, сроками, важностью и деревом задач с исполнителями и статусами.
@@ -202,8 +212,10 @@ npm run lan
   служебные `app_meta` (ревизии и флаги миграции) и `schema_migrations` (версии применённых
   миграций; текущая версия схемы также видна в `GET /api/admin/metrics` → `db.schemaVersion`).
 - Миграции схемы выполняются по версиям (`schema_migrations`): `initial_schema`, `users_email`,
-  `email_outbox_retry_and_html`, `notification_preferences_digest`; каждая применяется один раз и
-  идемпотентна для уже существующих баз.
+  `email_outbox_retry_and_html`, `notification_preferences_digest`, `filter_presets`,
+  `soft_delete_projects_and_tasks`; каждая применяется один раз и идемпотентна для уже
+  существующих баз. Удалённые проекты/задачи получают `deleted_at`/`deleted_by`, а персональные
+  фильтры хранятся в таблице `filter_presets`.
 - При первом запуске новой версии данные автоматически переносятся:
   - старые `credentials`/`admin-profile`/`users` из `app_state` → в таблицу `users` с хешированием
     паролей;
@@ -248,8 +260,13 @@ npm run lan
     плановый VACUUM по порогу);
   - чтение: `GET /api/bootstrap` (проекты, направления и ревизии), `GET /api/projects`,
     `GET /api/directions`, `GET /api/revision` (лёгкий опрос изменений);
-  - проекты: `POST /api/projects`, `PATCH /api/projects/:id` (`expectedVersion`), `DELETE`,
-    `POST /api/projects/:id/complete`, `POST /api/projects/:id/reopen`;
+  - сохранённые фильтры пользователя: `GET|POST /api/filter-presets`,
+    `DELETE /api/filter-presets/:id`;
+  - проекты: `POST /api/projects`, `PATCH /api/projects/:id` (`expectedVersion`), `DELETE`
+    (перемещение в корзину), `POST /api/projects/:id/complete|reopen|transfer-owner`,
+    `GET /api/projects/:id/history` (история проекта и его задач из аудита);
+  - корзина (только администратор): `GET /api/admin/trash`,
+    `POST /api/admin/trash/projects/:id/restore`, `POST /api/admin/trash/tasks/:id/restore`;
   - задачи: `POST /api/projects/:id/tasks`, `PATCH /api/projects/:id/tasks/:taskId`
     (`expectedVersion`), `DELETE` — с проверкой версии проекта (конфликт → `409 VERSION_CONFLICT`
     и актуальный проект в ответе);
@@ -273,7 +290,7 @@ npm run lan
 │  ├─ components/             интерфейс: витрина, проект, задачи, модалки, админка, аватары
 │  ├─ lib/                    модели, авторизация, dataApi (REST), routing, sync, аватары
 │  ├─ styles/                 CSS: вход, base, workspace-* (core, detail, admin/showcase, calendar,
-│  │                          components, notifications, filters, print, motion/overlays)
+│  │                          components, notifications, filters, print, motion/overlays, productivity)
 │  └─ data/projects.ts        форматирование дат, длительности и периодов
 ├─ server/
 │  ├─ api.mjs                 композиция middleware: БД, сервисы, фоновые таймеры, health/ошибки
@@ -292,7 +309,7 @@ npm run lan
 ├─ tests/
 │  ├─ server/                 unit/integration-тесты API, контракты, миграции и нагрузка
 │  ├─ unit/                   чистые функции projectsStore + нагрузочные проверки
-│  ├─ e2e/                    Playwright E2E (UI, routing, a11y, mobile, visual-baselines.json)
+│  ├─ e2e/                    Playwright E2E (UI, routing, productivity, a11y, mobile, visual)
 │  └─ helpers/                запуск тестового API-сервера на временной БД
 ├─ scripts/smoke-test.mjs     smoke-тест авторизации, RBAC, REST, конфликтов версий и SQLite
 ├─ scripts/migration-test.mjs тест миграции старых паролей/JSON в нормализованные таблицы и rate limit
@@ -564,8 +581,9 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
 - **Очистка истории:** API при старте и раз в `HISTORY_CLEANUP_INTERVAL_MS` (по умолчанию 6 ч) удаляет
   истёкшие сессии и `login_attempts`, уведомления старше `NOTIFICATION_RETENTION_DAYS` (90 дней),
   отправленные/окончательно неудачные письма `email_outbox` старше `EMAIL_OUTBOX_RETENTION_DAYS`
-  (30 дней) и записи аудита старше `AUDIT_RETENTION_DAYS` (365 дней; 0 отключает удаление по
-  возрасту, остаётся лимит 10 000 последних записей).
+  (30 дней), записи аудита старше `AUDIT_RETENTION_DAYS` (365 дней; 0 отключает удаление по
+  возрасту, остаётся лимит 10 000 последних записей) и элементы корзины старше
+  `TRASH_RETENTION_DAYS` (по умолчанию 30 дней; 0 отключает очистку корзины).
 
 ### Линтер, форматтер и зависимости
 
@@ -586,7 +604,8 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
   (`schema-migrations.test.mjs`), нагрузка на 600 проектов/120 проектов и глубокое дерево задач
   (`tests/unit/projectsLoad.test.mjs`, `tests/server/load.test.mjs`), доступность интерфейса
   (`e2e/accessibility.test.mjs`), мобильные экраны 390×844 (`e2e/mobile.test.mjs`), маршруты и
-  deep links (`e2e/routing.test.mjs`), визуальная регрессия (`e2e/visual.test.mjs` + эталоны
+  deep links (`e2e/routing.test.mjs`), URL-фильтры/пресеты/история/корзина
+  (`e2e/productivity.test.mjs`), визуальная регрессия (`e2e/visual.test.mjs` + эталоны
   `tests/e2e/visual-baselines.json`). Обновить визуальные эталоны после осознанных изменений UI:
   `UPDATE_VISUAL_BASELINES=1 npm run test:e2e` (в PowerShell сначала `$env:UPDATE_VISUAL_BASELINES='1'`).
 - Технические заметки для разработчиков и AI-агентов — в [`AGENTS.md`](./AGENTS.md) и

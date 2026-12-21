@@ -14,6 +14,7 @@ import './styles/workspace-notifications.css';
 import './styles/workspace-filters.css';
 import './styles/workspace-print.css';
 import './styles/workspace-motion-overlays.css';
+import './styles/workspace-productivity.css';
 import App from './App';
 import { bootstrapApp } from './lib/bootstrap';
 

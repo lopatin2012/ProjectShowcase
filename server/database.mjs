@@ -235,6 +235,33 @@ export function openDatabase(dbPath) {
       up: () =>
         addColumnIfMissing('notification_preferences', 'digest', 'INTEGER NOT NULL DEFAULT 0'),
     },
+    {
+      version: 5,
+      name: 'filter_presets',
+      up: () =>
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS filter_presets (
+            id TEXT PRIMARY KEY,
+            user_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            filters TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_filter_presets_user
+            ON filter_presets(user_id, created_at ASC);
+        `),
+    },
+    {
+      version: 6,
+      name: 'soft_delete_projects_and_tasks',
+      up: () => {
+        addColumnIfMissing('projects', 'deleted_at', "TEXT NOT NULL DEFAULT ''");
+        addColumnIfMissing('projects', 'deleted_by', "TEXT NOT NULL DEFAULT ''");
+        addColumnIfMissing('tasks', 'deleted_at', "TEXT NOT NULL DEFAULT ''");
+        addColumnIfMissing('tasks', 'deleted_by', "TEXT NOT NULL DEFAULT ''");
+      },
+    },
   ];
 
   const appliedVersions = new Set(
@@ -313,6 +340,19 @@ export function openDatabase(dbPath) {
       INSERT INTO app_meta (key, value) VALUES (?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value
     `),
+
+    listFilterPresetsByUser: db.prepare(`
+      SELECT * FROM filter_presets WHERE user_id = ? ORDER BY created_at ASC, id ASC
+    `),
+    getFilterPreset: db.prepare('SELECT * FROM filter_presets WHERE id = ? AND user_id = ?'),
+    insertFilterPreset: db.prepare(`
+      INSERT INTO filter_presets (id, user_id, name, filters, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `),
+    deleteFilterPreset: db.prepare('DELETE FROM filter_presets WHERE id = ? AND user_id = ?'),
+    countFilterPresetsByUser: db.prepare(
+      'SELECT COUNT(*) AS count FROM filter_presets WHERE user_id = ?',
+    ),
 
     insertAudit: db.prepare(`
       INSERT INTO audit_log (created_at, actor_id, actor_login, actor_name, action, entity_type, entity_id, entity_name, summary, details, ip)
@@ -443,9 +483,28 @@ export function openDatabase(dbPath) {
     `),
     deleteProject: db.prepare('DELETE FROM projects WHERE id = ?'),
     getProjectRow: db.prepare('SELECT * FROM projects WHERE id = ?'),
-    listProjectRows: db.prepare('SELECT * FROM projects ORDER BY created_at DESC, id DESC'),
+    getDeletedProjectRow: db.prepare("SELECT * FROM projects WHERE id = ? AND deleted_at != ''"),
+    listProjectRows: db.prepare(
+      "SELECT * FROM projects WHERE deleted_at = '' ORDER BY created_at DESC, id DESC",
+    ),
+    listDeletedProjectRows: db.prepare(
+      "SELECT * FROM projects WHERE deleted_at != '' ORDER BY deleted_at DESC, id DESC",
+    ),
     countProjectsByCategory: db.prepare(
-      'SELECT COUNT(*) AS count FROM projects WHERE category_id = ?',
+      "SELECT COUNT(*) AS count FROM projects WHERE category_id = ? AND deleted_at = ''",
+    ),
+    softDeleteProjectRow: db.prepare(`
+      UPDATE projects
+      SET deleted_at = ?, deleted_by = ?, version = version + 1, updated_at = ?
+      WHERE id = ? AND deleted_at = ''
+    `),
+    restoreProjectRow: db.prepare(`
+      UPDATE projects
+      SET deleted_at = '', deleted_by = '', version = version + 1, updated_at = ?
+      WHERE id = ? AND deleted_at != ''
+    `),
+    purgeDeletedProjectsBefore: db.prepare(
+      "DELETE FROM projects WHERE deleted_at != '' AND deleted_at < ?",
     ),
     deleteProjectMembers: db.prepare('DELETE FROM project_members WHERE project_id = ?'),
     insertProjectMember: db.prepare(
@@ -467,12 +526,56 @@ export function openDatabase(dbPath) {
     `),
     deleteTaskRow: db.prepare('DELETE FROM tasks WHERE id = ? AND project_id = ?'),
     listAllTaskRows: db.prepare(
-      'SELECT * FROM tasks ORDER BY project_id, parent_id, position ASC, created_at ASC',
+      "SELECT * FROM tasks WHERE deleted_at = '' ORDER BY project_id, parent_id, position ASC, created_at ASC",
     ),
     listProjectTaskRows: db.prepare(
-      'SELECT * FROM tasks WHERE project_id = ? ORDER BY parent_id, position ASC, created_at ASC',
+      "SELECT * FROM tasks WHERE project_id = ? AND deleted_at = '' ORDER BY parent_id, position ASC, created_at ASC",
     ),
     getTaskRow: db.prepare('SELECT * FROM tasks WHERE id = ? AND project_id = ?'),
+    softDeleteTaskSubtree: db.prepare(`
+      WITH RECURSIVE tree(id) AS (
+        SELECT id FROM tasks WHERE id = ? AND project_id = ?
+        UNION ALL
+        SELECT child.id FROM tasks child
+        JOIN tree ON child.parent_id = tree.id
+        WHERE child.project_id = ?
+      )
+      UPDATE tasks
+      SET deleted_at = ?, deleted_by = ?, version = version + 1, updated_at = ?
+      WHERE id IN (SELECT id FROM tree)
+    `),
+    restoreTaskSubtree: db.prepare(`
+      WITH RECURSIVE tree(id) AS (
+        SELECT id FROM tasks WHERE id = ? AND project_id = ?
+        UNION ALL
+        SELECT child.id FROM tasks child
+        JOIN tree ON child.parent_id = tree.id
+        WHERE child.project_id = ?
+      )
+      UPDATE tasks
+      SET deleted_at = '', deleted_by = '', version = version + 1, updated_at = ?
+      WHERE id IN (SELECT id FROM tree)
+    `),
+    getDeletedTaskRow: db.prepare(`
+      SELECT t.*, p.name AS project_name
+      FROM tasks t JOIN projects p ON p.id = t.project_id
+      WHERE t.id = ? AND t.deleted_at != '' AND p.deleted_at = ''
+    `),
+    listDeletedTaskRows: db.prepare(`
+      SELECT t.*, p.name AS project_name
+      FROM tasks t JOIN projects p ON p.id = t.project_id
+      WHERE t.deleted_at != '' AND p.deleted_at = ''
+        AND (
+          t.parent_id IS NULL OR NOT EXISTS (
+            SELECT 1 FROM tasks parent
+            WHERE parent.id = t.parent_id AND parent.deleted_at = t.deleted_at
+          )
+        )
+      ORDER BY t.deleted_at DESC, t.id DESC
+    `),
+    purgeDeletedTasksBefore: db.prepare(
+      "DELETE FROM tasks WHERE deleted_at != '' AND deleted_at < ?",
+    ),
     maxTaskPosition: db.prepare(
       'SELECT COALESCE(MAX(position), -1) AS max_position FROM tasks WHERE project_id = ? AND parent_id IS ?',
     ),

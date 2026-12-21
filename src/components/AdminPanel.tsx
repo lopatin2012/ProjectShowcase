@@ -24,10 +24,14 @@ import {
   downloadDatabaseBackup,
   fetchAuditLog,
   fetchMailStatus,
+  fetchTrash,
   type MailDiagnostics,
+  restoreTrashProject,
+  restoreTrashTask,
   retryMailOutbox,
   runSqliteMaintenance,
   sendTestMail,
+  type TrashData,
 } from '../lib/dataApi';
 import { ROLE_MATRIX } from '../lib/permissions';
 import {
@@ -82,6 +86,7 @@ interface AdminPanelProps {
   onClearProjects: () => Promise<void>;
   onAdminPasswordChanged: () => void;
   onRestoreBackup: (file: File) => Promise<{ ok: boolean; error?: string }>;
+  onTrashRestored: () => Promise<void>;
   notifications: AppNotification[];
   notificationsTotal: number;
   notificationsLoadingMore: boolean;
@@ -117,6 +122,7 @@ export function AdminPanel({
   onClearProjects,
   onAdminPasswordChanged,
   onRestoreBackup,
+  onTrashRestored,
   notifications,
   notificationsTotal,
   notificationsLoadingMore,
@@ -139,6 +145,11 @@ export function AdminPanel({
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [trash, setTrash] = useState<TrashData | null>(null);
+  const [trashLoading, setTrashLoading] = useState(false);
+  const [trashBusyId, setTrashBusyId] = useState('');
+  const [trashError, setTrashError] = useState('');
+  const [trashMessage, setTrashMessage] = useState('');
 
   const [newDirectionName, setNewDirectionName] = useState('');
   const [newDirectionColorId, setNewDirectionColorId] = useState(() =>
@@ -274,6 +285,39 @@ export function AdminPanel({
     });
   };
 
+  const loadTrash = async () => {
+    setTrashLoading(true);
+    setTrashError('');
+    try {
+      setTrash(await fetchTrash());
+    } catch (error) {
+      setTrashError(error instanceof Error ? error.message : 'Не удалось загрузить корзину');
+    } finally {
+      setTrashLoading(false);
+    }
+  };
+
+  const handleRestoreTrashItem = async (kind: 'project' | 'task', id: string) => {
+    if (trashBusyId) return;
+    setTrashBusyId(`${kind}:${id}`);
+    setTrashError('');
+    setTrashMessage('');
+    try {
+      if (kind === 'project') await restoreTrashProject(id);
+      else await restoreTrashTask(id);
+      await onTrashRestored();
+      await loadTrash();
+      void loadAudit(0, false);
+      setTrashMessage(
+        kind === 'project' ? 'Проект восстановлен из корзины.' : 'Задача восстановлена из корзины.',
+      );
+    } catch (error) {
+      setTrashError(error instanceof Error ? error.message : 'Не удалось восстановить элемент');
+    } finally {
+      setTrashBusyId('');
+    }
+  };
+
   const loadMailStatus = async () => {
     setMailLoading(true);
     setMailError('');
@@ -331,6 +375,7 @@ export function AdminPanel({
     void loadUsers();
     void loadAudit(0, false);
     void loadMailStatus();
+    void loadTrash();
   }, []);
 
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
@@ -485,7 +530,8 @@ export function AdminPanel({
       await onClearProjects();
       setConfirmClear(false);
       setDataError('');
-      setDataMessage('Все проекты и задачи удалены.');
+      setDataMessage('Все проекты и задачи перемещены в корзину.');
+      void loadTrash();
     } catch (error) {
       setConfirmClear(false);
       setDataError(error instanceof Error ? error.message : 'Не удалось очистить проекты.');
@@ -1617,6 +1663,120 @@ export function AdminPanel({
             ) : null}
           </section>
 
+          <section className="panel-card panel-card--wide" aria-labelledby="admin-trash-title">
+            <div className="panel-card__head">
+              <span className="panel-card__icon panel-card__icon--orange" aria-hidden="true">
+                <TrashIcon />
+              </span>
+              <div>
+                <h2 id="admin-trash-title">Корзина</h2>
+                <p>
+                  Удалённые проекты и задачи можно восстановить в течение{' '}
+                  {trash?.retentionDays ?? 30} дней.
+                </p>
+              </div>
+            </div>
+
+            {trashError ? (
+              <p className="form-error-banner form-error-banner--compact" role="alert">
+                <AlertIcon />
+                <span>{trashError}</span>
+              </p>
+            ) : null}
+            {trashMessage ? (
+              <p className="form-success-banner form-success-banner--compact" role="status">
+                <ShieldIcon />
+                <span>{trashMessage}</span>
+              </p>
+            ) : null}
+
+            {trashLoading && !trash ? (
+              <p className="panel-note">Загрузка корзины…</p>
+            ) : !trash || (trash.projects.length === 0 && trash.tasks.length === 0) ? (
+              <p className="directions-empty">Корзина пуста.</p>
+            ) : (
+              <div className="trash-lists">
+                {trash.projects.length > 0 ? (
+                  <div className="trash-group">
+                    <h3 className="trash-group__title">
+                      Проекты <span>{trash.projects.length}</span>
+                    </h3>
+                    <ul className="trash-list">
+                      {trash.projects.map((item) => (
+                        <li key={item.id} className="trash-item">
+                          <span className="trash-item__info">
+                            <span className="trash-item__name">{item.name}</span>
+                            <span className="trash-item__meta">
+                              Удалён{' '}
+                              {item.deletedAt
+                                ? new Date(item.deletedAt).toLocaleString('ru-RU', {
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : '—'}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm trash-restore-button"
+                            onClick={() => void handleRestoreTrashItem('project', item.id)}
+                            disabled={Boolean(trashBusyId)}
+                            aria-label={`Восстановить проект «${item.name}»`}
+                          >
+                            {trashBusyId === `project:${item.id}`
+                              ? 'Восстановление…'
+                              : 'Восстановить'}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+
+                {trash.tasks.length > 0 ? (
+                  <div className="trash-group">
+                    <h3 className="trash-group__title">
+                      Задачи <span>{trash.tasks.length}</span>
+                    </h3>
+                    <ul className="trash-list">
+                      {trash.tasks.map((item) => (
+                        <li key={item.id} className="trash-item">
+                          <span className="trash-item__info">
+                            <span className="trash-item__name">{item.title}</span>
+                            <span className="trash-item__meta">
+                              Проект «{item.projectName}» · удалена{' '}
+                              {item.deletedAt
+                                ? new Date(item.deletedAt).toLocaleString('ru-RU', {
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })
+                                : '—'}
+                            </span>
+                          </span>
+                          <button
+                            type="button"
+                            className="btn btn--ghost btn--sm trash-restore-button"
+                            onClick={() => void handleRestoreTrashItem('task', item.id)}
+                            disabled={Boolean(trashBusyId)}
+                            aria-label={`Восстановить задачу «${item.title}»`}
+                          >
+                            {trashBusyId === `task:${item.id}` ? 'Восстановление…' : 'Восстановить'}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            )}
+          </section>
+
           <section className="panel-card panel-card--wide" aria-labelledby="admin-directions-title">
             <div className="panel-card__head">
               <span className="panel-card__icon" aria-hidden="true">
@@ -1831,14 +1991,14 @@ export function AdminPanel({
 
       {confirmClear ? (
         <ConfirmDialog
-          title="Очистить все проекты?"
+          title="Переместить все проекты в корзину?"
           message={
             <>
-              Будут удалены все проекты ({projects.length}) и все их задачи и подзадачи. Это
-              действие нельзя отменить.
+              Все проекты ({projects.length}) и их задачи будут перемещены в корзину. Восстановить
+              их можно в разделе «Корзина» в течение {trash?.retentionDays ?? 30} дней.
             </>
           }
-          confirmLabel="Очистить проекты"
+          confirmLabel="Переместить в корзину"
           onConfirm={handleClearProjects}
           onCancel={() => setConfirmClear(false)}
         />

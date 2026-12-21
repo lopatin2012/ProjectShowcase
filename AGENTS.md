@@ -44,13 +44,18 @@
 - Данные хранятся в нормализованных таблицах SQLite (`projects`, `project_members`, `tasks`,
   `task_assignees`, `directions`, `app_meta` + `users`, `sessions`, `login_attempts`);
   `app_state` — только для одноразовой миграции старых JSON/паролей, затем очищается.
-  Версии схемы — в `schema_migrations` (миграции 1–4 в `server/database.mjs`, `openDatabase`
-  возвращает `schemaVersion`; он же в `/api/admin/metrics` → `db.schemaVersion`).
+  Версии схемы — в `schema_migrations` (миграции 1–6 в `server/database.mjs`: `initial_schema`,
+  `users_email`, `email_outbox_retry_and_html`, `notification_preferences_digest`, `filter_presets`,
+  `soft_delete_projects_and_tasks`; `openDatabase` возвращает `schemaVersion`; он же в
+  `/api/admin/metrics` → `db.schemaVersion`). `projects`/`tasks` имеют `deleted_at`/`deleted_by`
+  (корзина), персональные фильтры — таблица `filter_presets(user_id,name,filters,created_at...)`.
   Клиент НЕ использует localStorage для данных (только `remembered-login`); `persistence.ts` удалён.
   Общие константы/пути/типы API — `shared/api-contracts.ts` (импортируют и клиент, и сервер).
 - `src/lib/dataApi.ts` — типизированный REST-клиент + `knownRevision` + `ApiError` (`status`, `code`,
   `currentProject`); `src/lib/routing.ts` — история/маршруты `/`, `/projects/:id`, `/admin`
-  (`getLocation`, `navigate`, `parseProjectIdFromPath`, `subscribeLocation`); `src/lib/sync.ts` —
+  (`getLocation`, `navigate`, `parseProjectIdFromPath`, `subscribeLocation`);
+  `src/lib/workspaceFilters.ts` — сериализация фильтров витрины в query (`period`, `sort`, `q`,
+  `directions`, `statuses`, `assignees`) и обратно; `src/lib/sync.ts` —
   баннер `.db-banner` (info/error/offline). `src/lib/bootstrap.ts` до рендера грузит
   `/api/auth/me` → `/api/bootstrap` → `/api/accounts`. `main.tsx` ждёт bootstrap.
   `App.tsx` слушает `popstate`/`showcase:navigate`, `Workspace` синхронизирует выбранный проект с
@@ -61,7 +66,13 @@
   GET/POST, `/api/directions/:id` PATCH/DELETE, `/api/accounts`, `/api/users*`, `/api/auth/*`,
   `/api/admin/backup` (админ, `VACUUM INTO` + отдача `.sqlite`), `/api/admin/restore` (админ, raw
   SQLite: integrity/схема/наличие admin, ATTACH + транзакция, сохраняет текущую сессию админа,
-  остальные сессии удаляет). Минимальная длина новых паролей — 8 (`MIN_PASSWORD_LENGTH` в
+  остальные сессии удаляет; переносит `filter_presets` и `deleted_at/deleted_by`, а для старых
+  копий без новых колонок/таблиц использует только необходимые поля). Также:
+  `GET|POST /api/filter-presets`, `DELETE /api/filter-presets/:id` (только свои пресеты, до 30);
+  `GET /api/projects/:id/history` (аудит проекта + задач с `details.projectId`); корзина
+  администратора `GET /api/admin/trash`, `POST /api/admin/trash/projects/:id/restore`,
+  `POST /api/admin/trash/tasks/:id/restore`; `DELETE` проекта/задачи — мягкое удаление
+  (`deleted_at/deleted_by`, задачи поддеревом через recursive CTE). Минимальная длина новых паролей — 8 (`MIN_PASSWORD_LENGTH` в
   `security.mjs`: создание/смена/сброс; вход старых коротких паролей работает); сброс пароля
   пользователя — `PATCH /api/users/:id` с `password` (сессии пользователя удаляются); `login`/`me`
   возвращают `isDefaultAdminPassword` для предупреждения `.db-banner--warning`.
@@ -109,7 +120,8 @@
   алертов, read-only volume бэкапов, `check-backup-age.mjs` с `BACKUP_MAX_AGE_HOURS`).
   `cleanupHistory()` (старт + `HISTORY_CLEANUP_INTERVAL_MS`) чистит сессии/login_attempts/старые
   notifications/outbox/audit (`NOTIFICATION_RETENTION_DAYS`, `EMAIL_OUTBOX_RETENTION_DAYS`,
-  `AUDIT_RETENTION_DAYS`); `TRUST_PROXY` (`true` или список IP/CIDR) управляет доверием
+  `AUDIT_RETENTION_DAYS`) и просроченную корзину (`TRASH_RETENTION_DAYS`, по умолчанию 30);
+  `TRUST_PROXY` (`true` или список IP/CIDR) управляет доверием
   `X-Forwarded-Proto`/`X-Forwarded-For` в `isSecureRequest`/`clientIp`; в compose
   `TRUST_PROXY=${TRUST_PROXY:-true}`. Admin-only диагностика почты: `GET /api/admin/mail/status`,
   `POST /api/admin/mail/test`, `POST /api/admin/mail/retry`, UI-секция «Диагностика почты» в
@@ -248,7 +260,7 @@
   иначе теряет unprefixed-свойство) и не над анимированным фоном.
 - CSS рабочего пространства разбит на модули `src/styles/workspace-*.css` (`core`,
   `detail-forms`, `admin-showcase`, `calendar-directions`, `components`, `notifications`, `filters`,
-  `print`, `motion-overlays`), импортируемые в `main.tsx` в исходном порядке — он сохраняет
+  `print`, `motion-overlays`, `productivity`), импортируемые в `main.tsx` в исходном порядке — он сохраняет
   каскад/переопределения; новые правила добавлять в подходящий модуль или в конец
   `workspace-motion-overlays.css` и следить за специфичностью media-query. Глобальные стили
   `.checkbox` лежат в `login-card.css`.
@@ -266,8 +278,8 @@
   `npm run test:e2e`. В temp `visual-check` остаются ручные сценарии `auth-security-test.mjs`,
   `sync-conflict-test.mjs`, `password-backup-test.mjs`. `dist/` — артефакт сборки.
   Дополнительные автотесты: `tests/server/api-contracts.test.mjs`, `schema-migrations.test.mjs`,
-  `load.test.mjs`; `tests/unit/projectsLoad.test.mjs`; E2E `routing.test.mjs`,
-  `accessibility.test.mjs`, `mobile.test.mjs`, `visual.test.mjs` (эталоны
+  `load.test.mjs`, `productivity.test.mjs`; `tests/unit/projectsLoad.test.mjs`; E2E `routing.test.mjs`,
+  `productivity.test.mjs`, `accessibility.test.mjs`, `mobile.test.mjs`, `visual.test.mjs` (эталоны
   `tests/e2e/visual-baselines.json`; обновление — `UPDATE_VISUAL_BASELINES=1 npm run test:e2e`).
   Проверка контрактов/миграций/нагрузки входит в `npm test`, остальные E2E — в `test:e2e`.
 - CSP standalone-сервера: `font-src 'self' data:` — Vite инлайнит часть шрифтов как `data:`; не

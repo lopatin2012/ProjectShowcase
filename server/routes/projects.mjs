@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { mapAuditRow } from '../audit.mjs';
 import { httpError, readJsonBody, sendJson } from '../http.mjs';
 import { ROLE_LABELS as ROLE_LABELS_SERVER } from '../roles.mjs';
 import { isPlainObject, sanitizeProjectServer } from '../validation.mjs';
 
 export function ProjectsRoutes(ctx) {
   const {
+    db,
     statements,
     nowIso,
     todayIso,
@@ -16,7 +18,6 @@ export function ProjectsRoutes(ctx) {
     getProject,
     insertProjectRecord,
     updateProjectRecord,
-    deleteProjectRecord,
     makeRescheduleTask,
     formatDateIso,
     requireExpectedVersion,
@@ -29,7 +30,7 @@ export function ProjectsRoutes(ctx) {
     loadNotificationsForUser,
     NOTIFICATIONS_LIMIT,
   } = ctx;
-  return async function handleProjectsRoutes(req, res, _url, method, pathname) {
+  return async function handleProjectsRoutes(req, res, url, method, pathname) {
     if (pathname === '/api/bootstrap' && method === 'GET') {
       const auth = requireAuth(req);
       sendJson(res, 200, {
@@ -300,6 +301,27 @@ export function ProjectsRoutes(ctx) {
       return;
     }
 
+    const projectHistoryMatch = pathname.match(/^\/api\/projects\/([^/]+)\/history$/);
+    if (projectHistoryMatch && method === 'GET') {
+      requireAuth(req);
+      const projectId = decodeURIComponent(projectHistoryMatch[1]);
+      const existing = getProject(projectId);
+      if (!existing) throw httpError(404, 'Проект не найден');
+      const limit = Math.min(100, Math.max(1, Number(url.searchParams.get('limit')) || 50));
+      const offset = Math.max(0, Number(url.searchParams.get('offset')) || 0);
+      const whereSql = `((entity_type = 'project' AND entity_id = ?) OR (entity_type = 'task' AND json_extract(details, '$.projectId') = ?))`;
+      const total =
+        db
+          .prepare(`SELECT COUNT(*) AS count FROM audit_log WHERE ${whereSql}`)
+          .get(projectId, projectId)?.count ?? 0;
+      const entries = db
+        .prepare(`SELECT * FROM audit_log WHERE ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`)
+        .all(projectId, projectId, limit, offset)
+        .map(mapAuditRow);
+      sendJson(res, 200, { entries, total, limit, offset });
+      return;
+    }
+
     const projectMatch = pathname.match(/^\/api\/projects\/([^/]+)$/);
     if (projectMatch && (method === 'PATCH' || method === 'DELETE')) {
       const auth = requireAuth(req);
@@ -324,13 +346,14 @@ export function ProjectsRoutes(ctx) {
           );
         }
         withTransaction(() => {
-          deleteProjectRecord(projectId);
+          const deletedAt = nowIso();
+          statements.softDeleteProjectRow.run(deletedAt, auth.user.id, deletedAt, projectId);
           bumpRevision('projects_revision');
           createNotifications({
             recipientIds: [existing.ownerId, ...existing.memberIds],
             type: 'project',
-            title: 'Проект удалён',
-            message: `Проект «${existing.name}» удалён.`,
+            title: 'Проект перемещён в корзину',
+            message: `Проект «${existing.name}» перемещён в корзину.`,
             actorId: auth.user.id,
           });
           writeAudit(req, {
@@ -339,7 +362,7 @@ export function ProjectsRoutes(ctx) {
             entityType: 'project',
             entityId: existing.id,
             entityName: existing.name,
-            summary: `Удалён проект «${existing.name}»`,
+            summary: `Проект «${existing.name}» перемещён в корзину`,
             details: { ownerId: existing.ownerId, tasks: existing.tasks.length },
           });
         });

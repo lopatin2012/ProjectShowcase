@@ -71,6 +71,14 @@ export function BackupRoutes(ctx) {
       }
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'showcase-restore-'));
       const tmpFile = path.join(tmpDir, 'restore.sqlite');
+      let restoreColumns = {};
+      let hasFilterPresetsTable = false;
+      const optionalColumns = {
+        users: ['email'],
+        projects: ['deleted_at', 'deleted_by'],
+        tasks: ['deleted_at', 'deleted_by'],
+      };
+      const filterPresetColumns = ['id', 'user_id', 'name', 'filters', 'created_at', 'updated_at'];
       const requiredColumns = {
         users: [
           'id',
@@ -137,6 +145,7 @@ export function BackupRoutes(ctx) {
           if (integrity.length === 0 || integrity.some((value) => value !== 'ok')) {
             throw httpError(400, 'Файл резервной копии повреждён');
           }
+          restoreColumns = {};
           for (const [table, columns] of Object.entries(requiredColumns)) {
             const present = new Set(
               probe
@@ -147,7 +156,18 @@ export function BackupRoutes(ctx) {
             if (present.size === 0 || columns.some((column) => !present.has(column))) {
               throw httpError(400, 'Файл не является резервной копией этой версии приложения');
             }
+            restoreColumns[table] = [
+              ...columns,
+              ...(optionalColumns[table] ?? []).filter((column) => present.has(column)),
+            ];
           }
+          hasFilterPresetsTable = Boolean(
+            probe
+              .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'filter_presets'",
+              )
+              .get(),
+          );
           const adminRow = probe
             .prepare("SELECT id FROM users WHERE id = 'admin' AND is_admin = 1")
             .get();
@@ -180,14 +200,29 @@ export function BackupRoutes(ctx) {
                 DELETE FROM notifications;
                 DELETE FROM email_outbox;
                 DELETE FROM email_digest_queue;
+                DELETE FROM filter_presets;
                 DELETE FROM users;
               `);
               db.prepare('DELETE FROM sessions WHERE token_hash <> ?').run(auth.tokenHash);
               const columnList = (columns) => columns.join(', ');
-              for (const [table, columns] of Object.entries(requiredColumns)) {
+              for (const [table, columns] of Object.entries(restoreColumns)) {
                 db.exec(
                   `INSERT INTO ${table} (${columnList(columns)}) SELECT ${columnList(columns)} FROM restore_db.${table}`,
                 );
+              }
+              if (hasFilterPresetsTable) {
+                const present = new Set(
+                  db
+                    .prepare('PRAGMA restore_db.table_info(filter_presets)')
+                    .all()
+                    .map((row) => row.name),
+                );
+                const columns = filterPresetColumns.filter((column) => present.has(column));
+                if (columns.length === filterPresetColumns.length) {
+                  db.exec(
+                    `INSERT INTO filter_presets (${columnList(columns)}) SELECT ${columnList(columns)} FROM restore_db.filter_presets`,
+                  );
+                }
               }
               const projectsRevision =
                 (Number(statements.getMeta.get('projects_revision')?.value) || 0) + 1;

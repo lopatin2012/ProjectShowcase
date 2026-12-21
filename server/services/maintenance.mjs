@@ -23,6 +23,7 @@ export function createMaintenanceService({
   DEFAULT_EMAIL_OUTBOX_RETENTION_DAYS,
   DEFAULT_AUDIT_RETENTION_DAYS,
   DEFAULT_HISTORY_CLEANUP_INTERVAL_MS,
+  DEFAULT_TRASH_RETENTION_DAYS,
 }) {
   const notificationRetentionDays = envNumber(
     'NOTIFICATION_RETENTION_DAYS',
@@ -33,6 +34,7 @@ export function createMaintenanceService({
     DEFAULT_EMAIL_OUTBOX_RETENTION_DAYS,
   );
   const auditRetentionDays = envNumber('AUDIT_RETENTION_DAYS', DEFAULT_AUDIT_RETENTION_DAYS);
+  const trashRetentionDays = envNumber('TRASH_RETENTION_DAYS', DEFAULT_TRASH_RETENTION_DAYS ?? 30);
   const historyCleanupIntervalMs = Math.max(
     1000,
     envNumber('HISTORY_CLEANUP_INTERVAL_MS', DEFAULT_HISTORY_CLEANUP_INTERVAL_MS),
@@ -59,6 +61,10 @@ export function createMaintenanceService({
     }
     if (auditRetentionDays > 0) {
       statements.deleteOldAudit.run(cutoff(auditRetentionDays));
+    }
+    if (trashRetentionDays > 0) {
+      statements.purgeDeletedTasksBefore.run(cutoff(trashRetentionDays));
+      statements.purgeDeletedProjectsBefore.run(cutoff(trashRetentionDays));
     }
   }
 

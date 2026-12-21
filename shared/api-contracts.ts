@@ -37,6 +37,8 @@ export const API_ROUTES = {
   notificationsPreferences: '/api/notifications/preferences',
   notificationsReadAll: '/api/notifications/read-all',
   notificationsClearRead: '/api/notifications/clear-read',
+  filterPresets: '/api/filter-presets',
+  adminTrash: '/api/admin/trash',
 } as const;
 
 export function apiProjectPath(projectId: string): string {
@@ -45,7 +47,7 @@ export function apiProjectPath(projectId: string): string {
 
 export function apiProjectActionPath(
   projectId: string,
-  action: 'complete' | 'reopen' | 'transfer-owner' | 'tasks',
+  action: 'complete' | 'reopen' | 'transfer-owner' | 'tasks' | 'history',
 ): string {
   return `${apiProjectPath(projectId)}/${action}`;
 }

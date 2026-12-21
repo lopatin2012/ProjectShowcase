@@ -28,6 +28,7 @@ import {
   TrashIcon,
 } from './icons';
 import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
+import { ProjectHistory } from './ProjectHistory';
 import { TaskTree } from './TaskTree';
 import { UserAvatar } from './UserAvatar';
 
@@ -411,6 +412,8 @@ export function ProjectDetail({
           />
         )}
       </section>
+
+      <ProjectHistory key={project.id} projectId={project.id} />
     </div>
   );
 }

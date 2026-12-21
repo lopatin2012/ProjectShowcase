@@ -14,7 +14,9 @@ import { BackupRoutes } from './routes/backup.mjs';
 import { DirectionsRoutes } from './routes/directions.mjs';
 import { NotificationsRoutes } from './routes/notifications.mjs';
 import { ProjectsRoutes } from './routes/projects.mjs';
+import { FilterPresetsRoutes } from './routes/filter-presets.mjs';
 import { TasksRoutes } from './routes/tasks.mjs';
+import { TrashRoutes } from './routes/trash.mjs';
 import { UsersRoutes } from './routes/users.mjs';
 import { createAuthService } from './services/auth.mjs';
 import { createMailService } from './services/mail.mjs';
@@ -30,6 +32,7 @@ const DEFAULT_NOTIFICATION_RETENTION_DAYS = 90;
 const DEFAULT_EMAIL_OUTBOX_RETENTION_DAYS = 30;
 const DEFAULT_AUDIT_RETENTION_DAYS = 365;
 const DEFAULT_HISTORY_CLEANUP_INTERVAL_MS = 6 * 60 * 60 * 1000;
+const DEFAULT_TRASH_RETENTION_DAYS = 30;
 
 /**
  * Connect middleware that serves authenticated persistence and auth API.
@@ -139,6 +142,7 @@ export function createApiMiddleware(options = {}) {
     DEFAULT_EMAIL_OUTBOX_RETENTION_DAYS,
     DEFAULT_AUDIT_RETENTION_DAYS,
     DEFAULT_HISTORY_CLEANUP_INTERVAL_MS,
+    DEFAULT_TRASH_RETENTION_DAYS,
   });
 
   const authService = createAuthService({ statements, proxyConfig });
@@ -169,6 +173,7 @@ export function createApiMiddleware(options = {}) {
     EMAIL_OUTBOX_MAX_ATTEMPTS,
     EMAIL_OUTBOX_INTERVAL_MS,
     NOTIFICATIONS_LIMIT,
+    TRASH_RETENTION_DAYS: envNumber('TRASH_RETENTION_DAYS', DEFAULT_TRASH_RETENTION_DAYS),
   };
 
   const { cleanupHistory, runSqliteMaintenance, getSystemMetrics, historyCleanupIntervalMs } =
@@ -240,7 +245,9 @@ export function createApiMiddleware(options = {}) {
     AuthRoutes(ctx),
     UsersRoutes(ctx),
     NotificationsRoutes(ctx),
+    FilterPresetsRoutes(ctx),
     AdminRoutes(ctx),
+    TrashRoutes(ctx),
     BackupRoutes(ctx),
     ProjectsRoutes(ctx),
     TasksRoutes(ctx),

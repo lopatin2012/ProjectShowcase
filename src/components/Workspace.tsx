@@ -5,6 +5,7 @@ import {
   Suspense,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import { formatInteger, getTodayAnchor } from '../data/projects';
@@ -13,14 +14,19 @@ import {
   ApiError,
   type AppNotification,
   completeProject,
+  createFilterPreset,
   createProject,
   createTask,
+  deleteFilterPreset,
   deleteProject,
   deleteTask,
+  fetchFilterPresets,
+  type FilterPreset,
   reopenProject,
   transferProjectOwner,
   updateProject,
   updateTask,
+  type WorkspaceFilterPayload,
 } from '../lib/dataApi';
 import type { DirectionRecord } from '../lib/directionsStore';
 import {
@@ -42,7 +48,9 @@ import {
 import { getRoleCapabilities } from '../lib/permissions';
 import { navigate, projectPath } from '../lib/routing';
 import { showSyncNotice } from '../lib/sync';
+import { parseWorkspaceFilters, serializeWorkspaceFilters } from '../lib/workspaceFilters';
 import { AppHeader } from './AppHeader';
+import { FilterPresetModal } from './FilterPresetModal';
 import { PlusIcon, PrintIcon } from './icons';
 import { ConfirmDialog } from './Modal';
 import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
@@ -84,6 +92,7 @@ interface WorkspaceProps {
   onOpenNotification: (notification: AppNotification) => void | Promise<void>;
   focusProjectId: string | null;
   routeProjectId: string | null;
+  routeSearch: string;
   onFocusProjectConsumed: () => void;
 }
 
@@ -128,21 +137,34 @@ export function Workspace({
   onOpenNotification,
   focusProjectId,
   routeProjectId,
+  routeSearch,
   onFocusProjectConsumed,
 }: WorkspaceProps) {
   const isAdmin = session.role === 'admin';
   const capabilities = getRoleCapabilities(session.role);
+  const initialFilters = useMemo(() => parseWorkspaceFilters(routeSearch), []);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(routeProjectId);
   const [projectModal, setProjectModal] = useState<ProjectModalState>(null);
   const [taskModal, setTaskModal] = useState<TaskModalState>(null);
   const [transferOpen, setTransferOpen] = useState(false);
   const [confirm, setConfirm] = useState<ConfirmState>(null);
-  const [period, setPeriod] = useState<ProjectPeriod>('year');
-  const [sort, setSort] = useState<ProjectDateSort>('date-desc');
-  const [projectQuery, setProjectQuery] = useState('');
-  const [projectDirectionFilters, setProjectDirectionFilters] = useState<string[]>([]);
-  const [projectStatusFilters, setProjectStatusFilters] = useState<WorkStatus[]>([]);
-  const [projectAssigneeFilters, setProjectAssigneeFilters] = useState<string[]>([]);
+  const [period, setPeriod] = useState<ProjectPeriod>(initialFilters.period);
+  const [sort, setSort] = useState<ProjectDateSort>(initialFilters.sort);
+  const [projectQuery, setProjectQuery] = useState(initialFilters.query);
+  const [projectDirectionFilters, setProjectDirectionFilters] = useState<string[]>(
+    initialFilters.directionIds,
+  );
+  const [projectStatusFilters, setProjectStatusFilters] = useState<WorkStatus[]>(
+    initialFilters.statuses,
+  );
+  const [projectAssigneeFilters, setProjectAssigneeFilters] = useState<string[]>(
+    initialFilters.assigneeIds,
+  );
+  const [filterPresets, setFilterPresets] = useState<FilterPreset[]>([]);
+  const [selectedPresetId, setSelectedPresetId] = useState('');
+  const [presetModalOpen, setPresetModalOpen] = useState(false);
+  const [presetError, setPresetError] = useState('');
+  const lastWrittenSearchRef = useRef(routeSearch);
 
   const todayAnchor = useMemo(() => getTodayAnchor(), []);
   const todayIso = useMemo(() => toLocalIsoDate(), []);
@@ -152,14 +174,71 @@ export function Workspace({
     ? accounts.filter((account) => selectedProject.memberIds.includes(account.id))
     : [];
 
+  const filterState = useMemo<WorkspaceFilterPayload>(
+    () => ({
+      period,
+      sort,
+      query: projectQuery,
+      directionIds: projectDirectionFilters,
+      statuses: projectStatusFilters,
+      assigneeIds: projectAssigneeFilters,
+    }),
+    [
+      period,
+      sort,
+      projectQuery,
+      projectDirectionFilters,
+      projectStatusFilters,
+      projectAssigneeFilters,
+    ],
+  );
+  const filterSearch = useMemo(() => serializeWorkspaceFilters(filterState), [filterState]);
+
   const openProject = (projectId: string) => {
     setSelectedProjectId(projectId);
-    navigate(projectPath(projectId));
+    navigate(`${projectPath(projectId)}${filterSearch}`);
+  };
+
+  const markFiltersChanged = () => {
+    setSelectedPresetId('');
+    setPresetError('');
   };
 
   useEffect(() => {
     setSelectedProjectId(routeProjectId);
   }, [routeProjectId]);
+
+  useEffect(() => {
+    lastWrittenSearchRef.current = filterSearch;
+    const targetPath = routeProjectId ? projectPath(routeProjectId) : '/';
+    navigate(`${targetPath}${filterSearch}`, { replace: true });
+  }, [filterSearch, routeProjectId]);
+
+  useEffect(() => {
+    if (routeSearch === lastWrittenSearchRef.current) return;
+    const parsed = parseWorkspaceFilters(routeSearch);
+    setPeriod(parsed.period);
+    setSort(parsed.sort);
+    setProjectQuery(parsed.query);
+    setProjectDirectionFilters(parsed.directionIds);
+    setProjectStatusFilters(parsed.statuses);
+    setProjectAssigneeFilters(parsed.assigneeIds);
+    setSelectedPresetId('');
+  }, [routeSearch]);
+
+  useEffect(() => {
+    let active = true;
+    fetchFilterPresets()
+      .then((presets) => {
+        if (active) setFilterPresets(presets);
+      })
+      .catch(() => {
+        // Сохранённые фильтры не критичны для работы витрины.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (selectedProjectId && !selectedProject) {
@@ -225,10 +304,48 @@ export function Workspace({
     ],
   );
   const resetProjectFilters = () => {
+    markFiltersChanged();
     setProjectQuery('');
     setProjectDirectionFilters([]);
     setProjectStatusFilters([]);
     setProjectAssigneeFilters([]);
+  };
+  const applyPreset = (presetId: string) => {
+    const preset = filterPresets.find((item) => item.id === presetId);
+    if (!preset) return;
+    const filters = preset.filters;
+    setPeriod(filters.period);
+    setSort(filters.sort);
+    setProjectQuery(filters.query);
+    setProjectDirectionFilters([...filters.directionIds]);
+    setProjectStatusFilters([...filters.statuses]);
+    setProjectAssigneeFilters([...filters.assigneeIds]);
+    setSelectedPresetId(presetId);
+    setPresetError('');
+  };
+  const handleSavePreset = async (name: string): Promise<string | null> => {
+    try {
+      const preset = await createFilterPreset(name, filterState);
+      setFilterPresets((current) => [...current, preset]);
+      setSelectedPresetId(preset.id);
+      setPresetModalOpen(false);
+      showSyncNotice(`Фильтр «${preset.name}» сохранён.`, 'info');
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Не удалось сохранить фильтр';
+    }
+  };
+  const handleDeletePreset = async () => {
+    if (!selectedPresetId) return;
+    setPresetError('');
+    try {
+      await deleteFilterPreset(selectedPresetId);
+      setFilterPresets((current) => current.filter((item) => item.id !== selectedPresetId));
+      setSelectedPresetId('');
+      showSyncNotice('Сохранённый фильтр удалён.', 'info');
+    } catch (error) {
+      setPresetError(error instanceof Error ? error.message : 'Не удалось удалить фильтр');
+    }
   };
   const handlePrintReport = () => {
     if (visibleProjects.length === 0) return;
@@ -429,7 +546,7 @@ export function Workspace({
         setProjects((current) => current.filter((project) => project.id !== confirm.project.id));
         if (selectedProjectId === confirm.project.id) {
           setSelectedProjectId(null);
-          navigate('/');
+          navigate(`/${filterSearch}`);
         }
         setConfirm(null);
       } catch (error) {
@@ -461,7 +578,7 @@ export function Workspace({
         currentAccount={currentAccount}
         onOpenProfile={onOpenProfile}
         onBrandClick={() => {
-          if (selectedProjectId) navigate('/');
+          if (selectedProjectId) navigate(`/${filterSearch}`);
           setSelectedProjectId(null);
         }}
         onOpenAdmin={isAdmin ? onOpenAdmin : undefined}
@@ -492,7 +609,7 @@ export function Workspace({
             canDeleteTasks={capabilities.deleteTask}
             onBack={() => {
               setSelectedProjectId(null);
-              navigate('/');
+              navigate(`/${filterSearch}`);
             }}
             onEditProject={() => setProjectModal({ mode: 'edit' })}
             onTransferOwnership={() => setTransferOpen(true)}
@@ -583,7 +700,10 @@ export function Workspace({
                   placeholder="Название, описание, заказчик..."
                   value={projectQuery}
                   maxLength={120}
-                  onChange={(event) => setProjectQuery(event.target.value)}
+                  onChange={(event) => {
+                    markFiltersChanged();
+                    setProjectQuery(event.target.value);
+                  }}
                 />
               </div>
               <MultiSelectFilter
@@ -593,7 +713,10 @@ export function Workspace({
                 selectedNoun="Направления"
                 options={directionOptions}
                 selected={projectDirectionFilters}
-                onChange={setProjectDirectionFilters}
+                onChange={(next) => {
+                  markFiltersChanged();
+                  setProjectDirectionFilters(next);
+                }}
               />
               <MultiSelectFilter
                 id="board-status"
@@ -602,7 +725,10 @@ export function Workspace({
                 selectedNoun="Статусы"
                 options={PROJECT_STATUS_OPTIONS}
                 selected={projectStatusFilters}
-                onChange={(next) => setProjectStatusFilters(next as WorkStatus[])}
+                onChange={(next) => {
+                  markFiltersChanged();
+                  setProjectStatusFilters(next as WorkStatus[]);
+                }}
               />
               <MultiSelectFilter
                 id="board-assignee"
@@ -611,7 +737,10 @@ export function Workspace({
                 selectedNoun="Исполнители"
                 options={assigneeOptions}
                 selected={projectAssigneeFilters}
-                onChange={setProjectAssigneeFilters}
+                onChange={(next) => {
+                  markFiltersChanged();
+                  setProjectAssigneeFilters(next);
+                }}
               />
               <button
                 type="button"
@@ -633,7 +762,10 @@ export function Workspace({
                   name="board-period"
                   className="form-input form-select board-select"
                   value={period}
-                  onChange={(event) => setPeriod(event.target.value as ProjectPeriod)}
+                  onChange={(event) => {
+                    markFiltersChanged();
+                    setPeriod(event.target.value as ProjectPeriod);
+                  }}
                 >
                   <option value="month">За месяц</option>
                   <option value="quarter">За квартал</option>
@@ -658,11 +790,62 @@ export function Workspace({
                   name="board-sort"
                   className="form-input form-select board-select"
                   value={sort}
-                  onChange={(event) => setSort(event.target.value as ProjectDateSort)}
+                  onChange={(event) => {
+                    markFiltersChanged();
+                    setSort(event.target.value as ProjectDateSort);
+                  }}
                 >
                   <option value="date-desc">Сначала новые</option>
                   <option value="date-asc">Сначала старые</option>
                 </select>
+              </div>
+
+              <div className="board-controls__group board-presets">
+                <label className="board-controls__label" htmlFor="board-filter-presets">
+                  Сохранённые фильтры
+                </label>
+                <div className="board-presets__row">
+                  <select
+                    id="board-filter-presets"
+                    name="board-filter-presets"
+                    className="form-input form-select board-select"
+                    value={selectedPresetId}
+                    onChange={(event) => applyPreset(event.target.value)}
+                    aria-label="Сохранённые фильтры проектов"
+                  >
+                    <option value="">Выберите сохранённый фильтр…</option>
+                    {filterPresets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.name}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    onClick={() => {
+                      setPresetError('');
+                      setPresetModalOpen(true);
+                    }}
+                  >
+                    Сохранить фильтр
+                  </button>
+                  {selectedPresetId ? (
+                    <button
+                      type="button"
+                      className="btn btn--danger-ghost btn--sm"
+                      onClick={() => void handleDeletePreset()}
+                      aria-label="Удалить выбранный сохранённый фильтр"
+                    >
+                      Удалить
+                    </button>
+                  ) : null}
+                </div>
+                {presetError ? (
+                  <span className="board-presets__error" role="alert">
+                    {presetError}
+                  </span>
+                ) : null}
               </div>
 
               <span className="board-controls__summary">
@@ -720,7 +903,10 @@ export function Workspace({
                     <button
                       type="button"
                       className="btn btn--ghost"
-                      onClick={() => setPeriod('all')}
+                      onClick={() => {
+                        markFiltersChanged();
+                        setPeriod('all');
+                      }}
                     >
                       Показать за всё время
                     </button>
@@ -745,6 +931,10 @@ export function Workspace({
           onSave={handleSaveProject}
           onClose={() => setProjectModal(null)}
         />
+      ) : null}
+
+      {presetModalOpen ? (
+        <FilterPresetModal onSave={handleSavePreset} onClose={() => setPresetModalOpen(false)} />
       ) : null}
 
       {transferOpen && selectedProject ? (
@@ -810,7 +1000,7 @@ export function Workspace({
               {countTasks(confirm.project.tasks) > 0
                 ? ` и все его задачи (${countTasks(confirm.project.tasks)})`
                 : ''}{' '}
-              будут удалены без возможности восстановления.
+              будут перемещены в корзину. Восстановить проект можно в разделе «Админка» → «Корзина».
             </>
           }
           confirmLabel="Удалить проект"
@@ -828,7 +1018,7 @@ export function Workspace({
               {confirm.task.children.length > 0
                 ? ` и все её подзадачи (${countTasks(confirm.task.children)})`
                 : ''}{' '}
-              будут удалены.
+              будут перемещены в корзину. Восстановить задачу можно в разделе «Админка» → «Корзина».
             </>
           }
           confirmLabel="Удалить задачу"

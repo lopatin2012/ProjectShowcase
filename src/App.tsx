@@ -319,6 +319,14 @@ export default function App() {
     }
   };
 
+  const handleTrashRestored = async (): Promise<void> => {
+    const data = await fetchBootstrap();
+    setProjects(data.projects);
+    setDirections(data.directions);
+    setNotifications(data.notifications ?? []);
+    setNotificationsTotal(data.notificationsTotal ?? (data.notifications ?? []).length);
+  };
+
   const handleClearProjects = async (): Promise<void> => {
     try {
       for (const project of projects) {
@@ -577,6 +585,7 @@ export default function App() {
           onClearProjects={handleClearProjects}
           onAdminPasswordChanged={() => setAdminDefaultPassword(false)}
           onRestoreBackup={handleRestoreBackup}
+          onTrashRestored={handleTrashRestored}
           notifications={notifications}
           notificationsTotal={notificationsTotal}
           notificationsLoadingMore={notificationsLoadingMore}
@@ -614,6 +623,7 @@ export default function App() {
         focusProjectId={focusProjectId}
         onFocusProjectConsumed={() => setFocusProjectId(null)}
         routeProjectId={routeProjectId}
+        routeSearch={location.search}
       />
     );
 

@@ -10,7 +10,7 @@ test('schema migrations are versioned, applied once and reported by openDatabase
   const dbPath = path.join(dir, 'test.sqlite');
   try {
     const first = openDatabase(dbPath);
-    assert.equal(first.schemaVersion, 4);
+    assert.equal(first.schemaVersion, 6);
     const rows = first.db
       .prepare('SELECT version, name FROM schema_migrations ORDER BY version ASC')
       .all();
@@ -21,6 +21,8 @@ test('schema migrations are versioned, applied once and reported by openDatabase
         [2, 'users_email'],
         [3, 'email_outbox_retry_and_html'],
         [4, 'notification_preferences_digest'],
+        [5, 'filter_presets'],
+        [6, 'soft_delete_projects_and_tasks'],
       ],
     );
     const userColumns = first.db
@@ -39,6 +41,22 @@ test('schema migrations are versioned, applied once and reported by openDatabase
       .all()
       .map((row) => row.name);
     assert.ok(prefColumns.includes('digest'));
+    const projectColumns = first.db
+      .prepare('PRAGMA table_info(projects)')
+      .all()
+      .map((row) => row.name);
+    assert.ok(projectColumns.includes('deleted_at'));
+    assert.ok(projectColumns.includes('deleted_by'));
+    const taskColumns = first.db
+      .prepare('PRAGMA table_info(tasks)')
+      .all()
+      .map((row) => row.name);
+    assert.ok(taskColumns.includes('deleted_at'));
+    assert.ok(taskColumns.includes('deleted_by'));
+    const presetTable = first.db
+      .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'filter_presets'")
+      .get();
+    assert.ok(presetTable);
     const appliedCount = rows.length;
     first.db.close();
 
@@ -46,7 +64,7 @@ test('schema migrations are versioned, applied once and reported by openDatabase
     const second = openDatabase(dbPath);
     const again = second.db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get();
     assert.equal(again.count, appliedCount);
-    assert.equal(second.schemaVersion, 4);
+    assert.equal(second.schemaVersion, 6);
     second.db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

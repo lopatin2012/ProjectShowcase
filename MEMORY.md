@@ -776,6 +776,37 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 16 (URL-фильтры, сохранённые фильтры, история проекта, корзина):**
+  - **URL-состояние фильтров:** `src/lib/workspaceFilters.ts` (`parseWorkspaceFilters`/
+    `serializeWorkspaceFilters`): `period`, `sort`, `q`, `directions`, `statuses`, `assignees`.
+    `Workspace` инициализирует состояние из `routeSearch`, пишет изменения через
+    `navigate(..., {replace:true})` (query сохраняется на `/projects/:id`), слушает back/forward
+    через `routeSearch`; открытие проекта/назад/удаление сохраняют query. App передаёт
+    `routeSearch={location.search}`.
+  - **Сохранённые фильтры:** миграция 5 `filter_presets`; API
+    `GET|POST /api/filter-presets`, `DELETE /api/filter-presets/:id` (per-user, до 30, уникальное
+    имя, серверная валидация фильтров); UI — select `#board-filter-presets`, кнопка «Сохранить
+    фильтр» (`FilterPresetModal`, `#filter-preset-name`), кнопка удаления выбранного пресета;
+    `dataApi`: `fetchFilterPresets`/`createFilterPreset`/`deleteFilterPreset`.
+  - **История проекта:** API `GET /api/projects/:id/history` (requireAuth, проект существует;
+    записи `audit_log` где `entity_type='project' AND entity_id=?` ИЛИ
+    `entity_type='task' AND json_extract(details,'$.projectId')=?`; limit/offset/total);
+    `ProjectHistory.tsx` — раскрываемая лента на странице проекта (событие, время, автор, summary,
+    `<details>` с JSON, «Показать ещё»), `fetchProjectHistory` в `dataApi`.
+  - **Корзина:** миграция 6 `soft_delete_projects_and_tasks` (`deleted_at`/`deleted_by` в projects
+    и tasks); `DELETE /api/projects/:id` и `DELETE .../tasks/:taskId` теперь мягкие
+    (`softDeleteProjectRow`, `softDeleteTaskSubtree` recursive CTE), активные выборки
+    (`listProjectRows`, `listAllTaskRows`, `countProjectsByCategory`) фильтруют `deleted_at=''`.
+    `GET /api/admin/trash`, restore endpoints восстанавливают проект или задачу с поддеревом
+    (`restoreProjectRow`, `restoreTaskSubtree`), аудит `project.restored`/`task.restored`.
+    `cleanupHistory` чистит корзину старше `TRASH_RETENTION_DAYS` (30). `AdminPanel` — секция
+    «Корзина» с восстановлением; `App.handleTrashRestored` обновляет bootstrap; подтверждения
+    удаления говорят о корзине. Restore БД переносит `filter_presets` и `deleted_at/deleted_by`
+    (опционально для старых копий).
+  - **CSS:** `src/styles/workspace-productivity.css` (пресеты, история, корзина) импортирован
+    после motion-overlays. Тесты: `tests/server/productivity.test.mjs`,
+    `tests/e2e/productivity.test.mjs`; schema-migrations обновлён до версии 6; visual baseline
+    перегенерирован.
 - **Итерация 15 (инженерные улучшения: модульность, routing, lazy, миграции, тесты):**
   - **Сервер разбит на модули:** `server/api.mjs` (~400 строк) — композиция middleware (БД,
     сервисы, таймеры, health, catch/reportServerError). `server/routes/{auth,users,notifications,admin,backup,projects,tasks,directions}.mjs`

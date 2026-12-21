@@ -167,14 +167,22 @@ export function TasksRoutes(ctx) {
         }
         let updated;
         withTransaction(() => {
-          statements.deleteTaskRow.run(taskId, projectId);
+          const deletedAt = nowIso();
+          statements.softDeleteTaskSubtree.run(
+            taskId,
+            projectId,
+            projectId,
+            deletedAt,
+            auth.user.id,
+            deletedAt,
+          );
           bumpProjectVersion(projectId);
           bumpRevision('projects_revision');
           createNotifications({
             recipientIds: [existingTask.creatorId, ...existingTask.assigneeIds].filter(Boolean),
             type: 'task',
-            title: 'Задача удалена',
-            message: `В проекте «${project.name}» удалена задача «${existingTask.title}».`,
+            title: 'Задача перемещена в корзину',
+            message: `В проекте «${project.name}» задача «${existingTask.title}» перемещена в корзину.`,
             projectId,
             actorId: auth.user.id,
           });
@@ -184,7 +192,7 @@ export function TasksRoutes(ctx) {
             entityType: 'task',
             entityId: existingTask.id,
             entityName: existingTask.title,
-            summary: `Удалена задача «${existingTask.title}» в проекте «${project.name}»`,
+            summary: `Задача «${existingTask.title}» в проекте «${project.name}» перемещена в корзину`,
             details: { projectId, assigneeIds: existingTask.assigneeIds },
           });
           updated = getProject(projectId);
