@@ -73,12 +73,35 @@ export function BackupRoutes(ctx) {
       const tmpFile = path.join(tmpDir, 'restore.sqlite');
       let restoreColumns = {};
       let hasFilterPresetsTable = false;
+      let hasProjectCommentsTable = false;
+      let hasProjectAttachmentsTable = false;
       const optionalColumns = {
         users: ['email'],
         projects: ['deleted_at', 'deleted_by'],
         tasks: ['deleted_at', 'deleted_by'],
       };
       const filterPresetColumns = ['id', 'user_id', 'name', 'filters', 'created_at', 'updated_at'];
+      const projectCommentColumns = [
+        'id',
+        'project_id',
+        'author_id',
+        'text',
+        'attachment_url',
+        'attachment_name',
+        'created_at',
+        'attachment_id',
+      ];
+      const projectAttachmentColumns = [
+        'id',
+        'project_id',
+        'comment_id',
+        'uploaded_by',
+        'file_name',
+        'mime_type',
+        'size',
+        'data',
+        'created_at',
+      ];
       const requiredColumns = {
         users: [
           'id',
@@ -161,13 +184,15 @@ export function BackupRoutes(ctx) {
               ...(optionalColumns[table] ?? []).filter((column) => present.has(column)),
             ];
           }
-          hasFilterPresetsTable = Boolean(
-            probe
-              .prepare(
-                "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'filter_presets'",
-              )
-              .get(),
-          );
+          const hasTable = (name) =>
+            Boolean(
+              probe
+                .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?")
+                .get(name),
+            );
+          hasFilterPresetsTable = hasTable('filter_presets');
+          hasProjectCommentsTable = hasTable('project_comments');
+          hasProjectAttachmentsTable = hasTable('project_attachments');
           const adminRow = probe
             .prepare("SELECT id FROM users WHERE id = 'admin' AND is_admin = 1")
             .get();
@@ -200,6 +225,8 @@ export function BackupRoutes(ctx) {
                 DELETE FROM notifications;
                 DELETE FROM email_outbox;
                 DELETE FROM email_digest_queue;
+                DELETE FROM project_attachments;
+                DELETE FROM project_comments;
                 DELETE FROM filter_presets;
                 DELETE FROM users;
               `);
@@ -210,20 +237,37 @@ export function BackupRoutes(ctx) {
                   `INSERT INTO ${table} (${columnList(columns)}) SELECT ${columnList(columns)} FROM restore_db.${table}`,
                 );
               }
-              if (hasFilterPresetsTable) {
+              const copyOptionalTable = (
+                table,
+                columnsToCopy,
+                enabled,
+                requiredColumnsList = columnsToCopy,
+              ) => {
+                if (!enabled) return;
                 const present = new Set(
                   db
-                    .prepare('PRAGMA restore_db.table_info(filter_presets)')
+                    .prepare(`PRAGMA restore_db.table_info(${table})`)
                     .all()
                     .map((row) => row.name),
                 );
-                const columns = filterPresetColumns.filter((column) => present.has(column));
-                if (columns.length === filterPresetColumns.length) {
-                  db.exec(
-                    `INSERT INTO filter_presets (${columnList(columns)}) SELECT ${columnList(columns)} FROM restore_db.filter_presets`,
-                  );
-                }
-              }
+                if (!requiredColumnsList.every((column) => present.has(column))) return;
+                const columns = columnsToCopy.filter((column) => present.has(column));
+                db.exec(
+                  `INSERT INTO ${table} (${columnList(columns)}) SELECT ${columnList(columns)} FROM restore_db.${table}`,
+                );
+              };
+              copyOptionalTable('filter_presets', filterPresetColumns, hasFilterPresetsTable);
+              copyOptionalTable(
+                'project_comments',
+                projectCommentColumns,
+                hasProjectCommentsTable,
+                projectCommentColumns.slice(0, 7),
+              );
+              copyOptionalTable(
+                'project_attachments',
+                projectAttachmentColumns,
+                hasProjectAttachmentsTable,
+              );
               const projectsRevision =
                 (Number(statements.getMeta.get('projects_revision')?.value) || 0) + 1;
               const directionsRevision =

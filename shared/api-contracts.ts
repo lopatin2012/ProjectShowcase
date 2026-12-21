@@ -12,6 +12,7 @@ export const MAX_NAME_LENGTH = 60;
 export const MAX_EMAIL_LENGTH = 120;
 export const MAX_AVATAR_DATA_LENGTH = 2_500_000;
 export const MAX_BACKUP_BYTES = 128 * 1024 * 1024;
+export const MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024;
 export const VERSION_CONFLICT_CODE = 'VERSION_CONFLICT';
 
 export const API_ROUTES = {
@@ -47,7 +48,7 @@ export function apiProjectPath(projectId: string): string {
 
 export function apiProjectActionPath(
   projectId: string,
-  action: 'complete' | 'reopen' | 'transfer-owner' | 'tasks' | 'history' | 'comments',
+  action: 'complete' | 'reopen' | 'transfer-owner' | 'tasks' | 'history' | 'comments' | 'attachments',
 ): string {
   return `${apiProjectPath(projectId)}/${action}`;
 }

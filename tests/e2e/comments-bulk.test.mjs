@@ -54,6 +54,29 @@ test('UI: project comments with attachment links and bulk task actions', {
       await comment.locator('.project-comment__delete').click();
       await comment.waitFor({ state: 'detached' });
 
+      // File attachment uploaded from the browser.
+      await page.locator('#project-comment-text').fill('Файл с компьютера');
+      await page.locator('#project-comment-file').setInputFiles({
+        name: 'report.txt',
+        mimeType: 'text/plain',
+        buffer: Buffer.from('hello attachment'),
+      });
+      await page.getByRole('button', { name: 'Добавить комментарий' }).click();
+      const fileComment = page.locator('.project-comment').filter({ hasText: 'Файл с компьютера' });
+      await fileComment.waitFor({ timeout: 10_000 });
+      const fileLink = fileComment.locator('.project-comment__attachment');
+      assert.match(normalize(await fileLink.textContent()), /report\.txt/);
+      const href = await fileLink.getAttribute('href');
+      assert.match(href ?? '', /\/attachments\//);
+      const downloaded = await page.evaluate(async (downloadPath) => {
+        const response = await fetch(downloadPath);
+        return { status: response.status, text: await response.text() };
+      }, href);
+      assert.equal(downloaded.status, 200);
+      assert.equal(downloaded.text, 'hello attachment');
+      await fileComment.locator('.project-comment__delete').click();
+      await fileComment.waitFor({ state: 'detached' });
+
       // Two tasks for bulk operations.
       for (const title of ['Первая массовая задача', 'Вторая массовая задача']) {
         await page.getByRole('button', { name: 'Добавить задачу', exact: true }).first().click();

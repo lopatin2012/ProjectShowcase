@@ -280,6 +280,30 @@ export function openDatabase(dbPath) {
             ON project_comments(project_id, created_at ASC, id ASC);
         `),
     },
+    {
+      version: 8,
+      name: 'project_attachments',
+      up: () => {
+        addColumnIfMissing('project_comments', 'attachment_id', "TEXT NOT NULL DEFAULT ''");
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS project_attachments (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            comment_id TEXT NOT NULL DEFAULT '',
+            uploaded_by TEXT NOT NULL,
+            file_name TEXT NOT NULL,
+            mime_type TEXT NOT NULL,
+            size INTEGER NOT NULL,
+            data BLOB NOT NULL,
+            created_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_project_attachments_project
+            ON project_attachments(project_id, created_at ASC);
+          CREATE INDEX IF NOT EXISTS idx_project_attachments_comment
+            ON project_attachments(comment_id);
+        `);
+      },
+    },
   ];
 
   const appliedVersions = new Set(
@@ -376,11 +400,30 @@ export function openDatabase(dbPath) {
     ),
     getProjectComment: db.prepare('SELECT * FROM project_comments WHERE id = ? AND project_id = ?'),
     insertProjectComment: db.prepare(`
-      INSERT INTO project_comments (id, project_id, author_id, text, attachment_url, attachment_name, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO project_comments (id, project_id, author_id, text, attachment_url, attachment_name, attachment_id, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `),
     deleteProjectComment: db.prepare(
       'DELETE FROM project_comments WHERE id = ? AND project_id = ?',
+    ),
+    insertProjectAttachment: db.prepare(`
+      INSERT INTO project_attachments (id, project_id, comment_id, uploaded_by, file_name, mime_type, size, data, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `),
+    getProjectAttachmentById: db.prepare(
+      'SELECT * FROM project_attachments WHERE id = ? AND project_id = ?',
+    ),
+    attachProjectAttachmentToComment: db.prepare(
+      'UPDATE project_attachments SET comment_id = ? WHERE id = ? AND project_id = ?',
+    ),
+    deleteProjectAttachmentById: db.prepare(
+      'DELETE FROM project_attachments WHERE id = ? AND project_id = ?',
+    ),
+    deleteAttachmentsByComment: db.prepare(
+      'DELETE FROM project_attachments WHERE comment_id = ? AND project_id = ?',
+    ),
+    deleteOrphanProjectAttachments: db.prepare(
+      "DELETE FROM project_attachments WHERE comment_id = '' AND created_at < ?",
     ),
 
     insertAudit: db.prepare(`

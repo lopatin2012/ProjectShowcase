@@ -57,6 +57,31 @@ test('project comments with attachments and bulk task operations work', async ()
     });
     assert.equal(comments.status, 200);
     assert.equal(comments.data.comments.length, 1);
+
+    const upload = await api.request(
+      `/api/projects/${project.id}/attachments?name=${encodeURIComponent('Отчёт.txt')}`,
+      {
+        method: 'POST',
+        cookie: admin.cookie,
+        body: Buffer.from('file attachment content'),
+        headers: { 'Content-Type': 'text/plain' },
+      },
+    );
+    assert.equal(upload.status, 201);
+    assert.equal(upload.data.attachment.fileName, 'Отчёт.txt');
+    const fileComment = await api.request(`/api/projects/${project.id}/comments`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: { text: 'Файл во вложении', attachmentId: upload.data.attachment.id },
+    });
+    assert.equal(fileComment.status, 201);
+    assert.equal(fileComment.data.comment.attachment.fileName, 'Отчёт.txt');
+    const download = await fetch(`${api.baseUrl}${upload.data.attachment.downloadUrl}`, {
+      headers: { Cookie: admin.cookie },
+    });
+    assert.equal(download.status, 200);
+    assert.equal(await download.text(), 'file attachment content');
+    assert.match(download.headers.get('content-disposition') || '', /filename\*=UTF-8''/);
     assert.equal(
       (
         await api.request(`/api/projects/${project.id}/comments/${comment.data.comment.id}`, {
@@ -65,6 +90,23 @@ test('project comments with attachments and bulk task operations work', async ()
         })
       ).status,
       200,
+    );
+    assert.equal(
+      (
+        await api.request(`/api/projects/${project.id}/comments/${fileComment.data.comment.id}`, {
+          method: 'DELETE',
+          cookie: admin.cookie,
+        })
+      ).status,
+      200,
+    );
+    assert.equal(
+      (
+        await fetch(`${api.baseUrl}${upload.data.attachment.downloadUrl}`, {
+          headers: { Cookie: admin.cookie },
+        })
+      ).status,
+      404,
     );
 
     let version = project.version;

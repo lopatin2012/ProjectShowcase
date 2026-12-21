@@ -1,9 +1,12 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { MAX_ATTACHMENT_BYTES } from '../../shared/api-contracts.ts';
 import {
   createProjectComment,
+  deleteProjectAttachment,
   deleteProjectComment,
   fetchProjectComments,
   type ProjectComment,
+  uploadProjectAttachment,
 } from '../lib/dataApi';
 import { AlertIcon, MailIcon, PaperclipIcon, TrashIcon } from './icons';
 
@@ -12,6 +15,12 @@ interface ProjectCommentsProps {
   viewerId: string;
   viewerIsAdmin: boolean;
   viewerCanManageAnyProject: boolean;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} Б`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
 }
 
 function formatCommentTime(value: string): string {
@@ -37,8 +46,10 @@ export function ProjectComments({
   const [text, setText] = useState('');
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -70,18 +81,38 @@ export function ProjectComments({
       setError('Введите текст комментария');
       return;
     }
+    if (attachmentFile && attachmentFile.size > MAX_ATTACHMENT_BYTES) {
+      setError(`Файл слишком большой: максимум ${formatFileSize(MAX_ATTACHMENT_BYTES)}`);
+      return;
+    }
     setSubmitting(true);
     setError('');
+    let uploadedAttachmentId = '';
     try {
-      const comment = await createProjectComment(projectId, {
-        text,
-        attachmentUrl,
-        attachmentName,
-      });
+      if (attachmentFile) {
+        const uploaded = await uploadProjectAttachment(projectId, attachmentFile);
+        uploadedAttachmentId = uploaded.id;
+      }
+      let comment: ProjectComment;
+      try {
+        comment = await createProjectComment(projectId, {
+          text,
+          attachmentUrl,
+          attachmentName,
+          attachmentId: uploadedAttachmentId || undefined,
+        });
+      } catch (commentError) {
+        if (uploadedAttachmentId) {
+          await deleteProjectAttachment(projectId, uploadedAttachmentId).catch(() => undefined);
+        }
+        throw commentError;
+      }
       setComments((current) => [...current, comment]);
       setText('');
       setAttachmentUrl('');
       setAttachmentName('');
+      setAttachmentFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     } catch (submitError) {
       setError(
         submitError instanceof Error ? submitError.message : 'Не удалось добавить комментарий',
@@ -111,7 +142,7 @@ export function ProjectComments({
         </span>
         <div>
           <h2 id="project-comments-title">Комментарии и вложения</h2>
-          <p>Обсуждение проекта и ссылки на документы или файлы.</p>
+          <p>Обсуждение проекта, файлы с компьютера и ссылки на документы.</p>
         </div>
       </div>
 
@@ -136,6 +167,21 @@ export function ProjectComments({
                   </time>
                 </div>
                 <p className="project-comment__text">{comment.text}</p>
+                {comment.attachment ? (
+                  <a
+                    className="project-comment__attachment"
+                    href={comment.attachment.downloadUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Скачать файл: ${comment.attachment.fileName}`}
+                  >
+                    <PaperclipIcon aria-hidden="true" />
+                    <span>{comment.attachment.fileName}</span>
+                    <span className="project-comment__attachment-size">
+                      {formatFileSize(comment.attachment.size)}
+                    </span>
+                  </a>
+                ) : null}
                 {comment.attachmentUrl ? (
                   <a
                     className="project-comment__attachment"
@@ -184,10 +230,46 @@ export function ProjectComments({
             }}
           />
         </div>
+        <div className="form-field">
+          <label className="form-label" htmlFor="project-comment-file">
+            Файл с компьютера <span className="form-optional">необязательно</span>
+          </label>
+          <div className="project-comments__file-row">
+            <input
+              ref={fileInputRef}
+              id="project-comment-file"
+              name="project-comment-file"
+              type="file"
+              className="project-comments__file-input"
+              disabled={submitting}
+              onChange={(event) => {
+                setAttachmentFile(event.target.files?.[0] ?? null);
+                if (error) setError('');
+              }}
+            />
+            {attachmentFile ? (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => {
+                  setAttachmentFile(null);
+                  if (fileInputRef.current) fileInputRef.current.value = '';
+                }}
+                disabled={submitting}
+              >
+                Убрать файл
+              </button>
+            ) : null}
+          </div>
+          <p className="form-hint">
+            До {formatFileSize(MAX_ATTACHMENT_BYTES)}. Файл сохранится в базе и будет доступен для
+            скачивания участникам проекта.
+          </p>
+        </div>
         <div className="project-comments__attach-row">
           <div className="form-field">
             <label className="form-label" htmlFor="project-comment-url">
-              Ссылка на вложение <span className="form-optional">необязательно</span>
+              Ссылка на внешний файл <span className="form-optional">необязательно</span>
             </label>
             <input
               id="project-comment-url"

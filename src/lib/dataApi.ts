@@ -86,6 +86,14 @@ export interface TrashData {
   tasks: TrashTaskItem[];
 }
 
+export interface ProjectCommentAttachment {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  size: number;
+  downloadUrl: string;
+}
+
 export interface ProjectComment {
   id: string;
   projectId: string;
@@ -95,6 +103,7 @@ export interface ProjectComment {
   text: string;
   attachmentUrl: string;
   attachmentName: string;
+  attachment: ProjectCommentAttachment | null;
   createdAt: string;
 }
 
@@ -604,13 +613,56 @@ export async function bulkUpdateTasks(
 
 export async function createProjectComment(
   projectId: string,
-  input: { text: string; attachmentUrl?: string; attachmentName?: string },
+  input: {
+    text: string;
+    attachmentUrl?: string;
+    attachmentName?: string;
+    attachmentId?: string;
+  },
 ): Promise<ProjectComment> {
   const data = await apiRequest<{ comment: ProjectComment }>(
     apiProjectActionPath(projectId, 'comments'),
     { method: 'POST', body: JSON.stringify(input) },
   );
   return data.comment;
+}
+
+export async function uploadProjectAttachment(
+  projectId: string,
+  file: File,
+): Promise<ProjectCommentAttachment> {
+  const response = await fetch(
+    `${apiProjectActionPath(projectId, 'attachments')}?name=${encodeURIComponent(file.name)}`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': file.type || 'application/octet-stream' },
+      body: file,
+    },
+  );
+  let payload: { attachment?: ProjectCommentAttachment; error?: string } = {};
+  try {
+    payload = (await response.json()) as typeof payload;
+  } catch {
+    // ignore parse errors
+  }
+  if (!response.ok || !payload.attachment) {
+    throw new ApiError(
+      payload.error || `Не удалось загрузить файл (${response.status})`,
+      response.status,
+    );
+  }
+  return payload.attachment;
+}
+
+export async function deleteProjectAttachment(
+  projectId: string,
+  attachmentId: string,
+): Promise<void> {
+  await apiRequest(
+    `${apiProjectActionPath(projectId, 'attachments')}/${encodeURIComponent(attachmentId)}`,
+    { method: 'DELETE' },
+  );
 }
 
 export async function deleteProjectComment(projectId: string, commentId: string): Promise<void> {

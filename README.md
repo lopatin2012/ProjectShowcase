@@ -37,9 +37,11 @@
   открывает сводку: проекты, где вы автор; ваши задачи с разделением на просроченные, ближайшие
   7 дней, остальные активные и завершённые; активные задачи без исполнителя в ваших проектах;
   календарь дедлайнов проектов и задач по месяцам с переходом к проекту по клику на событие.
-- **Комментарии и вложения:** на странице проекта есть обсуждение с текстом комментария и
-  необязательной ссылкой на документ/файл (`http://`/`https://`) с названием; автор комментария,
-  автор проекта, начальник подразделения или администратор могут удалить комментарий.
+- **Комментарии и вложения:** на странице проекта есть обсуждение с текстом комментария,
+  необязательным **файлом с компьютера** (до 15 МБ, хранится в SQLite и доступен для скачивания
+  участникам, лимит — `ATTACHMENT_MAX_BYTES`) и/или ссылкой на внешний файл (`http://`/`https://`)
+  с названием; автор комментария, автор проекта, начальник подразделения или администратор могут
+  удалить комментарий (вместе с его файлом).
 - **Массовые действия с задачами:** в проекте можно отметить чекбоксами несколько задач и массово
   завершить/возобновить, перенести срок (календарь), назначить исполнителей или переместить в
   корзину (с подтверждением).
@@ -227,10 +229,11 @@ npm run lan
   миграций; текущая версия схемы также видна в `GET /api/admin/metrics` → `db.schemaVersion`).
 - Миграции схемы выполняются по версиям (`schema_migrations`): `initial_schema`, `users_email`,
   `email_outbox_retry_and_html`, `notification_preferences_digest`, `filter_presets`,
-  `soft_delete_projects_and_tasks`, `project_comments`; каждая применяется один раз и идемпотентна
-  для уже существующих баз. Удалённые проекты/задачи получают `deleted_at`/`deleted_by`,
-  персональные фильтры хранятся в таблице `filter_presets`, комментарии и ссылки на вложения — в
-  `project_comments`.
+  `soft_delete_projects_and_tasks`, `project_comments`, `project_attachments`; каждая применяется
+  один раз и идемпотентна для уже существующих баз. Удалённые проекты/задачи получают
+  `deleted_at`/`deleted_by`, персональные фильтры хранятся в таблице `filter_presets`, комментарии
+  и ссылки на вложения — в `project_comments`, загруженные файлы — в `project_attachments` (BLOB,
+  привязан к комментарию).
 - При первом запуске новой версии данные автоматически переносятся:
   - старые `credentials`/`admin-profile`/`users` из `app_state` → в таблицу `users` с хешированием
     паролей;
@@ -284,6 +287,9 @@ npm run lan
     `POST /api/admin/trash/projects/:id/restore`, `POST /api/admin/trash/tasks/:id/restore`;
   - комментарии проекта: `GET|POST /api/projects/:id/comments`,
     `DELETE /api/projects/:id/comments/:commentId` (автор, автор проекта, начальник или админ);
+  - файлы-вложения комментариев: `POST /api/projects/:id/attachments?name=...` (raw body),
+    `GET /api/projects/:id/attachments/:attachmentId` (скачивание с `Content-Disposition`),
+    `DELETE /api/projects/:id/attachments/:attachmentId` (непривязанный файл);
   - массовые операции с задачами: `POST /api/projects/:id/tasks/bulk` (`complete|reopen|set-end-date|set-assignees|delete`);
   - задачи: `POST /api/projects/:id/tasks`, `PATCH /api/projects/:id/tasks/:taskId`
     (`expectedVersion`), `DELETE` — с проверкой версии проекта (конфликт → `409 VERSION_CONFLICT`

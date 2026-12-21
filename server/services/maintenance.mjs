@@ -66,6 +66,7 @@ export function createMaintenanceService({
       statements.purgeDeletedTasksBefore.run(cutoff(trashRetentionDays));
       statements.purgeDeletedProjectsBefore.run(cutoff(trashRetentionDays));
     }
+    statements.deleteOrphanProjectAttachments.run(cutoff(1));
   }
 
   function runSqliteMaintenance({ forceVacuum = false, actor = null, req = null } = {}) {

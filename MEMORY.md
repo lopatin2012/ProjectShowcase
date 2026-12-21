@@ -776,6 +776,26 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 19 (загрузка файлов в комментариях):**
+  - Миграция 8 `project_attachments`: таблица `project_attachments(id, project_id FK cascade,
+comment_id, uploaded_by, file_name, mime_type, size, data BLOB, created_at)` +
+    `project_comments.attachment_id`.
+  - `server/routes/comments.mjs`: `POST /api/projects/:id/attachments?name=...` (raw body через
+    `readBodyBuffer`, лимит `ATTACHMENT_MAX_BYTES`/15 МБ, имя очищается от путей/управляющих
+    символов), `GET /api/projects/:id/attachments/:attachmentId` (отдаёт BLOB с
+    `Content-Disposition: attachment` и `filename*`), `DELETE` (непривязанный файл).
+    `POST comments` принимает `attachmentId` (проверка владельца/проекта, привязка через
+    `attachProjectAttachmentToComment`); `GET comments` отдаёт `attachment` metadata с
+    `downloadUrl`; удаление комментария удаляет его файл. `cleanupHistory` чистит непривязанные
+    файлы старше суток; restore БД копирует `project_comments`/`project_attachments` (старые копии
+    без таблиц/колонок поддержаны).
+  - UI `ProjectComments.tsx`: input `#project-comment-file` (файл до 15 МБ), кнопка «Убрать файл»,
+    при отправке сначала `uploadProjectAttachment`, затем комментарий с `attachmentId` (при ошибке
+    комментария загруженный файл удаляется), в ленте — ссылка скачивания с именем и размером.
+    `dataApi`: `uploadProjectAttachment`, `deleteProjectAttachment`, типы
+    `ProjectCommentAttachment`. CSS — `.project-comments__file-row`, `__attachment-size`.
+  - Тесты: серверный `productivity.test.mjs` (upload/download/delete файла), E2E
+    `comments-bulk.test.mjs` (setInputFiles + скачивание), `schema-migrations.test.mjs` (версия 8).
 - **Итерация 18 (комментарии/вложения, массовые задачи, CSV и плановый отчёт):**
   - Миграция 7 `project_comments` (id, project_id FK cascade, author_id, text, attachment_url,
     attachment_name, created_at). `server/routes/comments.mjs`: `GET|POST /api/projects/:id/comments`,

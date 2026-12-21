@@ -44,10 +44,10 @@
 - Данные хранятся в нормализованных таблицах SQLite (`projects`, `project_members`, `tasks`,
   `task_assignees`, `directions`, `app_meta` + `users`, `sessions`, `login_attempts`);
   `app_state` — только для одноразовой миграции старых JSON/паролей, затем очищается.
-  Версии схемы — в `schema_migrations` (миграции 1–7 в `server/database.mjs`: `initial_schema`,
+  Версии схемы — в `schema_migrations` (миграции 1–8 в `server/database.mjs`: `initial_schema`,
   `users_email`, `email_outbox_retry_and_html`, `notification_preferences_digest`, `filter_presets`,
-  `soft_delete_projects_and_tasks`, `project_comments`; `openDatabase` возвращает `schemaVersion`;
-  он же в `/api/admin/metrics` → `db.schemaVersion`). `projects`/`tasks` имеют `deleted_at`/`deleted_by`
+  `soft_delete_projects_and_tasks`, `project_comments`, `project_attachments`; `openDatabase`
+  возвращает `schemaVersion`; он же в `/api/admin/metrics` → `db.schemaVersion`). `projects`/`tasks` имеют `deleted_at`/`deleted_by`
   (корзина), персональные фильтры — таблица `filter_presets(user_id,name,filters,created_at...)`.
   Клиент НЕ использует localStorage для данных (только `remembered-login`); `persistence.ts` удалён.
   Общие константы/пути/типы API — `shared/api-contracts.ts` (импортируют и клиент, и сервер).
@@ -76,7 +76,12 @@
   `POST /api/admin/trash/tasks/:id/restore`; `DELETE` проекта/задачи — мягкое удаление
   (`deleted_at/deleted_by`, задачи поддеревом через recursive CTE). Комментарии проекта:
   `GET|POST /api/projects/:id/comments`, `DELETE /api/projects/:id/comments/:commentId`
-  (`server/routes/comments.mjs`, ссылка вложения только http/https). Массовые действия с задачами:
+  (`server/routes/comments.mjs`, ссылка вложения только http/https). Файлы комментариев:
+  `POST /api/projects/:id/attachments?name=...` (raw body, `ATTACHMENT_MAX_BYTES`/15 МБ,
+  `project_attachments.data` BLOB), `GET .../attachments/:attachmentId` (скачивание как attachment,
+  RFC 5987 filename), `DELETE .../attachments/:attachmentId`; при удалении комментария файл
+  удаляется, непривязанные файлы старше суток чистит `cleanupHistory`; restore переносит
+  `project_comments`/`project_attachments`. Массовые действия с задачами:
   `POST /api/projects/:id/tasks/bulk` (`complete|reopen|set-end-date|set-assignees|delete`,
   автор/начальник/админ, delete требует `deleteTask`). Плановый отчёт: `server/services/reports.mjs`
   (`buildPortfolioReport`, `sendPortfolioReport`, таймер `REPORT_INTERVAL_MS`, получатели
