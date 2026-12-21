@@ -81,6 +81,10 @@
   Источник матрицы — `shared/role-matrix.json`; UI/API/документация читают его, `docs/roles-and-permissions.md`
   генерируется `npm run roles:doc` (проверка `roles:doc:check` в `npm test`). Тесты ролей —
   `tests/server/roles-audit-notifications.test.mjs`.
+  **Напоминания о сроках:** `generateDeadlineReminders` шлёт проектные напоминания только
+  `project.ownerId` (автору), а задачные — только `assigneeIds` (если исполнителей нет —
+  `task.creatorId`, затем `project.ownerId`); обычные участники и создатель-не-исполнитель
+  напоминаний не получают.
   **Автор проекта и передача прав:** в UI `ownerId` называется «Автор». `POST /api/projects/:id/transfer-owner`
   (`{expectedVersion, newOwnerId}`) доступен только текущему автору (`ownerId === auth.user.id`),
   добавляет нового автора в `memberIds`, старый остаётся участником, пишет уведомление и аудит
@@ -205,7 +209,9 @@
 - Удалять направление с проектами нельзя; удаление пользователя чистит команды и назначения
   (если удалён владелец проекта — владение переходит первому участнику или `admin`).
 - UI статусов/автора/владельцев: `.project-status--*` в шапке проекта, `.showcase-tile__status--*` на
-  плитке, `.project-owner .member-pill--owner` (подпись «Автор»), `.project-transfer-button` только
+  плитке, `.showcase-tile[data-status='overdue']` с пульсирующей рамкой/свечением (`::before` и
+  `.showcase-tile__face::after`, в reduced-motion — мягкая opacity-пульсация);
+  `.project-owner .member-pill--owner` (подпись «Автор»), `.project-transfer-button` только
   у автора, `.task-tag--owner` («Владелец: …»),
   `.task-tag--assignee` (видимая подпись «Исполнитель:/Исполнители:» + `AvatarStack`).
   Модалка проекта должна по-прежнему помещаться в 1366×768 (`.project-form gap: 8px`).

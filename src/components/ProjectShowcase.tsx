@@ -254,6 +254,7 @@ function ShowcaseTile({
       type="button"
       className={`showcase-tile${cols <= 5 ? ' showcase-tile--narrow' : ''}${rows >= 2 ? ' showcase-tile--tall' : ''}`}
       data-ink={category.ink}
+      data-status={status}
       style={style}
       onClick={onOpen}
       aria-label={`Открыть проект «${project.name}»`}

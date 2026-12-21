@@ -315,10 +315,22 @@ test('deadline reminders are generated once per day and notify assignees', async
       cookie: ivanSession.cookie,
     });
     const titles = list.data.notifications.map((item) => item.title);
+    // Ivan is a task assignee: he gets task reminders, but not project reminders
+    // because he is not the project author.
     assert.ok(titles.includes('Срок задачи сегодня'));
     assert.ok(titles.includes('Срок задачи завтра'));
     assert.ok(titles.includes('Задача просрочена'));
-    assert.ok(titles.includes('Проект просрочен'));
+    assert.ok(!titles.includes('Проект просрочен'));
+
+    // Admin is the project author (but not a task assignee/creator): only the project reminder.
+    const adminList = await api.request('/api/notifications?limit=100', {
+      cookie: admin.cookie,
+    });
+    const adminTitles = adminList.data.notifications.map((item) => item.title);
+    assert.ok(adminTitles.includes('Проект просрочен'));
+    assert.ok(!adminTitles.includes('Задача просрочена'));
+    assert.ok(!adminTitles.includes('Срок задачи сегодня'));
+    assert.ok(!adminTitles.includes('Срок задачи завтра'));
     const countBefore = list.data.total;
 
     const secondRun = api.middleware.generateDeadlineReminders(new Date());

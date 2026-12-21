@@ -714,7 +714,8 @@ processEmailOutbox` для тестов.
     в `REMINDER_INTERVAL_MS` (по умолчанию час; `middleware.generateDeadlineReminders` для тестов):
     задачи/проекты со сроком сегодня, завтра или просроченные → уведомления `reminder` с dedupe
     ключами (`task-due:<id>:<endDate>`, `task-overdue:<id>:<today>`, аналогично проектам);
-    получатели — исполнители+создатель (fallback владелец проекта) / владелец+участники проекта.
+    получатели — исполнители задачи (fallback создатель задачи, затем автор проекта) / только автор
+    проекта (участники проекта напоминаний не получают; см. итерацию 14).
     Bootstrap отдаёт `notificationsTotal`; UI `NotificationsMenu` — фильтр «Только непрочитанные»,
     удаление, «Очистить прочитанные», «Показать ещё», настройки in-app/email/категорий;
     `App` показывает число непрочитанных в `document.title` (`(N) Витрина проектов`).
@@ -775,6 +776,20 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 14 (адресаты напоминаний и анимация просроченных проектов):**
+  - `generateDeadlineReminders` в `server/api.mjs`: напоминания о сроке/просрочке проекта
+    (`Проект просрочен`, `Срок проекта сегодня/завтра`) отправляются только `project.ownerId`,
+    а не `[ownerId, ...memberIds]`; напоминания по задаче — только `assigneeIds` (уникальные);
+    если исполнителей нет — `task.creatorId`, иначе `project.ownerId`. Создатель задачи, не
+    назначенный исполнителем (например, администратор, вернувший проект в работу), больше не
+    получает уведомления о просрочке этой задачи. Тест `notifications-audit.test.mjs` проверяет,
+    что участник-исполнитель получает только задачи, а автор проекта — только проект.
+  - `ProjectShowcase`: на `.showcase-tile` добавлен `data-status={status}`. Для
+    `.showcase-tile[data-status='overdue']` — пульсирующая рамка/свечение `::before`
+    (`overdueTileRingPulse`, opacity+scale) и внутреннее свечение `.showcase-tile__face::after`
+    (`overdueTileOverlayPulse`, opacity); в `prefers-reduced-motion` — мягкая пульсация opacity
+    (`overdueTileSoftPulse`). E2E `report-filters.test.mjs` проверяет `data-status="overdue"` и
+    анимации псевдоэлементов.
 - **Итерация 13 (выбор месяца и года в DatePicker):** `DatePicker` получил режимы
   `days | months | years`. Клик по заголовку `.date-picker__title-button` («Месяц Год») открывает
   сетку месяцев `.date-picker__month-grid` (12 кнопок `.date-picker__month[data-month]`, стрелки

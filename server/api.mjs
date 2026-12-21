@@ -272,7 +272,8 @@ export function createApiMiddleware(options = {}) {
     };
     for (const project of loadAllProjects()) {
       if (!project.completed && project.endDate) {
-        const recipients = [project.ownerId, ...project.memberIds];
+        // Напоминания о сроке проекта — только автору проекта, не всем участникам.
+        const recipients = [project.ownerId].filter(Boolean);
         if (project.endDate < today) {
           createReminder({
             recipientIds: recipients,
@@ -302,9 +303,13 @@ export function createApiMiddleware(options = {}) {
       const visitTasks = (tasks) => {
         for (const task of tasks) {
           if (!task.completed) {
-            const assignees = (task.assigneeIds ?? []).filter(Boolean);
-            const baseRecipients = [...assignees, task.creatorId].filter(Boolean);
-            const recipients = baseRecipients.length > 0 ? baseRecipients : [project.ownerId];
+            // Напоминания по задаче — только исполнителям; если исполнителей нет,
+            // создателю задачи, а затем автору проекта.
+            const assignees = [...new Set((task.assigneeIds ?? []).filter(Boolean))];
+            const recipients =
+              assignees.length > 0
+                ? assignees
+                : [task.creatorId || project.ownerId].filter(Boolean);
             if (task.endDate < today) {
               createReminder({
                 recipientIds: recipients,

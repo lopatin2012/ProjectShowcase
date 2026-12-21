@@ -6716,3 +6716,73 @@ button.app-header__user:focus-visible {
     transition: none;
   }
 }
+
+/* ── Overdue project tile attention pulse ──────────────────────── */
+
+@keyframes overdueTileRingPulse {
+  0%,
+  100% {
+    opacity: 0.58;
+    transform: scale(0.996);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.005);
+  }
+}
+
+@keyframes overdueTileOverlayPulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.95;
+  }
+}
+
+@keyframes overdueTileSoftPulse {
+  0%,
+  100% {
+    opacity: 0.58;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.showcase-tile[data-status='overdue']::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: 2;
+  border: 2px solid rgba(255, 195, 80, 0.95);
+  border-radius: 17px;
+  box-shadow:
+    0 0 0 1px rgba(255, 130, 48, 0.26),
+    0 0 22px 2px rgba(249, 187, 32, 0.52),
+    inset 0 0 14px rgba(249, 187, 32, 0.2);
+  pointer-events: none;
+  animation: overdueTileRingPulse 2.6s ease-in-out infinite;
+}
+
+.showcase-tile[data-status='overdue'] .showcase-tile__face::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 208, 112, 0.78),
+    inset 0 0 28px rgba(255, 126, 60, 0.32);
+  opacity: 0.5;
+  pointer-events: none;
+  animation: overdueTileOverlayPulse 2.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .showcase-tile[data-status='overdue']::before,
+  .showcase-tile[data-status='overdue'] .showcase-tile__face::after {
+    animation: overdueTileSoftPulse 3.2s ease-in-out infinite;
+  }
+}

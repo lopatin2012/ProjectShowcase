@@ -170,6 +170,19 @@ test('UI: multi-select filters, full-width board and printable PDF report', {
       const tiles = page.locator('.showcase-tile');
       assert.equal(await tiles.count(), 3);
 
+      // Overdue project tile has its own attention animation around the whole block.
+      const overdueTile = tiles.filter({ hasText: 'Гамма просроченный' });
+      assert.equal(await overdueTile.getAttribute('data-status'), 'overdue');
+      const overdueTileStyles = await overdueTile.evaluate((element) => ({
+        ringAnimation: getComputedStyle(element, '::before').animationName,
+        ringContent: getComputedStyle(element, '::before').content,
+        overlayAnimation: getComputedStyle(element.querySelector('.showcase-tile__face'), '::after')
+          .animationName,
+      }));
+      assert.equal(overdueTileStyles.ringAnimation, 'overdueTileRingPulse');
+      assert.notEqual(overdueTileStyles.ringContent, 'none');
+      assert.equal(overdueTileStyles.overlayAnimation, 'overdueTileOverlayPulse');
+
       const selectOption = async (filterId, value) => {
         await page.locator(`#${filterId}`).click();
         await page.locator(`.multi-select__option[data-value="${value}"]`).click();
