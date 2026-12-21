@@ -86,6 +86,18 @@ export interface TrashData {
   tasks: TrashTaskItem[];
 }
 
+export interface ProjectComment {
+  id: string;
+  projectId: string;
+  authorId: string;
+  authorName: string;
+  authorLogin: string;
+  text: string;
+  attachmentUrl: string;
+  attachmentName: string;
+  createdAt: string;
+}
+
 export const NOTIFICATION_TYPE_LABELS: Record<string, string> = {
   project: 'Проекты',
   task: 'Задачи',
@@ -342,6 +354,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'project.owner_transferred': 'Передача прав автора',
   'project.deleted': 'Перемещение проекта в корзину',
   'project.restored': 'Восстановление проекта',
+  'project.comment_added': 'Комментарий к проекту',
+  'project.comment_deleted': 'Удаление комментария',
   'task.created': 'Создание задачи',
   'task.updated': 'Изменение задачи',
   'task.deleted': 'Перемещение задачи в корзину',
@@ -355,6 +369,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'mail.test_failed': 'Ошибка теста почты',
   'mail.outbox_retried': 'Повтор очереди писем',
   'mail.outbox_failed': 'Письмо не отправлено',
+  'report.sent': 'Плановый отчёт',
   'server.error': 'Ошибка сервера',
   'maintenance.sqlite': 'Обслуживание SQLite',
   'maintenance.sqlite_failed': 'Ошибка обслуживания SQLite',
@@ -555,6 +570,53 @@ export async function fetchProjectHistory(
     `${apiProjectActionPath(projectId, 'history')}?limit=${limit}&offset=${offset}`,
     undefined,
     { trackRevision: false },
+  );
+}
+
+export async function fetchProjectComments(projectId: string): Promise<ProjectComment[]> {
+  const data = await apiRequest<{ comments: ProjectComment[] }>(
+    apiProjectActionPath(projectId, 'comments'),
+    undefined,
+    { trackRevision: false },
+  );
+  return data.comments;
+}
+
+export type BulkTaskAction = 'complete' | 'reopen' | 'set-end-date' | 'set-assignees' | 'delete';
+
+export async function bulkUpdateTasks(
+  projectId: string,
+  expectedVersion: number,
+  payload: {
+    action: BulkTaskAction;
+    taskIds: string[];
+    endDate?: string;
+    assigneeIds?: string[];
+  },
+): Promise<ProjectRecord> {
+  const result = await apiRequest<{ project: ProjectRecord }>(
+    `${apiProjectActionPath(projectId, 'tasks')}/bulk`,
+    { method: 'POST', body: JSON.stringify({ expectedVersion, ...payload }) },
+  );
+  clearSyncNotice();
+  return result.project;
+}
+
+export async function createProjectComment(
+  projectId: string,
+  input: { text: string; attachmentUrl?: string; attachmentName?: string },
+): Promise<ProjectComment> {
+  const data = await apiRequest<{ comment: ProjectComment }>(
+    apiProjectActionPath(projectId, 'comments'),
+    { method: 'POST', body: JSON.stringify(input) },
+  );
+  return data.comment;
+}
+
+export async function deleteProjectComment(projectId: string, commentId: string): Promise<void> {
+  await apiRequest(
+    `${apiProjectActionPath(projectId, 'comments')}/${encodeURIComponent(commentId)}`,
+    { method: 'DELETE' },
   );
 }
 

@@ -106,6 +106,14 @@ export function ShieldIcon(props: IconProps) {
   );
 }
 
+export function PaperclipIcon(props: IconProps) {
+  return (
+    <IconBase {...props}>
+      <path d="m8.2 12.8 6.1-6.1a3 3 0 0 1 4.2 4.2l-7.4 7.4a4.5 4.5 0 0 1-6.4-6.4l7.1-7.1a2.4 2.4 0 0 1 3.4 3.4l-6.5 6.5a1.2 1.2 0 0 1-1.7-1.7l5.9-5.9" />
+    </IconBase>
+  );
+}
+
 export function MailIcon(props: IconProps) {
   return (
     <IconBase {...props}>

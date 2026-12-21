@@ -262,6 +262,24 @@ export function openDatabase(dbPath) {
         addColumnIfMissing('tasks', 'deleted_by', "TEXT NOT NULL DEFAULT ''");
       },
     },
+    {
+      version: 7,
+      name: 'project_comments',
+      up: () =>
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS project_comments (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+            author_id TEXT NOT NULL,
+            text TEXT NOT NULL,
+            attachment_url TEXT NOT NULL DEFAULT '',
+            attachment_name TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL
+          );
+          CREATE INDEX IF NOT EXISTS idx_project_comments_project
+            ON project_comments(project_id, created_at ASC, id ASC);
+        `),
+    },
   ];
 
   const appliedVersions = new Set(
@@ -352,6 +370,17 @@ export function openDatabase(dbPath) {
     deleteFilterPreset: db.prepare('DELETE FROM filter_presets WHERE id = ? AND user_id = ?'),
     countFilterPresetsByUser: db.prepare(
       'SELECT COUNT(*) AS count FROM filter_presets WHERE user_id = ?',
+    ),
+    listProjectComments: db.prepare(
+      'SELECT * FROM project_comments WHERE project_id = ? ORDER BY created_at ASC, id ASC',
+    ),
+    getProjectComment: db.prepare('SELECT * FROM project_comments WHERE id = ? AND project_id = ?'),
+    insertProjectComment: db.prepare(`
+      INSERT INTO project_comments (id, project_id, author_id, text, attachment_url, attachment_name, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `),
+    deleteProjectComment: db.prepare(
+      'DELETE FROM project_comments WHERE id = ? AND project_id = ?',
     ),
 
     insertAudit: db.prepare(`

@@ -13,6 +13,8 @@ import { type AccountOption, getAccountDisplayName, ROLE_LABELS, type Session } 
 import {
   ApiError,
   type AppNotification,
+  type BulkTaskAction,
+  bulkUpdateTasks,
   completeProject,
   createFilterPreset,
   createProject,
@@ -45,13 +47,14 @@ import {
   toLocalIsoDate,
   type WorkStatus,
 } from '../lib/projectsStore';
+import { buildProjectsCsv } from '../lib/csvExport';
 import { getRoleCapabilities } from '../lib/permissions';
 import { DASHBOARD_PATH, navigate, projectPath } from '../lib/routing';
 import { showSyncNotice } from '../lib/sync';
 import { parseWorkspaceFilters, serializeWorkspaceFilters } from '../lib/workspaceFilters';
 import { AppHeader } from './AppHeader';
 import { FilterPresetModal } from './FilterPresetModal';
-import { PlusIcon, PrintIcon, UserIcon } from './icons';
+import { DownloadIcon, PlusIcon, PrintIcon, UserIcon } from './icons';
 import { ConfirmDialog } from './Modal';
 import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
 import { MyDashboard } from './MyDashboard';
@@ -351,6 +354,19 @@ export function Workspace({
       setPresetError(error instanceof Error ? error.message : 'Не удалось удалить фильтр');
     }
   };
+  const handleExportCsv = () => {
+    if (visibleProjects.length === 0) return;
+    const csv = buildProjectsCsv(visibleProjects, directions, accounts, todayAnchor, todayIso);
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `showcase-projects-${todayIso}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
   const handlePrintReport = () => {
     if (visibleProjects.length === 0) return;
     const previousTitle = document.title;
@@ -488,6 +504,23 @@ export function Workspace({
         return 'Сессия истекла. Войдите снова.';
       }
       return error instanceof Error ? error.message : 'Не удалось передать права владения';
+    }
+  };
+
+  const handleBulkTasks = async (payload: {
+    action: BulkTaskAction;
+    taskIds: string[];
+    endDate?: string;
+    assigneeIds?: string[];
+  }): Promise<boolean> => {
+    if (!selectedProject) return false;
+    try {
+      const updated = await bulkUpdateTasks(selectedProject.id, selectedProject.version, payload);
+      replaceProject(updated);
+      return true;
+    } catch (error) {
+      handleMutationError(error);
+      return false;
     }
   };
 
@@ -633,6 +666,7 @@ export function Workspace({
               setConfirm({ kind: 'task', projectId: selectedProject.id, task })
             }
             onToggleTask={handleToggleTask}
+            onBulkTasks={handleBulkTasks}
           />
         ) : routeDashboard ? (
           <MyDashboard
@@ -687,6 +721,16 @@ export function Workspace({
                 >
                   <UserIcon />
                   <span>Мои проекты и задачи</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost board-export-button"
+                  onClick={handleExportCsv}
+                  disabled={visibleProjects.length === 0}
+                  title="Скачать выбранные проекты и задачи в CSV для Excel"
+                >
+                  <DownloadIcon />
+                  <span>Экспорт CSV</span>
                 </button>
                 <button
                   type="button"

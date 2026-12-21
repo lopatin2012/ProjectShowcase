@@ -25,6 +25,134 @@ export function TasksRoutes(ctx) {
     writeAudit,
   } = ctx;
   return async function handleTasksRoutes(req, res, _url, method, pathname) {
+    const projectTasksBulkMatch = pathname.match(/^\/api\/projects\/([^/]+)\/tasks\/bulk$/);
+    if (projectTasksBulkMatch && method === 'POST') {
+      const auth = requireAuth(req);
+      const projectId = decodeURIComponent(projectTasksBulkMatch[1]);
+      const project = getProject(projectId);
+      if (!project) throw httpError(404, 'Проект не найден');
+      const body = await readJsonBody(req);
+      requireExpectedVersion(body.expectedVersion, project.version, { currentProject: project });
+      const canManageProject =
+        isAdmin(auth.user) ||
+        hasCapability(auth.user, 'manageAnyProject') ||
+        project.ownerId === auth.user.id;
+      if (!canManageProject) {
+        throw httpError(
+          403,
+          'Массово изменять задачи может автор проекта, начальник подразделения или администратор',
+        );
+      }
+      const action = typeof body.action === 'string' ? body.action : '';
+      if (!['complete', 'reopen', 'set-end-date', 'set-assignees', 'delete'].includes(action)) {
+        throw httpError(400, 'Неизвестное массовое действие');
+      }
+      if (action === 'delete' && !hasCapability(auth.user, 'deleteTask')) {
+        throw httpError(403, 'Недостаточно прав для удаления задач');
+      }
+      const taskIds = Array.isArray(body.taskIds)
+        ? [...new Set(body.taskIds.filter((id) => typeof id === 'string' && id.trim()))].slice(
+            0,
+            500,
+          )
+        : [];
+      if (taskIds.length === 0) throw httpError(400, 'Выберите задачи');
+      const taskMap = flattenProjectTasks(project.tasks);
+      const selected = taskIds.map((id) => taskMap.get(id)?.task ?? null).filter(Boolean);
+      if (selected.length === 0) throw httpError(400, 'Выбранные задачи не найдены');
+
+      let updated;
+      if (action === 'delete') {
+        withTransaction(() => {
+          const deletedAt = nowIso();
+          for (const task of selected) {
+            statements.softDeleteTaskSubtree.run(
+              task.id,
+              projectId,
+              projectId,
+              deletedAt,
+              auth.user.id,
+              deletedAt,
+            );
+          }
+          bumpProjectVersion(projectId);
+          bumpRevision('projects_revision');
+          writeAudit(req, {
+            actor: auth.user,
+            action: 'task.bulk_deleted',
+            entityType: 'project',
+            entityId: projectId,
+            entityName: project.name,
+            summary: `В проекте «${project.name}» перемещено в корзину задач: ${selected.length}`,
+            details: { projectId, taskIds: selected.map((task) => task.id) },
+          });
+          updated = getProject(projectId);
+        });
+      } else {
+        let endDate = '';
+        let assigneeIds = [];
+        if (action === 'set-end-date') {
+          endDate = typeof body.endDate === 'string' ? body.endDate.trim() : '';
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+            throw httpError(400, 'Укажите новый срок выполнения задач');
+          }
+          if (selected.some((task) => endDate < task.startDate)) {
+            throw httpError(400, 'Новый срок не может быть раньше даты начала задачи');
+          }
+        }
+        if (action === 'set-assignees') {
+          assigneeIds = Array.isArray(body.assigneeIds)
+            ? [
+                ...new Set(body.assigneeIds.filter((id) => typeof id === 'string' && id.trim())),
+              ].slice(0, 50)
+            : [];
+          const notMember = assigneeIds.find((id) => !project.memberIds.includes(id));
+          if (notMember) {
+            throw httpError(400, 'Исполнителями могут быть только участники проекта');
+          }
+        }
+        withTransaction(() => {
+          for (const task of selected) {
+            const nextTask = {
+              ...task,
+              completed:
+                action === 'complete' ? true : action === 'reopen' ? false : task.completed,
+              endDate: action === 'set-end-date' ? endDate : task.endDate,
+              assigneeIds: action === 'set-assignees' ? assigneeIds : task.assigneeIds,
+              assigneeId: action === 'set-assignees' ? (assigneeIds[0] ?? null) : task.assigneeId,
+            };
+            if (
+              nextTask.completed !== task.completed ||
+              nextTask.endDate !== task.endDate ||
+              JSON.stringify(nextTask.assigneeIds) !== JSON.stringify(task.assigneeIds)
+            ) {
+              updateTaskRecord(projectId, task, nextTask);
+            }
+          }
+          bumpProjectVersion(projectId);
+          bumpRevision('projects_revision');
+          writeAudit(req, {
+            actor: auth.user,
+            action: 'task.bulk_updated',
+            entityType: 'project',
+            entityId: projectId,
+            entityName: project.name,
+            summary: `Массовое изменение задач в проекте «${project.name}» (${action}, задач: ${selected.length})`,
+            details: {
+              projectId,
+              action,
+              taskIds: selected.map((task) => task.id),
+              endDate,
+              assigneeIds,
+            },
+          });
+          updated = getProject(projectId);
+        });
+      }
+      sendJson(res, 200, { project: updated, revision: getRevisions() });
+      return;
+    }
+
     const projectTasksMatch = pathname.match(/^\/api\/projects\/([^/]+)\/tasks$/);
     if (projectTasksMatch && method === 'POST') {
       const auth = requireAuth(req);

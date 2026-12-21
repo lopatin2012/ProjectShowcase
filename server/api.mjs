@@ -11,6 +11,7 @@ import { ROLE_CAPABILITIES } from './roles.mjs';
 import { AdminRoutes } from './routes/admin.mjs';
 import { AuthRoutes } from './routes/auth.mjs';
 import { BackupRoutes } from './routes/backup.mjs';
+import { CommentsRoutes } from './routes/comments.mjs';
 import { DirectionsRoutes } from './routes/directions.mjs';
 import { NotificationsRoutes } from './routes/notifications.mjs';
 import { ProjectsRoutes } from './routes/projects.mjs';
@@ -23,6 +24,7 @@ import { createMailService } from './services/mail.mjs';
 import { createMaintenanceService, envNumber } from './services/maintenance.mjs';
 import { createNotificationService, NOTIFICATIONS_LIMIT } from './services/notifications.mjs';
 import { createProjectStore } from './services/projects.mjs';
+import { createReportsService } from './services/reports.mjs';
 import { createStateService } from './services/state.mjs';
 
 const AUDIT_LOG_LIMIT = 10000;
@@ -147,6 +149,11 @@ export function createApiMiddleware(options = {}) {
 
   const authService = createAuthService({ statements, proxyConfig });
 
+  const reportsService = createReportsService({
+    loadAllProjects: projectStore.loadAllProjects,
+    writeAudit,
+  });
+
   const ctx = {
     db,
     dbPath,
@@ -241,6 +248,17 @@ export function createApiMiddleware(options = {}) {
   const sqliteMaintenanceTimer = setInterval(runMaintenanceSafely, sqliteMaintenanceIntervalMs);
   sqliteMaintenanceTimer.unref?.();
 
+  const reportIntervalMs = Math.max(
+    60 * 1000,
+    envNumber('REPORT_INTERVAL_MS', 7 * 24 * 60 * 60 * 1000),
+  );
+  const reportTimer = setInterval(() => {
+    void reportsService.sendPortfolioReport().catch((error) => {
+      console.error('[report] ошибка отправки отчёта:', error);
+    });
+  }, reportIntervalMs);
+  reportTimer.unref?.();
+
   const routeHandlers = [
     AuthRoutes(ctx),
     UsersRoutes(ctx),
@@ -251,6 +269,7 @@ export function createApiMiddleware(options = {}) {
     BackupRoutes(ctx),
     ProjectsRoutes(ctx),
     TasksRoutes(ctx),
+    CommentsRoutes(ctx),
     DirectionsRoutes(ctx),
   ];
 
@@ -421,6 +440,7 @@ export function createApiMiddleware(options = {}) {
     clearInterval(digestTimer);
     clearTimeout(sqliteMaintenanceFirstTimer);
     clearInterval(sqliteMaintenanceTimer);
+    clearInterval(reportTimer);
     db.close();
   };
   middleware.db = db;
@@ -430,5 +450,7 @@ export function createApiMiddleware(options = {}) {
   middleware.generateDeadlineReminders = generateDeadlineReminders;
   middleware.metrics = getSystemMetrics;
   middleware.runSqliteMaintenance = runSqliteMaintenance;
+  middleware.buildPortfolioReport = reportsService.buildPortfolioReport;
+  middleware.sendPortfolioReport = reportsService.sendPortfolioReport;
   return middleware;
 }

@@ -17,6 +17,116 @@ function projectPayload(directionId, overrides = {}) {
   };
 }
 
+test('project comments with attachments and bulk task operations work', async () => {
+  const api = await startApiServer();
+  try {
+    const admin = await api.login('admin', 'admin');
+    const ivan = await createUser(api, admin.cookie, { login: 'ivan', password: 'ivanpass1' });
+    const ivanId = ivan.data.user.id;
+    const direction = await createDirection(api, admin.cookie);
+    const projectResponse = await api.request('/api/projects', {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: projectPayload(direction.data.direction.id, {
+        name: 'Проект обсуждений',
+        memberIds: ['admin', ivanId],
+      }),
+    });
+    const project = projectResponse.data.project;
+
+    const invalidComment = await api.request(`/api/projects/${project.id}/comments`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: { text: 'Ссылка', attachmentUrl: 'javascript:alert(1)' },
+    });
+    assert.equal(invalidComment.status, 400);
+    const comment = await api.request(`/api/projects/${project.id}/comments`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: {
+        text: 'Ссылка на техзадание',
+        attachmentUrl: 'https://example.com/spec.pdf',
+        attachmentName: 'Техзадание.pdf',
+      },
+    });
+    assert.equal(comment.status, 201);
+    assert.equal(comment.data.comment.authorId, 'admin');
+    assert.equal(comment.data.comment.attachmentName, 'Техзадание.pdf');
+    const comments = await api.request(`/api/projects/${project.id}/comments`, {
+      cookie: admin.cookie,
+    });
+    assert.equal(comments.status, 200);
+    assert.equal(comments.data.comments.length, 1);
+    assert.equal(
+      (
+        await api.request(`/api/projects/${project.id}/comments/${comment.data.comment.id}`, {
+          method: 'DELETE',
+          cookie: admin.cookie,
+        })
+      ).status,
+      200,
+    );
+
+    let version = project.version;
+    const taskIds = [];
+    for (let index = 1; index <= 2; index += 1) {
+      const created = await api.request(`/api/projects/${project.id}/tasks`, {
+        method: 'POST',
+        cookie: admin.cookie,
+        body: {
+          expectedVersion: version,
+          parentTaskId: null,
+          task: {
+            title: `Задача ${index}`,
+            description: '',
+            baseCost: 2,
+            startDate: addDays(-1),
+            endDate: addDays(3),
+            completed: false,
+            assigneeIds: [],
+          },
+        },
+      });
+      assert.equal(created.status, 201);
+      taskIds.push(created.data.project.tasks.at(-1).id);
+      version = created.data.project.version;
+    }
+    const complete = await api.request(`/api/projects/${project.id}/tasks/bulk`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: { expectedVersion: version, taskIds, action: 'complete' },
+    });
+    assert.equal(complete.status, 200);
+    assert.ok(complete.data.project.tasks.every((task) => task.completed));
+    version = complete.data.project.version;
+    const assign = await api.request(`/api/projects/${project.id}/tasks/bulk`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: { expectedVersion: version, taskIds, action: 'set-assignees', assigneeIds: [ivanId] },
+    });
+    assert.equal(assign.status, 200);
+    assert.ok(assign.data.project.tasks.every((task) => task.assigneeIds.includes(ivanId)));
+    version = assign.data.project.version;
+    const bulkDelete = await api.request(`/api/projects/${project.id}/tasks/bulk`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: { expectedVersion: version, taskIds, action: 'delete' },
+    });
+    assert.equal(bulkDelete.status, 200);
+    assert.equal(bulkDelete.data.project.tasks.length, 0);
+    const trash = await api.request('/api/admin/trash', { cookie: admin.cookie });
+    assert.equal(trash.data.tasks.length, 2);
+    const report = api.middleware.buildPortfolioReport(new Date());
+    assert.ok(report.totals.projects >= 1);
+    assert.match(report.subject, /сводка портфеля/);
+    assert.match(report.text, /Всего проектов/);
+    assert.match(report.html, /Витрина проектов/);
+    assert.equal(await api.middleware.sendPortfolioReport(), 0);
+  } finally {
+    await api.close();
+  }
+});
+
 test('filter presets are stored per user, validated and isolated', async () => {
   const api = await startApiServer();
   try {

@@ -33,6 +33,8 @@ interface TaskTreeProps {
   onEditTask: (task: TaskRecord) => void;
   onDeleteTask: (task: TaskRecord) => void;
   onToggleTask: (taskId: string) => void;
+  selectedTaskIds?: ReadonlySet<string>;
+  onToggleTaskSelection?: (taskId: string) => void;
 }
 
 export function TaskTree({
@@ -48,6 +50,8 @@ export function TaskTree({
   onEditTask,
   onDeleteTask,
   onToggleTask,
+  selectedTaskIds,
+  onToggleTaskSelection,
 }: TaskTreeProps) {
   const todayIso = toLocalIsoDate();
 
@@ -69,6 +73,8 @@ export function TaskTree({
           onEditTask={onEditTask}
           onDeleteTask={onDeleteTask}
           onToggleTask={onToggleTask}
+          selectedTaskIds={selectedTaskIds}
+          onToggleTaskSelection={onToggleTaskSelection}
         />
       ))}
     </ul>
@@ -89,6 +95,8 @@ interface TaskNodeProps {
   onEditTask: (task: TaskRecord) => void;
   onDeleteTask: (task: TaskRecord) => void;
   onToggleTask: (taskId: string) => void;
+  selectedTaskIds?: ReadonlySet<string>;
+  onToggleTaskSelection?: (taskId: string) => void;
 }
 
 function TaskNode({
@@ -105,6 +113,8 @@ function TaskNode({
   onEditTask,
   onDeleteTask,
   onToggleTask,
+  selectedTaskIds,
+  onToggleTaskSelection,
 }: TaskNodeProps) {
   const [collapsed, setCollapsed] = useState(false);
   const hasChildren = task.children.length > 0;
@@ -147,6 +157,19 @@ function TaskNode({
         }`}
       >
         <div className="task-card__main">
+          {onToggleTaskSelection ? (
+            <label className="task-select" title="Выбрать задачу">
+              <input
+                type="checkbox"
+                checked={selectedTaskIds?.has(task.id) ?? false}
+                onChange={() => onToggleTaskSelection(task.id)}
+                aria-label={`Выбрать задачу «${task.title}»`}
+              />
+              <span className="task-select__box" aria-hidden="true">
+                <CheckIcon />
+              </span>
+            </label>
+          ) : null}
           {hasChildren ? (
             <button
               type="button"
@@ -289,6 +312,8 @@ function TaskNode({
               onEditTask={onEditTask}
               onDeleteTask={onDeleteTask}
               onToggleTask={onToggleTask}
+              selectedTaskIds={selectedTaskIds}
+              onToggleTaskSelection={onToggleTaskSelection}
             />
           ))}
         </ul>

@@ -776,6 +776,26 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 18 (комментарии/вложения, массовые задачи, CSV и плановый отчёт):**
+  - Миграция 7 `project_comments` (id, project_id FK cascade, author_id, text, attachment_url,
+    attachment_name, created_at). `server/routes/comments.mjs`: `GET|POST /api/projects/:id/comments`,
+    `DELETE .../comments/:commentId` (автор/админ/manageAnyProject); URL вложения только http/https;
+    уведомление участникам, аудит `project.comment_added/deleted`. UI `ProjectComments.tsx` на
+    странице проекта (лента, форма, ссылка-вложение, удаление), стили в `workspace-productivity.css`.
+  - `POST /api/projects/:id/tasks/bulk` в `server/routes/tasks.mjs`: действия
+    `complete|reopen|set-end-date|set-assignees|delete`, права автора/начальника/админа (delete —
+    также `deleteTask`), валидация срока и участников, аудит `task.bulk_updated`/`task.bulk_deleted`;
+    UI в `ProjectDetail`: чекбоксы `.task-select` в `TaskTree`, `.task-bulk-bar` (завершить,
+    возобновить, `DatePicker` нового срока, мультивыбор исполнителей, «В корзину» с
+    подтверждением), `Workspace.handleBulkTasks` → `bulkUpdateTasks`.
+  - Экспорт CSV: `src/lib/csvExport.ts` (`buildProjectsCsv` — строки проектов/задач, `;`, BOM,
+    экранирование), кнопка «Экспорт CSV» на витрине (использует текущие фильтры/период).
+  - Плановый отчёт: `server/services/reports.mjs` (`buildPortfolioReport`, `sendPortfolioReport`
+    через `sendMail`; таймер `REPORT_INTERVAL_MS` по умолчанию 7 дней, получатели
+    `REPORT_EMAIL_TO`/`ALERT_EMAIL_TO`, аудит `report.sent`; `middleware.buildPortfolioReport`,
+    `middleware.sendPortfolioReport`), `.env.example` дополнен.
+  - Тесты: серверный `productivity.test.mjs` (комментарии, bulk-действия, отчёт), unit
+    `csvExport.test.mjs`, E2E `comments-bulk.test.mjs`; visual baseline обновлён.
 - **Итерация 17 (личный кабинет и календарь сроков):**
   - `src/lib/routing.ts`: `isDashboardPath`, `DASHBOARD_PATH='/dashboard'`; App пропускает
     `/dashboard` как известный маршрут, передаёт `routeDashboard` в `Workspace`; Workspace

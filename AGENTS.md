@@ -44,10 +44,10 @@
 - Данные хранятся в нормализованных таблицах SQLite (`projects`, `project_members`, `tasks`,
   `task_assignees`, `directions`, `app_meta` + `users`, `sessions`, `login_attempts`);
   `app_state` — только для одноразовой миграции старых JSON/паролей, затем очищается.
-  Версии схемы — в `schema_migrations` (миграции 1–6 в `server/database.mjs`: `initial_schema`,
+  Версии схемы — в `schema_migrations` (миграции 1–7 в `server/database.mjs`: `initial_schema`,
   `users_email`, `email_outbox_retry_and_html`, `notification_preferences_digest`, `filter_presets`,
-  `soft_delete_projects_and_tasks`; `openDatabase` возвращает `schemaVersion`; он же в
-  `/api/admin/metrics` → `db.schemaVersion`). `projects`/`tasks` имеют `deleted_at`/`deleted_by`
+  `soft_delete_projects_and_tasks`, `project_comments`; `openDatabase` возвращает `schemaVersion`;
+  он же в `/api/admin/metrics` → `db.schemaVersion`). `projects`/`tasks` имеют `deleted_at`/`deleted_by`
   (корзина), персональные фильтры — таблица `filter_presets(user_id,name,filters,created_at...)`.
   Клиент НЕ использует localStorage для данных (только `remembered-login`); `persistence.ts` удалён.
   Общие константы/пути/типы API — `shared/api-contracts.ts` (импортируют и клиент, и сервер).
@@ -74,7 +74,15 @@
   `GET /api/projects/:id/history` (аудит проекта + задач с `details.projectId`); корзина
   администратора `GET /api/admin/trash`, `POST /api/admin/trash/projects/:id/restore`,
   `POST /api/admin/trash/tasks/:id/restore`; `DELETE` проекта/задачи — мягкое удаление
-  (`deleted_at/deleted_by`, задачи поддеревом через recursive CTE). Минимальная длина новых паролей — 8 (`MIN_PASSWORD_LENGTH` в
+  (`deleted_at/deleted_by`, задачи поддеревом через recursive CTE). Комментарии проекта:
+  `GET|POST /api/projects/:id/comments`, `DELETE /api/projects/:id/comments/:commentId`
+  (`server/routes/comments.mjs`, ссылка вложения только http/https). Массовые действия с задачами:
+  `POST /api/projects/:id/tasks/bulk` (`complete|reopen|set-end-date|set-assignees|delete`,
+  автор/начальник/админ, delete требует `deleteTask`). Плановый отчёт: `server/services/reports.mjs`
+  (`buildPortfolioReport`, `sendPortfolioReport`, таймер `REPORT_INTERVAL_MS`, получатели
+  `REPORT_EMAIL_TO`). Экспорт CSV на клиенте — `src/lib/csvExport.ts` (`buildProjectsCsv`,
+  кнопка «Экспорт CSV» на витрине).
+  Минимальная длина новых паролей — 8 (`MIN_PASSWORD_LENGTH` в
   `security.mjs`: создание/смена/сброс; вход старых коротких паролей работает); сброс пароля
   пользователя — `PATCH /api/users/:id` с `password` (сессии пользователя удаляются); `login`/`me`
   возвращают `isDefaultAdminPassword` для предупреждения `.db-banner--warning`.
@@ -281,7 +289,8 @@
   `sync-conflict-test.mjs`, `password-backup-test.mjs`. `dist/` — артефакт сборки.
   Дополнительные автотесты: `tests/server/api-contracts.test.mjs`, `schema-migrations.test.mjs`,
   `load.test.mjs`, `productivity.test.mjs`; `tests/unit/projectsLoad.test.mjs`; E2E `routing.test.mjs`,
-  `productivity.test.mjs`, `dashboard.test.mjs`, `accessibility.test.mjs`, `mobile.test.mjs`, `visual.test.mjs` (эталоны
+  `productivity.test.mjs`, `dashboard.test.mjs`, `comments-bulk.test.mjs`, `accessibility.test.mjs`,
+  `mobile.test.mjs`, `visual.test.mjs` (эталоны
   `tests/e2e/visual-baselines.json`; обновление — `UPDATE_VISUAL_BASELINES=1 npm run test:e2e`).
   Проверка контрактов/миграций/нагрузки входит в `npm test`, остальные E2E — в `test:e2e`.
 - CSP standalone-сервера: `font-src 'self' data:` — Vite инлайнит часть шрифтов как `data:`; не

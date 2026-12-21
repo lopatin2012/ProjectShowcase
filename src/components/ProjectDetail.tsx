@@ -6,6 +6,7 @@ import {
   getPeriodLabel,
 } from '../data/projects';
 import { type AccountOption, getAccountDisplayName, ROLE_LABELS } from '../lib/auth';
+import type { BulkTaskAction } from '../lib/dataApi';
 import { type DirectionRecord, getDirectionAccent } from '../lib/directionsStore';
 import {
   countTasks,
@@ -27,7 +28,10 @@ import {
   TransferIcon,
   TrashIcon,
 } from './icons';
+import { DatePicker } from './DatePicker';
 import { MultiSelectFilter, type MultiSelectOption } from './MultiSelectFilter';
+import { ConfirmDialog } from './Modal';
+import { ProjectComments } from './ProjectComments';
 import { ProjectHistory } from './ProjectHistory';
 import { TaskTree } from './TaskTree';
 import { UserAvatar } from './UserAvatar';
@@ -59,6 +63,12 @@ interface ProjectDetailProps {
   onEditTask: (task: TaskRecord) => void;
   onDeleteTask: (task: TaskRecord) => void;
   onToggleTask: (taskId: string) => void;
+  onBulkTasks: (payload: {
+    action: BulkTaskAction;
+    taskIds: string[];
+    endDate?: string;
+    assigneeIds?: string[];
+  }) => Promise<boolean>;
 }
 
 export function ProjectDetail({
@@ -82,6 +92,7 @@ export function ProjectDetail({
   onEditTask,
   onDeleteTask,
   onToggleTask,
+  onBulkTasks,
 }: ProjectDetailProps) {
   const period = getPeriodLabel(project);
   const duration = formatDurationLabel(getDurationDays(project, todayAnchor));
@@ -96,6 +107,11 @@ export function ProjectDetail({
   const [taskQuery, setTaskQuery] = useState('');
   const [taskStatusFilters, setTaskStatusFilters] = useState<WorkStatus[]>([]);
   const [taskAssigneeFilters, setTaskAssigneeFilters] = useState<string[]>([]);
+  const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(() => new Set());
+  const [bulkEndDate, setBulkEndDate] = useState('');
+  const [bulkAssigneeIds, setBulkAssigneeIds] = useState<string[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkConfirmDelete, setBulkConfirmDelete] = useState(false);
   const hasTaskFilters =
     Boolean(taskQuery.trim()) || taskStatusFilters.length > 0 || taskAssigneeFilters.length > 0;
   const taskAssigneeOptions = useMemo<MultiSelectOption[]>(
@@ -128,7 +144,43 @@ export function ProjectDetail({
   };
   useEffect(() => {
     resetTaskFilters();
+    setSelectedTaskIds(new Set());
+    setBulkEndDate('');
+    setBulkAssigneeIds([]);
   }, [project.id]);
+  const bulkAssigneeOptions = useMemo<MultiSelectOption[]>(
+    () =>
+      accounts
+        .filter((account) => project.memberIds.includes(account.id))
+        .map((account) => ({
+          value: account.id,
+          label: getAccountDisplayName(account),
+          hint: `${account.login} · ${ROLE_LABELS[account.role]}`,
+        })),
+    [accounts, project.memberIds],
+  );
+  const toggleTaskSelection = (taskId: string) => {
+    setSelectedTaskIds((current) => {
+      const next = new Set(current);
+      if (next.has(taskId)) next.delete(taskId);
+      else next.add(taskId);
+      return next;
+    });
+  };
+  const runBulkAction = async (
+    action: BulkTaskAction,
+    extra: { endDate?: string; assigneeIds?: string[] } = {},
+  ) => {
+    if (selectedTaskIds.size === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    const ok = await onBulkTasks({ action, taskIds: [...selectedTaskIds], ...extra });
+    if (ok) {
+      setSelectedTaskIds(new Set());
+      setBulkEndDate('');
+      setBulkAssigneeIds([]);
+    }
+    setBulkBusy(false);
+  };
   const owner = accounts.find((account) => account.id === project.ownerId) ?? null;
   const members = accounts.filter(
     (account) => project.memberIds.includes(account.id) && account.id !== project.ownerId,
@@ -374,6 +426,88 @@ export function ProjectDetail({
           </div>
         ) : null}
 
+        {canManageProject && selectedTaskIds.size > 0 ? (
+          <div className="task-bulk-bar" role="region" aria-label="Массовые действия с задачами">
+            <div className="task-bulk-bar__info">
+              <strong>Выбрано: {selectedTaskIds.size}</strong>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => setSelectedTaskIds(new Set())}
+                disabled={bulkBusy}
+              >
+                Снять выбор
+              </button>
+            </div>
+            <div className="task-bulk-bar__actions">
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => void runBulkAction('complete')}
+                disabled={bulkBusy}
+              >
+                Завершить
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                onClick={() => void runBulkAction('reopen')}
+                disabled={bulkBusy}
+              >
+                Возобновить
+              </button>
+              <div className="task-bulk-bar__group">
+                <DatePicker
+                  id="bulk-task-end-date"
+                  value={bulkEndDate}
+                  onChange={setBulkEndDate}
+                  placeholder="Новый срок"
+                  dialogLabel="Новый срок задач"
+                />
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => void runBulkAction('set-end-date', { endDate: bulkEndDate })}
+                  disabled={bulkBusy || !bulkEndDate}
+                >
+                  Перенести срок
+                </button>
+              </div>
+              <div className="task-bulk-bar__group task-bulk-bar__group--assignees">
+                <MultiSelectFilter
+                  id="bulk-task-assignees"
+                  label="Исполнители"
+                  allLabel="Не выбраны"
+                  selectedNoun="Исполнители"
+                  options={bulkAssigneeOptions}
+                  selected={bulkAssigneeIds}
+                  onChange={setBulkAssigneeIds}
+                />
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() =>
+                    void runBulkAction('set-assignees', { assigneeIds: bulkAssigneeIds })
+                  }
+                  disabled={bulkBusy || bulkAssigneeIds.length === 0}
+                >
+                  Назначить
+                </button>
+              </div>
+              {canDeleteTasks ? (
+                <button
+                  type="button"
+                  className="btn btn--danger-ghost btn--sm"
+                  onClick={() => setBulkConfirmDelete(true)}
+                  disabled={bulkBusy}
+                >
+                  В корзину
+                </button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
         {totalTasks === 0 ? (
           <div className="tasks-empty">
             <span className="tasks-empty__icon" aria-hidden="true">
@@ -409,11 +543,39 @@ export function ProjectDetail({
             onEditTask={onEditTask}
             onDeleteTask={onDeleteTask}
             onToggleTask={onToggleTask}
+            selectedTaskIds={selectedTaskIds}
+            onToggleTaskSelection={canManageProject ? toggleTaskSelection : undefined}
           />
         )}
       </section>
 
+      <ProjectComments
+        key={`comments-${project.id}`}
+        projectId={project.id}
+        viewerId={viewerId}
+        viewerIsAdmin={viewerIsAdmin}
+        viewerCanManageAnyProject={canManageAnyProject}
+      />
+
       <ProjectHistory key={project.id} projectId={project.id} />
+
+      {bulkConfirmDelete ? (
+        <ConfirmDialog
+          title="Переместить выбранные задачи в корзину?"
+          message={
+            <>
+              Выбранные задачи ({selectedTaskIds.size}) и их подзадачи будут перемещены в корзину.
+              Восстановить их можно в разделе «Админка» → «Корзина».
+            </>
+          }
+          confirmLabel="В корзину"
+          onConfirm={() => {
+            setBulkConfirmDelete(false);
+            void runBulkAction('delete');
+          }}
+          onCancel={() => setBulkConfirmDelete(false)}
+        />
+      ) : null}
     </div>
   );
 }

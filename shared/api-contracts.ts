@@ -47,7 +47,7 @@ export function apiProjectPath(projectId: string): string {
 
 export function apiProjectActionPath(
   projectId: string,
-  action: 'complete' | 'reopen' | 'transfer-owner' | 'tasks' | 'history',
+  action: 'complete' | 'reopen' | 'transfer-owner' | 'tasks' | 'history' | 'comments',
 ): string {
   return `${apiProjectPath(projectId)}/${action}`;
 }

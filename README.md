@@ -37,6 +37,16 @@
   открывает сводку: проекты, где вы автор; ваши задачи с разделением на просроченные, ближайшие
   7 дней, остальные активные и завершённые; активные задачи без исполнителя в ваших проектах;
   календарь дедлайнов проектов и задач по месяцам с переходом к проекту по клику на событие.
+- **Комментарии и вложения:** на странице проекта есть обсуждение с текстом комментария и
+  необязательной ссылкой на документ/файл (`http://`/`https://`) с названием; автор комментария,
+  автор проекта, начальник подразделения или администратор могут удалить комментарий.
+- **Массовые действия с задачами:** в проекте можно отметить чекбоксами несколько задач и массово
+  завершить/возобновить, перенести срок (календарь), назначить исполнителей или переместить в
+  корзину (с подтверждением).
+- **Экспорт CSV и плановый отчёт:** кнопка «Экспорт CSV» выгружает выбранные фильтрами проекты и
+  задачи (CSV с BOM и `;` — открывается в Excel). Сервер умеет раз в `REPORT_INTERVAL_MS` (по
+  умолчанию 7 дней) отправлять сводку портфеля на `REPORT_EMAIL_TO` (если задан SMTP), с записью
+  в аудит `report.sent`.
 - **История проекта:** на странице проекта есть раскрываемая лента «История проекта» — изменения
   проекта и его задач с автором, временем, описанием и подробностями (из `audit_log`).
 - **Корзина:** удаление проектов и задач мягкое (`deleted_at`); в «Админке» → «Корзина»
@@ -217,9 +227,10 @@ npm run lan
   миграций; текущая версия схемы также видна в `GET /api/admin/metrics` → `db.schemaVersion`).
 - Миграции схемы выполняются по версиям (`schema_migrations`): `initial_schema`, `users_email`,
   `email_outbox_retry_and_html`, `notification_preferences_digest`, `filter_presets`,
-  `soft_delete_projects_and_tasks`; каждая применяется один раз и идемпотентна для уже
-  существующих баз. Удалённые проекты/задачи получают `deleted_at`/`deleted_by`, а персональные
-  фильтры хранятся в таблице `filter_presets`.
+  `soft_delete_projects_and_tasks`, `project_comments`; каждая применяется один раз и идемпотентна
+  для уже существующих баз. Удалённые проекты/задачи получают `deleted_at`/`deleted_by`,
+  персональные фильтры хранятся в таблице `filter_presets`, комментарии и ссылки на вложения — в
+  `project_comments`.
 - При первом запуске новой версии данные автоматически переносятся:
   - старые `credentials`/`admin-profile`/`users` из `app_state` → в таблицу `users` с хешированием
     паролей;
@@ -271,6 +282,9 @@ npm run lan
     `GET /api/projects/:id/history` (история проекта и его задач из аудита);
   - корзина (только администратор): `GET /api/admin/trash`,
     `POST /api/admin/trash/projects/:id/restore`, `POST /api/admin/trash/tasks/:id/restore`;
+  - комментарии проекта: `GET|POST /api/projects/:id/comments`,
+    `DELETE /api/projects/:id/comments/:commentId` (автор, автор проекта, начальник или админ);
+  - массовые операции с задачами: `POST /api/projects/:id/tasks/bulk` (`complete|reopen|set-end-date|set-assignees|delete`);
   - задачи: `POST /api/projects/:id/tasks`, `PATCH /api/projects/:id/tasks/:taskId`
     (`expectedVersion`), `DELETE` — с проверкой версии проекта (конфликт → `409 VERSION_CONFLICT`
     и актуальный проект в ответе);
@@ -610,7 +624,8 @@ powershell -ExecutionPolicy Bypass -File deploy\windows\install-autostart.ps1
   (`tests/unit/projectsLoad.test.mjs`, `tests/server/load.test.mjs`), доступность интерфейса
   (`e2e/accessibility.test.mjs`), мобильные экраны 390×844 (`e2e/mobile.test.mjs`), маршруты и
   deep links (`e2e/routing.test.mjs`), URL-фильтры/пресеты/история/корзина
-  (`e2e/productivity.test.mjs`), личный кабинет и календарь (`e2e/dashboard.test.mjs`),
+  (`e2e/productivity.test.mjs`), комментарии/массовые действия (`e2e/comments-bulk.test.mjs`),
+  личный кабинет и календарь (`e2e/dashboard.test.mjs`),
   визуальная регрессия (`e2e/visual.test.mjs` + эталоны
   `tests/e2e/visual-baselines.json`). Обновить визуальные эталоны после осознанных изменений UI:
   `UPDATE_VISUAL_BASELINES=1 npm run test:e2e` (в PowerShell сначала `$env:UPDATE_VISUAL_BASELINES='1'`).
