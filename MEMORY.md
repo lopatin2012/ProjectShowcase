@@ -789,6 +789,9 @@ processEmailOutbox` для тестов.
     подзадача, правка и удаление; карточка получает `.task-card--locked`.
   - Тесты: `projects.test.mjs` (completed/locked + отказ PATCH/DELETE/bulk), E2E `app.test.mjs`
     (статус «Завершено» и отсутствие кнопок у задачи возврата), `schema-migrations.test.mjs` (версия 9).
+  - `Workspace`: эффект синхронизации `routeSearch` игнорирует устаревшее обновление `location`,
+    если `window.location.search` уже равен `lastWrittenSearchRef` (устранён флейк сброса/выбора
+    пресета фильтров в E2E).
 - **Итерация 19 (загрузка файлов в комментариях):**
   - Миграция 8 `project_attachments`: таблица `project_attachments(id, project_id FK cascade,
 comment_id, uploaded_by, file_name, mime_type, size, data BLOB, created_at)` +

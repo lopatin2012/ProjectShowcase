@@ -223,6 +223,8 @@ export function Workspace({
 
   useEffect(() => {
     if (routeSearch === lastWrittenSearchRef.current) return;
+    // Ignore a stale location update while the URL already reflects newer filters.
+    if (window.location.search === lastWrittenSearchRef.current) return;
     const parsed = parseWorkspaceFilters(routeSearch);
     setPeriod(parsed.period);
     setSort(parsed.sort);
