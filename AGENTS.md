@@ -44,11 +44,13 @@
 - Данные хранятся в нормализованных таблицах SQLite (`projects`, `project_members`, `tasks`,
   `task_assignees`, `directions`, `app_meta` + `users`, `sessions`, `login_attempts`);
   `app_state` — только для одноразовой миграции старых JSON/паролей, затем очищается.
-  Версии схемы — в `schema_migrations` (миграции 1–8 в `server/database.mjs`: `initial_schema`,
+  Версии схемы — в `schema_migrations` (миграции 1–9 в `server/database.mjs`: `initial_schema`,
   `users_email`, `email_outbox_retry_and_html`, `notification_preferences_digest`, `filter_presets`,
-  `soft_delete_projects_and_tasks`, `project_comments`, `project_attachments`; `openDatabase`
-  возвращает `schemaVersion`; он же в `/api/admin/metrics` → `db.schemaVersion`). `projects`/`tasks` имеют `deleted_at`/`deleted_by`
-  (корзина), персональные фильтры — таблица `filter_presets(user_id,name,filters,created_at...)`.
+  `soft_delete_projects_and_tasks`, `project_comments`, `project_attachments`, `locked_reopen_tasks`;
+  `openDatabase` возвращает `schemaVersion`; он же в `/api/admin/metrics` → `db.schemaVersion`).
+  `projects`/`tasks` имеют `deleted_at`/`deleted_by`, `tasks.locked` — системная завершённая задача
+  «Возврат проекта в работу» (не редактируется, не удаляется, не возобновляется; bulk её пропускает),
+  персональные фильтры — таблица `filter_presets(user_id,name,filters,created_at...)`.
   Клиент НЕ использует localStorage для данных (только `remembered-login`); `persistence.ts` удалён.
   Общие константы/пути/типы API — `shared/api-contracts.ts` (импортируют и клиент, и сервер).
 - `src/lib/dataApi.ts` — типизированный REST-клиент + `knownRevision` + `ApiError` (`status`, `code`,
@@ -232,10 +234,12 @@
   `memberIds`; поле заказчика `#project-customer` стоит рядом с названием в
   `.form-row--name-customer` (не увеличивает высоту модалки); создатель задачи — `TaskFormModal`
   prop `owner` / `.task-owner-info`.
-- **Возврат в работу** — только админ: при `completed && viewerIsAdmin` показывается
+- **Возврат в работу** — только админ (или `head`): при `canReopenProject` показывается
   `.project-reopen-button` «Вернуть в работу» → `completed: false`, `endDate = max(endDate, todayIso)`
-  и автоматическая корневая задача «Возврат проекта в работу» (creatorId = админ, assignee = владелец
-  проекта, description с ФИО админа и датой). Заказчик отображается в `.project-hero__customer`
+  и автоматическая корневая задача «Возврат проекта в работу» с `completed: true`, `locked: true`
+  (creatorId = админ, assignee = владелец проекта, description с ФИО админа и датой). В `TaskTree`
+  у `locked`-задачи скрыты выбор, завершение/возобновление, подзадача, правка и удаление; PATCH/DELETE
+  и bulk на сервере её отклоняют/пропускают. Заказчик отображается в `.project-hero__customer`
   только если не пустой.
 - Задача не завершена и `endDate < сегодня` → тег `.task-tag--status.task-tag--overdue`
   «Просрочено: N дней» (`getTaskOverdueDays`); завершённые не считаются просроченными. Подзадачи

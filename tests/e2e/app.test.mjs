@@ -72,7 +72,13 @@ test('UI: login, default password warning, project lifecycle, owner permissions 
       await page.waitForFunction(() =>
         document.querySelector('.project-status')?.textContent?.includes('В работе'),
       );
-      await page.locator('.task-card').filter({ hasText: 'Возврат проекта в работу' }).waitFor();
+      const reopenTaskCard = page
+        .locator('.task-card')
+        .filter({ hasText: 'Возврат проекта в работу' });
+      await reopenTaskCard.waitFor();
+      await reopenTaskCard.locator('.task-tag--status').filter({ hasText: 'Завершено' }).waitFor();
+      assert.equal(await reopenTaskCard.locator('.task-action--complete').count(), 0);
+      assert.equal(await reopenTaskCard.locator('.icon-action').count(), 0);
       await page.waitForTimeout(200);
       await page.screenshot({ path: path.join(os.tmpdir(), 'e2e-project.png') });
       await logout(page);

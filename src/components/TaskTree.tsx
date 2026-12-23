@@ -123,11 +123,12 @@ function TaskNode({
   const status = getTaskStatus(task, todayIso);
   const assigneeIds = task.assigneeIds ?? (task.assigneeId ? [task.assigneeId] : []);
   const canToggle =
-    viewerIsAdmin ||
-    viewerCanManageAnyProject ||
-    viewerId === projectOwnerId ||
-    (task.creatorId !== null && viewerId === task.creatorId) ||
-    assigneeIds.includes(viewerId);
+    !task.locked &&
+    (viewerIsAdmin ||
+      viewerCanManageAnyProject ||
+      viewerId === projectOwnerId ||
+      (task.creatorId !== null && viewerId === task.creatorId) ||
+      assigneeIds.includes(viewerId));
   const canDelete =
     canDeleteTasks &&
     (viewerIsAdmin ||
@@ -153,11 +154,11 @@ function TaskNode({
     <li className="task-node">
       <article
         className={`task-card${task.completed ? ' task-card--done' : ''}${
-          overdueDays > 0 ? ' task-card--overdue' : ''
-        }`}
+          task.locked ? ' task-card--locked' : ''
+        }${overdueDays > 0 ? ' task-card--overdue' : ''}`}
       >
         <div className="task-card__main">
-          {onToggleTaskSelection ? (
+          {onToggleTaskSelection && !task.locked ? (
             <label className="task-select" title="Выбрать задачу">
               <input
                 type="checkbox"
@@ -253,7 +254,7 @@ function TaskNode({
               <span>{task.completed ? 'Завершено' : 'Завершить'}</span>
             </button>
           ) : null}
-          {canCreateTasks ? (
+          {canCreateTasks && !task.locked ? (
             <button
               type="button"
               className="task-action task-action--add"

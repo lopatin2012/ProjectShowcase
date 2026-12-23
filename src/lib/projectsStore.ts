@@ -12,6 +12,8 @@ export interface TaskRecord {
   endDate: string;
   /** A completed task is never shown as overdue. */
   completed: boolean;
+  /** System auto task (e.g. «Возврат проекта в работу») that cannot be edited or resumed. */
+  locked: boolean;
   /** Account id of the task owner (the account that created the task). */
   creatorId: string | null;
   /** Account ids of everyone assigned to the task (project members only). */

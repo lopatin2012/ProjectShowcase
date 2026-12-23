@@ -776,6 +776,19 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 20 (системная задача возврата проекта):**
+  - Миграция 9 `locked_reopen_tasks`: `tasks.locked INTEGER NOT NULL DEFAULT 0`; существующие
+    задачи «Возврат проекта в работу» помечаются `locked = 1`, `completed = 1`.
+  - `reopenTask` в `server/routes/projects.mjs` создаётся `completed: true`, `locked: true`
+    (уведомление «Вам назначена задача» по ней удалено); `insertTaskRow`/`updateProjectRecord`/
+    `updateTaskRecord` пишут `completed` и `locked` из auto-задачи; `TaskRecord.locked`.
+  - Сервер: PATCH/DELETE заблокированной задачи → 400; bulk игнорирует locked и при пустом
+    результате → 400; POST задачи всегда `locked: false`; restore переносит колонку `locked`
+    (для старых копий — default 0) и нормализует задачи с заголовком возврата.
+  - UI `TaskTree`: `canToggle = !task.locked && …`; скрыты чекбокс выбора, завершение/возобновление,
+    подзадача, правка и удаление; карточка получает `.task-card--locked`.
+  - Тесты: `projects.test.mjs` (completed/locked + отказ PATCH/DELETE/bulk), E2E `app.test.mjs`
+    (статус «Завершено» и отсутствие кнопок у задачи возврата), `schema-migrations.test.mjs` (версия 9).
 - **Итерация 19 (загрузка файлов в комментариях):**
   - Миграция 8 `project_attachments`: таблица `project_attachments(id, project_id FK cascade,
 comment_id, uploaded_by, file_name, mime_type, size, data BLOB, created_at)` +

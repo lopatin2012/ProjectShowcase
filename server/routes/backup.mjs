@@ -78,7 +78,7 @@ export function BackupRoutes(ctx) {
       const optionalColumns = {
         users: ['email'],
         projects: ['deleted_at', 'deleted_by'],
-        tasks: ['deleted_at', 'deleted_by'],
+        tasks: ['deleted_at', 'deleted_by', 'locked'],
       };
       const filterPresetColumns = ['id', 'user_id', 'name', 'filters', 'created_at', 'updated_at'];
       const projectCommentColumns = [
@@ -268,6 +268,9 @@ export function BackupRoutes(ctx) {
                 projectAttachmentColumns,
                 hasProjectAttachmentsTable,
               );
+              db.prepare(
+                "UPDATE tasks SET locked = 1, completed = 1 WHERE title = 'Возврат проекта в работу'",
+              ).run();
               const projectsRevision =
                 (Number(statements.getMeta.get('projects_revision')?.value) || 0) + 1;
               const directionsRevision =

@@ -81,6 +81,7 @@ export function sanitizeTaskServer(raw, depth = 0) {
     // biome-ignore lint/complexity/useMathMinMax: ISO date strings compare lexicographically
     endDate: endDate < startDate ? startDate : endDate,
     completed: Boolean(raw.completed),
+    locked: Boolean(raw.locked),
     creatorId:
       typeof raw.creatorId === 'string' && raw.creatorId.trim()
         ? raw.creatorId.trim().slice(0, 120)

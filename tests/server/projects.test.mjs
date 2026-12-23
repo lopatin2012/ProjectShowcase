@@ -270,6 +270,35 @@ test('permissions, version conflicts, statuses and automatic tasks', async () =>
     );
     assert.ok(reopenTask);
     assert.equal(reopenTask.assigneeIds[0], ivanId);
+    assert.equal(reopenTask.completed, true);
+    assert.equal(reopenTask.locked, true);
+
+    // The auto reopen task is created completed and cannot be edited, deleted or resumed.
+    const reopenVersion = adminReopen.data.project.version;
+    const uncomplete = await api.request(`/api/projects/${project.id}/tasks/${reopenTask.id}`, {
+      method: 'PATCH',
+      cookie: admin.cookie,
+      body: { expectedVersion: reopenVersion, patch: { completed: false } },
+    });
+    assert.equal(uncomplete.status, 400);
+    const editReopen = await api.request(`/api/projects/${project.id}/tasks/${reopenTask.id}`, {
+      method: 'PATCH',
+      cookie: admin.cookie,
+      body: { expectedVersion: reopenVersion, patch: { title: 'Попытка изменить' } },
+    });
+    assert.equal(editReopen.status, 400);
+    const deleteReopen = await api.request(`/api/projects/${project.id}/tasks/${reopenTask.id}`, {
+      method: 'DELETE',
+      cookie: admin.cookie,
+      body: { expectedVersion: reopenVersion },
+    });
+    assert.equal(deleteReopen.status, 400);
+    const bulkReopen = await api.request(`/api/projects/${project.id}/tasks/bulk`, {
+      method: 'POST',
+      cookie: admin.cookie,
+      body: { expectedVersion: reopenVersion, action: 'reopen', taskIds: [reopenTask.id] },
+    });
+    assert.equal(bulkReopen.status, 400);
 
     const petrDelete = await api.request(`/api/projects/${project.id}`, {
       method: 'DELETE',

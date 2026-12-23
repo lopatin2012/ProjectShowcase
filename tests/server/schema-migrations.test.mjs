@@ -10,7 +10,7 @@ test('schema migrations are versioned, applied once and reported by openDatabase
   const dbPath = path.join(dir, 'test.sqlite');
   try {
     const first = openDatabase(dbPath);
-    assert.equal(first.schemaVersion, 8);
+    assert.equal(first.schemaVersion, 9);
     const rows = first.db
       .prepare('SELECT version, name FROM schema_migrations ORDER BY version ASC')
       .all();
@@ -25,6 +25,7 @@ test('schema migrations are versioned, applied once and reported by openDatabase
         [6, 'soft_delete_projects_and_tasks'],
         [7, 'project_comments'],
         [8, 'project_attachments'],
+        [9, 'locked_reopen_tasks'],
       ],
     );
     const userColumns = first.db
@@ -55,6 +56,7 @@ test('schema migrations are versioned, applied once and reported by openDatabase
       .map((row) => row.name);
     assert.ok(taskColumns.includes('deleted_at'));
     assert.ok(taskColumns.includes('deleted_by'));
+    assert.ok(taskColumns.includes('locked'));
     const presetTable = first.db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'filter_presets'")
       .get();
@@ -81,7 +83,7 @@ test('schema migrations are versioned, applied once and reported by openDatabase
     const second = openDatabase(dbPath);
     const again = second.db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get();
     assert.equal(again.count, appliedCount);
-    assert.equal(second.schemaVersion, 8);
+    assert.equal(second.schemaVersion, 9);
     second.db.close();
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });

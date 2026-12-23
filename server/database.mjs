@@ -304,6 +304,16 @@ export function openDatabase(dbPath) {
         `);
       },
     },
+    {
+      version: 9,
+      name: 'locked_reopen_tasks',
+      up: () => {
+        addColumnIfMissing('tasks', 'locked', 'INTEGER NOT NULL DEFAULT 0');
+        db.prepare(
+          "UPDATE tasks SET locked = 1, completed = 1 WHERE title = 'Возврат проекта в работу'",
+        ).run();
+      },
+    },
   ];
 
   const appliedVersions = new Set(
@@ -587,8 +597,8 @@ export function openDatabase(dbPath) {
     ),
 
     insertTaskRow: db.prepare(`
-      INSERT INTO tasks (id, project_id, parent_id, position, title, description, base_cost, start_date, end_date, completed, creator_id, created_at, version, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO tasks (id, project_id, parent_id, position, title, description, base_cost, start_date, end_date, completed, locked, creator_id, created_at, version, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `),
     updateTaskRow: db.prepare(`
       UPDATE tasks
@@ -797,6 +807,7 @@ export function openDatabase(dbPath) {
                 task.startDate,
                 task.endDate,
                 task.completed ? 1 : 0,
+                task.locked ? 1 : 0,
                 task.creatorId,
                 task.createdAt,
                 1,

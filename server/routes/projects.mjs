@@ -200,7 +200,8 @@ export function ProjectsRoutes(ctx) {
         baseCost: 5,
         startDate: today,
         endDate: nextEndDate,
-        completed: false,
+        completed: true,
+        locked: true,
         creatorId: auth.user.id,
         assigneeIds: assigneeId ? [assigneeId] : [],
         assigneeId,
@@ -221,15 +222,6 @@ export function ProjectsRoutes(ctx) {
           title: 'Проект возвращён в работу',
           message: `Проект «${existing.name}» возвращён в работу.`,
           projectId: existing.id,
-          actorId: auth.user.id,
-        });
-        createNotifications({
-          recipientIds: reopenTask.assigneeIds,
-          type: 'task',
-          title: 'Вам назначена задача',
-          message: `Проект «${existing.name}»: задача «${reopenTask.title}».`,
-          projectId: existing.id,
-          taskId: reopenTask.id,
           actorId: auth.user.id,
         });
         writeAudit(req, {

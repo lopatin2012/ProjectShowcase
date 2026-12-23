@@ -58,8 +58,12 @@ export function TasksRoutes(ctx) {
         : [];
       if (taskIds.length === 0) throw httpError(400, 'Выберите задачи');
       const taskMap = flattenProjectTasks(project.tasks);
-      const selected = taskIds.map((id) => taskMap.get(id)?.task ?? null).filter(Boolean);
-      if (selected.length === 0) throw httpError(400, 'Выбранные задачи не найдены');
+      const found = taskIds.map((id) => taskMap.get(id)?.task ?? null).filter(Boolean);
+      if (found.length === 0) throw httpError(400, 'Выбранные задачи не найдены');
+      const selected = found.filter((task) => !task.locked);
+      if (selected.length === 0) {
+        throw httpError(400, 'Выбранные задачи созданы автоматически и недоступны для изменения');
+      }
 
       let updated;
       if (action === 'delete') {
@@ -177,6 +181,7 @@ export function TasksRoutes(ctx) {
         id: `task-${randomUUID()}`,
         creatorId: auth.user.id,
         completed: Boolean(body.task?.completed),
+        locked: false,
         createdAt: nowIso(),
         children: [],
       };
@@ -202,6 +207,7 @@ export function TasksRoutes(ctx) {
           task.startDate,
           task.endDate,
           task.completed ? 1 : 0,
+          task.locked ? 1 : 0,
           task.creatorId,
           task.createdAt,
           1,
@@ -262,6 +268,12 @@ export function TasksRoutes(ctx) {
       requireExpectedVersion(body.expectedVersion, project.version, { currentProject: project });
       const existingTask = flattenProjectTasks(project.tasks).get(taskId)?.task ?? null;
       if (!existingTask) throw httpError(404, 'Задача не найдена');
+      if (existingTask.locked) {
+        throw httpError(
+          400,
+          'Задача «Возврат проекта в работу» создаётся завершённой и не может быть изменена, удалена или возобновлена',
+        );
+      }
       const canEdit =
         isAdmin(auth.user) ||
         hasCapability(auth.user, 'manageAnyProject') ||
