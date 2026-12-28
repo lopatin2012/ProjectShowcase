@@ -1049,14 +1049,6 @@ button.app-header__user:focus-visible {
   }
 }
 
-/* ── Tall showcase tiles: let long project names use a third line ── */
-
-.showcase-tile--tall .showcase-tile__name {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  line-clamp: 3;
-}
-
 @media (min-width: 721px) {
   .showcase-tile--narrow .showcase-tile__top {
     flex-direction: column;

@@ -34,7 +34,6 @@ interface ProjectShowcaseProps {
 interface PositionedTile {
   project: ProjectRecord;
   cols: number;
-  rows: number;
   columnStart: number;
   rowStart: number;
 }
@@ -78,9 +77,10 @@ function tileTone(category: Category, projectId: string) {
 
 /**
  * Lays out one direction block row by row in display order (date-sorted).
- * Tile size depends only on the importance coefficient: inside a pair the
- * more important project gets the wider block (5…7 of 12 columns), and rows
- * with projects of importance ≥ 6 are twice as tall as compact rows.
+ * Each row stays compact (one grid track tall) so blocks with important
+ * projects do not get oversized empty tiles. Tile width depends only on the
+ * importance coefficient: inside a pair the more important project gets the
+ * wider block (5…7 of 12 columns), a lone tile spans the full width.
  */
 function layoutGroupTiles(items: ProjectRecord[]): PositionedTile[] {
   const tiles: PositionedTile[] = [];
@@ -92,9 +92,8 @@ function layoutGroupTiles(items: ProjectRecord[]): PositionedTile[] {
     const firstImportance = getProjectShowcaseWeight(first);
 
     if (!second) {
-      const rows = firstImportance >= 6 ? 2 : 1;
-      tiles.push({ project: first, cols: 12, rows, columnStart: 1, rowStart });
-      rowStart += rows;
+      tiles.push({ project: first, cols: 12, columnStart: 1, rowStart });
+      rowStart += 1;
       continue;
     }
 
@@ -102,17 +101,15 @@ function layoutGroupTiles(items: ProjectRecord[]): PositionedTile[] {
     const total = firstImportance + secondImportance;
     const firstCols = clamp(Math.round((12 * firstImportance) / total), 5, 7);
     const secondCols = 12 - firstCols;
-    const rows = Math.max(firstImportance, secondImportance) >= 6 ? 2 : 1;
 
-    tiles.push({ project: first, cols: firstCols, rows, columnStart: 1, rowStart });
+    tiles.push({ project: first, cols: firstCols, columnStart: 1, rowStart });
     tiles.push({
       project: second,
       cols: secondCols,
-      rows,
       columnStart: 1 + firstCols,
       rowStart,
     });
-    rowStart += rows;
+    rowStart += 1;
   }
 
   return tiles;
@@ -182,13 +179,12 @@ export function ProjectShowcase({
             </header>
 
             <div className="showcase-group__tiles">
-              {tiles.map(({ project, cols, rows, columnStart, rowStart }) => (
+              {tiles.map(({ project, cols, columnStart, rowStart }) => (
                 <ShowcaseTile
                   key={project.id}
                   project={project}
                   category={category}
                   cols={cols}
-                  rows={rows}
                   columnStart={columnStart}
                   rowStart={rowStart}
                   accounts={accounts}
@@ -208,7 +204,6 @@ interface ShowcaseTileProps {
   project: ProjectRecord;
   category: Category;
   cols: number;
-  rows: number;
   columnStart: number;
   rowStart: number;
   accounts: AccountOption[];
@@ -220,7 +215,6 @@ function ShowcaseTile({
   project,
   category,
   cols,
-  rows,
   columnStart,
   rowStart,
   accounts,
@@ -246,13 +240,13 @@ function ShowcaseTile({
     '--tile-l-hi': `${Math.min(tone.lightness + 4.5, 62).toFixed(1)}%`,
     '--tile-l-lo': `${Math.max(tone.lightness - 4.5, 20).toFixed(1)}%`,
     gridColumn: `${columnStart} / span ${cols}`,
-    gridRow: `${rowStart} / span ${rows}`,
+    gridRow: `${rowStart} / span 1`,
   } as CSSProperties;
 
   return (
     <button
       type="button"
-      className={`showcase-tile${cols <= 5 ? ' showcase-tile--narrow' : ''}${rows >= 2 ? ' showcase-tile--tall' : ''}`}
+      className={`showcase-tile${cols <= 5 ? ' showcase-tile--narrow' : ''}`}
       data-ink={category.ink}
       data-status={status}
       style={style}
