@@ -207,8 +207,14 @@
   в паре ширина `round(12·impA/(impA+impB))`, clamp 5..7 колонок; одиночная плитка — 12 колонок.
   Все плитки занимают одну строку сетки, а высота ряда подстраивается под содержимое
   (`grid-auto-rows: minmax(168px, auto)`, без двухрядных высоких плиток) — блоки направлений
-  остаются компактными и динамичными. Раскладка — `layoutGroupTiles` в `ProjectShowcase.tsx` с
-  явными `gridColumn/gridRow` (`span 1`).
+  остаются компактными и динамичными. Раскладка плиток — `layoutGroupTiles` в
+  `ProjectShowcase.tsx` с явными `gridColumn/gridRow` (`span 1`).
+- **Динамическая укладка блоков направлений (masonry):** `ProjectShowcase` измеряет высоты
+  `.showcase-group` (`offsetHeight`, `ResizeObserver`) и через `useLayoutEffect` расставляет их в
+  `--showcase-columns` колонок по принципу «самая короткая колонка» (`grid-auto-rows: 1px`,
+  `grid-row: start / span height`), поэтому короткие блоки подтягиваются под высокие без пустых
+  дыр. Число колонок — `floor((width + 16) / (520 + 16))`, на ≤720 px — 1 колонка (CSS
+  `!important` сбрасывает inline `grid-column/grid-row`).
 - Витрина по умолчанию: период `year` (365 дней), сортировка `date-desc` по `startDate`.
   Активные проекты (`endDate === null`) видны всегда; завершённые — если `endDate` не раньше начала
   периода (month=30 дней, quarter=91). Пустой результат → `.showcase-empty` с кнопкой «За всё время».

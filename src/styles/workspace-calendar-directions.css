@@ -315,9 +315,12 @@
 @media (max-width: 720px) {
   .showcase-groups {
     grid-template-columns: 1fr;
+    grid-auto-rows: auto;
   }
 
   .showcase-group {
+    grid-column: 1 / -1 !important;
+    grid-row: auto !important;
     padding: 0 9px 9px;
     border-radius: 19px;
   }

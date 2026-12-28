@@ -778,6 +778,17 @@ processEmailOutbox` для тестов.
   (`img-src 'self' data: blob:`). Тип файла при пустом `file.type` определяется по расширению;
   E2E `layout.test.mjs` проверяет загрузку PNG в профиль. Также влит пользовательский коммит
   `30a29b5` (порт showcase открыт на `0.0.0.0` для LAN; см. предупреждение о `TRUST_PROXY`).
+- **Итерация 22 (masonry-укладка блоков направлений):**
+  - Проблема: на широком экране блок «Маркировка» из 6 проектов занимал несколько рядов, а под
+    короткими блоками (1–2 проекта) оставались огромные пустые области до следующего ряда grid.
+  - `ProjectShowcase.tsx`: `containerRef` + `ResizeObserver` считают число колонок
+    `floor((width + 16) / (520 + 16))` (≤720 px — 1); `groupElementsRef` измеряют `offsetHeight`
+    каждой `.showcase-group` (не `getBoundingClientRect`, чтобы не ловить scale анимации входа);
+    `useLayoutEffect` раскладывает блоки в самую короткую колонку и задаёт inline
+    `gridColumn`/`gridRow: start / span height`; при изменении размеров/контента пересчёт.
+  - CSS `.showcase-groups`: `grid-template-columns: repeat(var(--showcase-columns, 1), minmax(0,1fr))`,
+    `grid-auto-rows: 1px`, `row-gap: 0`, `column-gap: 16px`; на ≤720 px
+    `.showcase-group { grid-column: 1 / -1 !important; grid-row: auto !important; }`.
 - **Итерация 21 (компактная динамическая раскладка витрины):**
   - `layoutGroupTiles` в `ProjectShowcase.tsx` больше не делает ряды двухрядными при важности ≥ 6:
     все плитки `grid-row: span 1`, ширина по важности сохранена (5..7 из 12 в паре, 12 одиночная).

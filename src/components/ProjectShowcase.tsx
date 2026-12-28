@@ -1,4 +1,4 @@
-import { type CSSProperties, useMemo } from 'react';
+import { type CSSProperties, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   type Category,
   formatDurationLabel,
@@ -115,7 +115,37 @@ function layoutGroupTiles(items: ProjectRecord[]): PositionedTile[] {
   return tiles;
 }
 
-/** Grouped project blocks: the "live" version of the demo mosaic. */
+const MIN_GROUP_COLUMN_WIDTH = 520;
+const GROUP_GAP = 16;
+const MOBILE_BREAKPOINT = 720;
+
+interface GroupPlacement {
+  column: number;
+  rowStart: number;
+  rowSpan: number;
+}
+
+function getGroupColumnCount(width: number): number {
+  if (width <= MOBILE_BREAKPOINT) return 1;
+  return Math.max(1, Math.floor((width + GROUP_GAP) / (MIN_GROUP_COLUMN_WIDTH + GROUP_GAP)));
+}
+
+function samePlacements(
+  current: Record<string, GroupPlacement>,
+  next: Record<string, GroupPlacement>,
+): boolean {
+  const keys = Object.keys(next);
+  if (Object.keys(current).length !== keys.length) return false;
+  return keys.every((key) => {
+    const a = current[key];
+    const b = next[key];
+    return (
+      Boolean(a) && a.column === b.column && a.rowStart === b.rowStart && a.rowSpan === b.rowSpan
+    );
+  });
+}
+
+/** Grouped project blocks packed into dynamic masonry columns. */
 export function ProjectShowcase({
   projects,
   directions,
@@ -151,19 +181,79 @@ export function ProjectShowcase({
     return groups;
   }, [projects, directions, sort]);
 
+  const containerRef = useRef<HTMLDivElement>(null);
+  const groupElementsRef = useRef(new Map<string, HTMLElement>());
+  const [columnCount, setColumnCount] = useState(1);
+  const [placements, setPlacements] = useState<Record<string, GroupPlacement>>({});
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const updateColumns = () => {
+      setColumnCount(getGroupColumnCount(container.clientWidth));
+    };
+    updateColumns();
+    const observer = new ResizeObserver(updateColumns);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const measure = () => {
+      const columnHeights = new Array<number>(columnCount).fill(0);
+      const next: Record<string, GroupPlacement> = {};
+      for (const { category } of grouped) {
+        const element = groupElementsRef.current.get(category.id);
+        // offsetHeight ignores the entry transform/scale animation and gives stable layout size.
+        const height = Math.max(1, element?.offsetHeight ?? 168);
+        let targetColumn = 0;
+        for (let column = 1; column < columnCount; column += 1) {
+          if (columnHeights[column] < columnHeights[targetColumn]) targetColumn = column;
+        }
+        next[category.id] = {
+          column: targetColumn + 1,
+          rowStart: Math.round(columnHeights[targetColumn]) + 1,
+          rowSpan: height,
+        };
+        columnHeights[targetColumn] += height + GROUP_GAP;
+      }
+      setPlacements((current) => (samePlacements(current, next) ? current : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    for (const element of groupElementsRef.current.values()) {
+      observer.observe(element);
+    }
+    return () => observer.disconnect();
+  }, [grouped, columnCount]);
+
   return (
-    <div className="showcase-groups">
+    <div
+      ref={containerRef}
+      className="showcase-groups"
+      style={{ '--showcase-columns': columnCount } as CSSProperties}
+    >
       {grouped.map(({ category, tiles }) => {
+        const placement = placements[category.id];
         const groupStyle = {
           '--group-h': category.hue.toFixed(1),
           '--group-s': `${category.saturation.toFixed(1)}%`,
           '--group-l': `${category.lightness.toFixed(1)}%`,
+          gridColumn: placement ? `${placement.column}` : undefined,
+          gridRow: placement ? `${placement.rowStart} / span ${placement.rowSpan}` : undefined,
         } as CSSProperties;
         const count = tiles.length;
 
         return (
           <section
             key={category.id}
+            ref={(element) => {
+              if (element) groupElementsRef.current.set(category.id, element);
+              else groupElementsRef.current.delete(category.id);
+            }}
             className="showcase-group"
             style={groupStyle}
             aria-labelledby={`showcase-group-${category.id}`}
