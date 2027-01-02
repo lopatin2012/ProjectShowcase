@@ -77,22 +77,30 @@ test('UI layout regression: no horizontal overflow, project modal fits 1366x768,
       await modal.locator('#project-start').click();
       const datePopover = modal.locator('.date-picker__popover');
       await datePopover.waitFor();
+      const currentYear = await page.evaluate(() => new Date().getFullYear());
+      const targetYear = currentYear - 1;
       await datePopover.locator('.date-picker__title-button').click();
       await datePopover.locator('.date-picker__month-grid').waitFor();
-      assert.match(await datePopover.locator('.date-picker__title').textContent(), /2026/);
+      assert.match(
+        await datePopover.locator('.date-picker__title').textContent(),
+        new RegExp(String(currentYear)),
+      );
       await datePopover.locator('.date-picker__title-button').click();
       await datePopover.locator('.date-picker__year-grid').waitFor();
-      await datePopover.locator('.date-picker__year[data-year="2025"]').click();
+      await datePopover.locator(`.date-picker__year[data-year="${targetYear}"]`).click();
       await datePopover.locator('.date-picker__month-grid').waitFor();
       await datePopover.locator('.date-picker__month[data-month="3"]').click();
       await datePopover.locator('.date-picker__grid').waitFor();
       assert.match(
         normalize(await datePopover.locator('.date-picker__title').textContent()),
-        /Март 2025/,
+        new RegExp(`Март ${targetYear}`),
       );
-      await datePopover.locator('.date-picker__day[data-date="2025-03-15"]').click();
+      await datePopover.locator(`.date-picker__day[data-date="${targetYear}-03-15"]`).click();
       await datePopover.waitFor({ state: 'detached' });
-      assert.match(normalize(await modal.locator('#project-start').textContent()), /15\.03\.2025/);
+      assert.match(
+        normalize(await modal.locator('#project-start').textContent()),
+        new RegExp(`15\\.03\\.${targetYear}`),
+      );
 
       await modal.getByRole('button', { name: 'Отмена' }).click();
       await modal.waitFor({ state: 'detached' });
